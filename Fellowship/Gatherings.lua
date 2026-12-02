@@ -66,12 +66,27 @@ function G:Apply(f, op, by, t)
   return true
 end
 
-function G:Schedule(key, text, at)
-  local me = ns.Me()
-  return F:Do({ k = "gather", a = "new", id = me .. "-" .. time(), key = key, text = text, at = at })
+-- From a followed fellowship's page (another character of yours), made as that character (F:DoAs): a new one while
+-- the book follows it, an answer or a cancel for one of its Gatherings. Your own fellowship's (the Inbox, the game's
+-- windows) stay yours (the review of the batch after the check of 28 Nov 2026).
+local function act(op)
+  local W = ns.Watch
+  local watched = W and W.active and not W.demo and W.fid and F:Get(W.fid)
+  if watched then
+    local cur = F:Current()
+    local mine = op.id and cur and cur.gatherings and cur.gatherings[op.id]
+    local theirs = op.id and watched.gatherings and watched.gatherings[op.id]
+    if op.a == "new" or (theirs and not mine) then return F:DoAs(op) end
+  end
+  return F:Do(op)
 end
-function G:Answer(id, answer) return F:Do({ k = "gather", a = "answer", id = id, answer = answer }) end
-function G:Cancel(id) return F:Do({ k = "gather", a = "cancel", id = id }) end
+function G:Schedule(key, text, at)
+  local W = ns.Watch
+  local me = W and W.active and not W.demo and W.as or ns.Me()
+  return act({ k = "gather", a = "new", id = me .. "-" .. time(), key = key, text = text, at = at })
+end
+function G:Answer(id, answer) return act({ k = "gather", a = "answer", id = id, answer = answer }) end
+function G:Cancel(id) return act({ k = "gather", a = "cancel", id = id }) end
 
 -- May I cancel this Gathering? The organizer and the leader.
 function G:CanCancel(f, g)
@@ -93,15 +108,19 @@ function G:Upcoming(f)
 end
 
 -- Counts of answers: yes, maybe, no.
-function G.Counts(g)
+-- How many said yes, maybe and no; with f, only its Adventurers of now (an answer stays when its Adventurer leaves, and
+-- the cards list only the fellowship's: the review of 24 Nov 2026).
+function G.Counts(g, f)
   local c = { yes = 0, maybe = 0, no = 0 }
-  for _, a in pairs(g.answers) do c[a] = (c[a] or 0) + 1 end
+  for name, a in pairs(g.answers) do
+    if not f or f.members[name] then c[a] = (c[a] or 0) + 1 end
+  end
   return c
 end
 
 -- "by Brannic  ·  3 yes, 1 maybe"
-function G.Line(g)
-  local c = G.Counts(g)
+function G.Line(g, f)
+  local c = G.Counts(g, f)
   return L.G_LINE:format(ns.Short(g.by), c.yes, c.maybe, c.no)
 end
 

@@ -18,7 +18,7 @@ local L = ns.L
 local UI = ns.UI
 local weak = { __mode = "k" }
 local QM = { marks = setmetatable({}, weak), crests = setmetatable({}, weak), hooked = setmetatable({}, weak), pins = {},
-  CACHE = 2 }
+  CACHE = 2, REACH_PAD = 40 }
 ns.QuestLogMarks = QM
 
 local function on() return ns.Settings:Get("questLog") ~= false end
@@ -48,20 +48,31 @@ function QM:Map(f)
 end
 
 -- questID -> the Together item for it (U268): a quest in my log, or the step of a chain I am on, that another
--- Adventurer has or could join.
+-- Adventurer has or could join. Only a quest in my log: a chain's step after the ones handed in, not picked up yet, was
+-- opened and the game's details came up empty (#93 of the check of 28 Nov 2026).
 function QM:Together(f)
-  local me, out = ns.Me(), {}
+  local log = (f.heroes and f.heroes[ns.Me()] or {}).quests or {}
+  local chains, index = ns.Quests:Chains()
+  local step = {} -- a chain's steps -> the one in my log (as ChainAt finds it: a variant, or a branch)
+  for id in pairs(log) do
+    for _, k in ipairs(index[id] or {}) do
+      local ids = chains[k].ids
+      if not step[ids] or id < step[ids] then step[ids] = id end
+    end
+  end
+  local out = {}
   for _, x in ipairs(ns.Quests:Items(f)) do
     if x.mine and (#x.others > 0 or #(x.joiners or {}) > 0) then
-      local id = x.chain and x.ids[math.min((x.at[me] or 0) + 1, #x.ids)] or ns.Quests.QuestID(x)
-      if id then out[id] = x end
+      local id = x.chain and step[x.ids] or ns.Quests.QuestID(x)
+      if id and log[id] then out[id] = x end
     end
   end
   return out
 end
 
 -- The lines of a quest's Journey Together section: who has it, with their step or count and whether online
--- ("Brannic · step 1 of 2 · online, Teldrassil"), then who could join you. { { name, text, faded } }
+-- ("Brannic · step 1 of 2 · online, Teldrassil"). { { name, text } } Who could join you is in the answer under them,
+-- named once (a line each made the section long: the owner, 27 Nov 2026, "very cluttered").
 function QM.Rows(f, x)
   local Hr, out = ns.Hero, {}
   for _, name in ipairs(x.others) do
@@ -75,15 +86,12 @@ function QM.Rows(f, x)
     local seen
     if Hr:Online(f, name) then
       local h = f.heroes and f.heroes[name]
-      local at = h and type(h.zone) == "string" and h.zone ~= "" and not (issecretvalue and issecretvalue(h.zone)) and h.zone
+      local at = h and type(h.zone) == "string" and not (issecretvalue and issecretvalue(h.zone)) and h.zone ~= "" and h.zone
       seen = at and L.QLOG_ONLINE_AT:format(at) or L.QLOG_ONLINE
     else
       seen = L.QLOG_SEEN:format(ns.TimeAgo(Hr:LastSeen(f, name)))
     end
     out[#out + 1] = { name = name, text = L.QLOG_ROW:format(ns.Short(name), done, seen) }
-  end
-  for _, name in ipairs(x.joiners or {}) do
-    out[#out + 1] = { name = name, text = L.QLOG_COULD:format(ns.Short(name)), faded = true }
   end
   return out
 end
@@ -127,26 +135,84 @@ local function onEnter(b)
   if text then GameTooltip:AddLine(text, 1, 0.82, 0, true); GameTooltip:Show() end
 end
 
--- The small crest after a shared quest's title (U271): at the end of its first line, after the game's check mark
--- when the quest is tracked.
-function QM:TitleCrest(b, f)
+-- The game's quest icon on a title button: the biggest texture shown left of the title's words (nil without one).
+function QM.IconOf(b, t)
+  local left = t and t:GetLeft()
+  if not left then return nil end
+  local best, area = nil, 0
+  local function try(r)
+    local right, w, h = r:GetRight(), r:GetWidth() or 0, r:GetHeight() or 0
+    if right and right <= left + 2 and w <= 40 and h <= 40 and w * h > area then best, area = r, w * h end
+  end
+  for _, r in ipairs({ b:GetRegions() }) do
+    if r ~= t and r ~= QM.marks[b] and r.GetObjectType and r:GetObjectType() == "Texture" and r:IsShown() then try(r) end
+  end
+  -- (Or a small frame of its own: the review of the batch, a client may draw the icon so.)
+  for _, x in ipairs({ b:GetChildren() }) do
+    if x ~= QM.crests[b] and x:IsShown() then try(x) end
+  end
+  return best
+end
+
+-- How wide a wrapped title's last line is: its words laid into lines of width as the game wraps them (nil: no font).
+function QM.LastLineWidth(t, width)
+  local font, size, flags = t:GetFont()
+  if not font then return nil end
+  local m = QM.measure
+  if not m then m = UIParent:CreateFontString(nil, "ARTWORK"); m:Hide(); QM.measure = m end
+  m:SetFont(font, size, flags or "")
+  local line = ""
+  for word in (t:GetText() or ""):gmatch("%S+") do
+    local try = line == "" and word or (line .. " " .. word)
+    m:SetText(try)
+    if line ~= "" and m:GetUnboundedStringWidth() > width then line = word else line = try end
+  end
+  m:SetText(line)
+  return m:GetUnboundedStringWidth()
+end
+
+-- Our one mark on a title b, size wide (U216, U271): after its title's last letter, after the game's check mark when
+-- the quest is tracked; on a title on two lines after the last letter of its last line. Never on the game's quest icon
+-- (the owner after the check of 28 Nov 2026 19:09, shot 92: "Covering ingame marker symbol before the quest name"; our
+-- journey mark sat on it, our crest as a badge on its corner): where the line has no room, under the icon, in the
+-- column left of the objectives. (At the end of the words' box it sat on Spoken's play button: the check of 28 Nov
+-- 2026 12:03.)
+function QM:Slot(b, x, size)
+  x:ClearAllPoints()
+  local t, check = rawget(b, "Text"), rawget(b, "Check") -- (the template's parts: fields, never methods)
+  if type(t) ~= "table" then t = nil end
+  if type(check) ~= "table" then check = nil end
+  local sw, bw = t and t:GetStringWidth() or 0, t and t:GetWidth() or 0
+  local lines = t and t:GetNumLines() or 1
+  local last = t and (lines <= 1 and sw or self.LastLineWidth(t, bw))
+  local fits = last and last + 4 + size <= bw
+  local lineH = lines > 1 and t:GetStringHeight() / lines or 14
+  local icon = not fits and self.IconOf(b, t)
+  if check and check:IsShown() then
+    x:SetPoint("LEFT", check, "RIGHT", 2, 0)
+  elseif fits then
+    x:SetPoint("LEFT", t, "TOPLEFT", last + 4, -(lineH * (lines - 1)) - 7)
+  elseif icon then
+    x:SetPoint("TOP", icon, "BOTTOM", 0, -1)
+  elseif t then
+    x:SetPoint("TOPRIGHT", t, "TOPLEFT", -2, -16) -- (no icon found: under where the game's icon goes)
+  else
+    x:SetPoint("RIGHT", b, "RIGHT", -24, 0)
+  end
+end
+
+-- The small crest of a shared quest (U271), in the title's slot; badge: the room for the journey mark at its right
+-- (QM.BADGE wide, on a quest that has both).
+QM.CREST, QM.BADGE = 16, 10
+function QM:TitleCrest(b, f, badge)
   local c = self.crests[b]
   if not c then
-    c = UI.Crest(b, 16, 16)
+    c = UI.Crest(b, self.CREST, self.CREST)
     c:EnableMouse(false)
     self.crests[b] = c
   end
   c:Set(f.color, f.emblem)
-  c:ClearAllPoints()
-  local t, check = b.Text, b.Check
-  if type(check) == "table" and check:IsShown() then
-    c:SetPoint("LEFT", check, "RIGHT", 2, 0)
-  elseif t then
-    local w = math.min(t:GetStringWidth() or 0, t:GetWidth() or 0)
-    c:SetPoint("LEFT", t, "TOPLEFT", w + 4, -7)
-  else
-    c:SetPoint("RIGHT", b, "RIGHT", -24, 0)
-  end
+  self:Slot(b, c, self.CREST + (badge and self.BADGE - 3 or 0))
   c:Show()
 end
 
@@ -156,21 +222,35 @@ function QM:Update(sf)
   local f = together and ns.Fellowship:Current()
   for _, b in ipairs(self.Titles(sf or QuestScrollFrame)) do
     local id = questOf(b)
-    if f and id and together[id] then self:TitleCrest(b, f) elseif self.crests[b] then self.crests[b]:Hide() end
     local text = map and id and map[id]
+    if f and id and together[id] then self:TitleCrest(b, f, text ~= nil) elseif self.crests[b] then self.crests[b]:Hide() end
     if text and not self.hooked[b] then
       self.hooked[b] = true
       b:HookScript("OnEnter", onEnter) -- (once per button)
     end
-    local mark = self.marks[b]
+    -- The journey mark (U216) in the title's slot; on a shared quest small on the crest's right edge, in the title's
+    -- line, so the two take one slot (on its lower corner it lay over the objective under the title, "Gnoll" of
+    -- "Mosshide Gnoll slain": the check of 29 Nov 2026, shot 92).
+    local mark, crest = self.marks[b], self.crests[b]
     if text and not mark then
-      mark = b:CreateTexture(nil, "OVERLAY")
-      mark:SetSize(14, 14)
-      if b.Text then mark:SetPoint("RIGHT", b.Text, "LEFT", -2, 0) else mark:SetPoint("LEFT", b, "LEFT", 2, 0) end
+      mark = b:CreateTexture(nil, "OVERLAY", nil, 7)
       UI.SetIcon(mark, ns.ICONS.toast_dquest)
       self.marks[b] = mark
     end
-    if mark then mark:SetShown(text and true or false) end
+    if mark then
+      mark:SetShown(text and true or false)
+      if text and crest and crest:IsShown() then
+        mark:SetParent(crest); mark:SetDrawLayer("OVERLAY", 7)
+        mark:SetSize(self.BADGE, self.BADGE); mark:ClearAllPoints()
+        -- (The crest in the column left of the objectives, under the game's icon: the mark under it, in that column.)
+        local p = crest:GetPoint(1)
+        if p == "TOP" or p == "TOPRIGHT" then mark:SetPoint("TOP", crest, "BOTTOM", 0, 1)
+        else mark:SetPoint("LEFT", crest, "RIGHT", -3, 0) end
+      elseif text then
+        mark:SetParent(b); mark:SetDrawLayer("OVERLAY", 7)
+        mark:SetSize(14, 14); self:Slot(b, mark, 14)
+      end
+    end
   end
 end
 
@@ -179,14 +259,21 @@ end
 ---------------------------------------------------------------------------
 -- Opens the book at a page, and at its tab and a row there, above the world map, which stays open (the owner, 20 Nov
 -- 2026: closing it from our code calls the game's panel manager, HideUIPanel, a taint risk). The book is the player's
--- again, not aside for the map (MapMark.lua): closing the map later does not bring it back.
+-- again, not aside for the map (MapMark.lua): closing the map later leaves it as it is (open, or closed by the player).
 function QM:OpenBook(page, tab, sel)
-  ns.MapMark.book = nil
   local W = ns.Window
   W:WhenBuilt(function()
-    W:Open(page)
+    ns.Watch:Leave()
     local pf = W.pageFrames[page]
-    if pf and tab then pf.tab, pf.sel = tab, sel; W:Refresh() end
+    if pf and tab then pf.tab = tab end
+    W:Open(page)
+    -- The row a frame later, in a draw of its own: two draws in the menu's click ran too long for a busy game ("script
+    -- ran too long", the check of 22 Nov 2026 10:08).
+    if not (tab or sel) then return end
+    C_Timer.After(0, function()
+      local p = W.pageFrames[page]
+      if p and W.current == page then p.tab, p.sel = tab or p.tab, sel; W:Refresh() end
+    end)
   end)
 end
 
@@ -213,9 +300,8 @@ local function gameFont(fs, from, fallback)
 end
 
 -- Our section, made once out of combat, in the quest text's frame (a frame of ours in it; nothing of the game's moves).
--- shortcut: the game sizes its quest text's scroll by its own texts; under a long description the section can sit past
--- the end of the scroll (the self-test records it as questLogSection). Upgrade if that shows in play. (The rewards have
--- their own box at the foot of the details in WoW Forever, the check of 19 Nov 2026: the section never meets them.)
+-- (The rewards have their own box at the foot of the details in WoW Forever, the check of 19 Nov 2026: the section
+-- never meets them.)
 function QM:Section(p)
   local s = self.section
   if not s then
@@ -244,9 +330,11 @@ end
 function QM:ShowSection(x)
   local p, last = self.QuestText()
   local s = x and p and self:Section(p)
-  if not s then if self.section then self.section:Hide() end return end
+  if not s then if self.section then self.section:Hide() end self:Reach(nil) return end
   local f, desc = ns.Fellowship:Current(), QuestInfoDescriptionText
-  local w = math.max(desc:GetWidth() or 0, 200)
+  -- (A little short of the description's width: a full line ran onto the parchment's torn right edge, #56 of the check
+  -- of 26 Nov 2026.)
+  local w = math.max((desc:GetWidth() or 0) - 8, 200)
   gameFont(s.head, QuestInfoDescriptionHeader, "QuestTitleFont")
   s.head:SetText(L.QLOG_CARD)
   local y, n = s.head:GetStringHeight() + 6, 0
@@ -291,6 +379,50 @@ function QM:ShowSection(x)
   s:SetSize(w, y)
   s:ClearAllPoints(); s:SetPoint("TOPLEFT", last, "BOTTOMLEFT", 0, -15)
   s:Show()
+  self:Reach(s)
+  -- (Again a frame later, should the game size its text's scroll after its own draw.)
+  C_Timer.After(0, function() if s:IsShown() then QM:Reach(s) end end)
+end
+
+-- The game's quest text scrolls only as far as its own texts: the section under them could not be scrolled to (the
+-- owner, 27 Nov 2026, "I cannot scroll down"). Room(s): the text's scroll child and the height it needs for the
+-- section's foot to scroll into view above WoW Forever's Rewards box at the details' foot, and the scroll itself; nil
+-- without a scroll.
+function QM.Room(s)
+  local sc = s:GetParent()
+  while sc and sc:GetObjectType() ~= "ScrollFrame" do sc = sc:GetParent() end
+  local child = sc and sc:GetScrollChild()
+  -- (On the screen: each frame's own units times its scale.)
+  local function at(fr, v) return v and v * fr:GetEffectiveScale() end
+  local top, foot, sb = child and at(child, child:GetTop()), at(s, s:GetBottom()), sc and at(sc, sc:GetBottom())
+  if not (top and foot and sb) then return nil end
+  local D = QuestMapFrame and QuestMapFrame.DetailsFrame
+  local rw = D and (D.RewardsFrameContainer or D.RewardsFrame)
+  local rt = type(rw) == "table" and rw:IsVisible() and at(rw, rw:GetTop())
+  local cover = rt and math.max(0, rt - sb) or 0
+  return child, (top - foot + cover) / child:GetEffectiveScale() + QM.REACH_PAD, sc
+end
+-- The scroll child made that long (the game's height kept to go back to); back to the game's own height when the section
+-- goes (s nil or hidden), unless the game has set one since. shortcut: sizes a frame of the game's (not protected, and
+-- no function of its replaced); upgrade if the game ever lays the quest text out by its children.
+function QM:Reach(s)
+  local g = self.grown
+  local child, need
+  if s and s:IsShown() then child, need = self.Room(s) end
+  if g and (g.child ~= child or not need) then
+    if math.abs(g.child:GetHeight() - g.set) < 0.5 then g.child:SetHeight(g.base) end
+    self.grown, g = nil, nil
+  end
+  if not child then return end
+  local h = child:GetHeight()
+  local base = (g and math.abs(h - g.set) < 0.5) and g.base or h
+  if need > base then
+    child:SetHeight(need)
+    self.grown = { child = child, base = base, set = need }
+  else
+    if h ~= base then child:SetHeight(base) end
+    self.grown = nil
+  end
 end
 
 -- A quest's details show (the game's QuestMapFrame_ShowQuestDetails): its section when you share it, and the
@@ -306,6 +438,7 @@ end
 
 function QM:HideQuest()
   if self.section then self.section:Hide() end
+  self:Reach(nil)
   self.shownQuest = nil
   self:PlaceFaces()
 end
@@ -356,25 +489,25 @@ function QM:MenuItems()
   return out
 end
 
--- The game's own menu (the map's Filter menu draws the same); without it the first shortcut opens.
+-- The game's own menu (the map's Filter menu draws the same), as the book's other menus in the game's windows open
+-- (GameWays:Menu): at the cursor on a click, else under the crest (the check of 29 Nov 2026, shot 94: opened from the
+-- check, it stood far to the right over the objective tracker); without it the first shortcut opens.
 function QM:OpenMenu(b)
   local items = self:MenuItems()
   if not (MenuUtil and MenuUtil.CreateContextMenu) then
     if items[1] then items[1][2]() end
     return
   end
-  MenuUtil.CreateContextMenu(b, function(_, root)
-    root:CreateTitle(L.QLOG_CARD)
-    for _, it in ipairs(items) do root:CreateButton(it[1], it[2]) end
-  end)
+  ns.GameWays:Menu(b, items, L.QLOG_CARD)
 end
 
--- Shown with the map while you are in a fellowship (on your own too): left of Overlord's round button while it sits on
+-- Shown with the map while you are in a fellowship (on your own too), in Its own book (Part of the game has the map
+-- window's own tabs instead, SPEC §10.4): left of Overlord's round button while it sits on
 -- the corner, else on the corner itself.
 function QM:ShowCrest()
   local b = self:Crest()
   if not b then return end
-  local f = on() and ns.Fellowship:Current()
+  local f = on() and not ns.Settings:InGame("questlog") and ns.Fellowship:Current()
   b:SetShown(f and true or false)
   if not f then return end
   b.crest:Set(f.color, f.emblem)
@@ -451,7 +584,8 @@ local function hook()
   -- rewards, drawn by the same function, leave the description where it is).
   if type(QuestInfo_Display) == "function" then
     hooksecurefunc("QuestInfo_Display", function()
-      if QM.section and not QM.QuestText() then QM.section:Hide() end
+      if QM.section and not QM.QuestText() then QM.section:Hide(); QM:Reach(nil)
+      elseif QM.section and QM.section:IsShown() then QM:Reach(QM.section) end -- (the map's drawn again)
     end)
   end
   local details = QuestMapFrame and QuestMapFrame.DetailsFrame
@@ -476,6 +610,7 @@ ns:On("COMBAT", function(inCombat)
 end)
 -- The setting: off, the quest log and map are the game's own again at once.
 ns:On("SETTING", function(key)
+  if key == "lives" then QM:ShowCrest() end
   if key ~= "questLog" then return end
   QM.map, QM.together = nil, nil
   QM:Update()

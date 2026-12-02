@@ -19,6 +19,20 @@ function Sh:WhisperText(name)
   return ("/w %s %s"):format(to, L.SHARE_MESSAGE:format(self.URL))
 end
 
+-- Tell your group (U283): the chat box with the same line for the party's or raid's chat; nil outside a group.
+function Sh:GroupText()
+  if not (IsInGroup and IsInGroup()) then return nil end
+  return ("/%s %s"):format(IsInRaid and IsInRaid() and "raid" or "p", L.SHARE_MESSAGE:format(self.URL))
+end
+
+-- "Kim", "Kim and Lea", "Kim, Lea and Jo".
+function Sh.Names(list)
+  local short = {}
+  for i, n in ipairs(list) do short[i] = ns.Short(n) end
+  if #short < 2 then return short[1] or "" end
+  return L.NAMES_AND:format(table.concat(short, ", ", 1, #short - 1), short[#short])
+end
+
 function Sh:Whisper(name)
   local text = self:WhisperText(name)
   local open = (ChatFrameUtil and ChatFrameUtil.OpenChat) or ChatFrame_OpenChat
@@ -46,12 +60,17 @@ local function build(o)
   o.nameLabel:SetText(L.SHARE_TO)
   o.name = UI.EditBox(o.box, 220, 48, L.CHARACTER_NAME, whisper)
   o.whisper = UI.TextButton(o.box, L.SHARE_WHISPER, whisper, "primary", 13)
+  o.group = UI.TextButton(o.box, L.SHARE_GROUP, function()
+    local text, open = Sh:GroupText(), (ChatFrameUtil and ChatFrameUtil.OpenChat) or ChatFrame_OpenChat
+    if text and open then open(text); o:Hide() end
+  end, "plain", 13)
   o.how = UI.WrapText(o.box, 11, "ink2", w)
   o.how:SetText(L.SHARE_WHISPER_HOW)
 end
 
 -- Opens the window (and the book when it is closed). name: who to whisper (may be empty); noAnswer: their addon did
--- not answer an invite. Returns the window, or nil in combat.
+-- not answer an invite: while the window is open for that, another who does not answer joins the names (Invite your
+-- group, U283). Returns the window, or nil in combat.
 function Sh:Open(name, noAnswer)
   local W = ns.Window
   if ns.Combat:InCombat() then return nil end
@@ -60,9 +79,18 @@ function Sh:Open(name, noAnswer)
   local o = W:Overlay("share", 520, 300)
   if not o.url then build(o) end
   name = name or ""
-  local short = name ~= "" and ns.Short(name) or ""
-  o.title:SetText(noAnswer and L.SHARE_NOANSWER_TITLE:format(short) or L.SHARE_TITLE)
-  o.text:SetText(noAnswer and L.SHARE_NOANSWER:format(short) or L.SHARE_TEXT)
+  local more = noAnswer and o.noAnswer and o:IsShown() and o.names
+  if more then
+    local have = false
+    for _, n in ipairs(more) do if n == name then have = true end end
+    if not have then more[#more + 1] = name end
+  else
+    o.names = { name }
+  end
+  o.noAnswer = noAnswer
+  local who = Sh.Names(o.names)
+  o.title:SetText(noAnswer and (#o.names > 1 and L.SHARE_NOANSWER_TITLE_N:format(#o.names) or L.SHARE_NOANSWER_TITLE:format(who)) or L.SHARE_TITLE)
+  o.text:SetText(noAnswer and L.SHARE_NOANSWER_WHY:format(who) or L.SHARE_TEXT)
   o.hint:SetText(noAnswer and L.SHARE_NOANSWER_HINT or "")
   -- Top to bottom: the text, the hint, the page to copy, then who to whisper and the button.
   local y = 48 + o.text:GetStringHeight() + 6
@@ -77,8 +105,10 @@ function Sh:Open(name, noAnswer)
   o.nameLabel:ClearAllPoints(); o.nameLabel:SetPoint("TOPLEFT", 16, -y)
   y = y + 18
   o.name:ClearAllPoints(); o.name:SetPoint("TOPLEFT", 16, -y)
-  o.name:SetText(name ~= "" and ns.Display(name) or "")
+  o.name:SetText(o.names[1] ~= "" and ns.Display(o.names[1]) or "")
   o.whisper:ClearAllPoints(); o.whisper:SetPoint("LEFT", o.name, "RIGHT", 12, 0)
+  o.group:ClearAllPoints(); o.group:SetPoint("LEFT", o.whisper, "RIGHT", 8, 0)
+  o.group:SetShown(self:GroupText() ~= nil)
   y = y + 26 + 8
   o.how:ClearAllPoints(); o.how:SetPoint("TOPLEFT", 16, -y)
   y = y + o.how:GetStringHeight() + 16

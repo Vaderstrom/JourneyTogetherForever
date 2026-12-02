@@ -25,13 +25,19 @@
 --     ln and z), a message's data is written by the game ("*TAG:" and the CBOR bytes, escaped as packed ones; packed
 --     too when long). Read back, Serialize.Canon makes it the very table the text would have, so fingerprints agree.
 --     Data with a fraction or a -0 goes as text (Serialize.CborSafe).
+-- Beyond whispers (U368, the campfire's guests): a short message (one part, text) to a chat channel of the addon's or
+-- to the group (Broadcast), through the same queue and lanes, the per-prefix limit counted; heard only for the tags in
+-- OPEN (FIRE), handed on with the chat type as the handler's third value. What the game answers to each kind is kept
+-- (chatResult, and heardBack: our own came back to us) for the self-test (a custom channel works in WoW Forever: the
+-- check of 30 Nov 2026 16:45).
 -- Adapted from GuildHall_Core/Sync.lua (queue, chunks, handlers).
 local _, ns = ...
 local LANES = { "JTF", "JTF2", "JTF3" }
 local LANE_OF = {}
 for i, p in ipairs(LANES) do LANE_OF[p] = i end
 local C = { PREFIX = LANES[1], LANES = #LANES, handlers = {}, queue = {}, buffers = {}, recent = {}, fullName = {},
-  seq = 0, peers = {}, packs = {}, cbor = {}, lane = {}, waits = {} }
+  seq = 0, peers = {}, packs = {}, cbor = {}, lane = {}, waits = {}, chatResult = {}, heardBack = {},
+  OPEN = { FIRE = true }, CHATS = { CHANNEL = true, PARTY = true, RAID = true } }
 ns.Comm = C
 ns.PREFIX = C.PREFIX
 
@@ -107,6 +113,8 @@ local function shortPlace(queue, target)
 end
 
 -- urgent: goes first in the queue (messages someone waits for: invites, their answers, a new Adventurer's copy).
+-- urgent "now" (the campfire games, U352: players wait on each move): before everything, after the other "now"
+-- messages waiting, so their order is kept.
 -- replace: an older message with this tag to the same player that has not started going out is dropped (a newer
 -- whole-fellowship copy makes the queued one useless).
 function C:Send(target, tag, data, urgent, replace)
@@ -166,19 +174,36 @@ function C:SendAll(targets, tag, data, urgent, replace)
   end
 end
 
+-- To a chat channel (chat "CHANNEL", to: its number) or the group ("PARTY", "RAID"): one short message, as text (who
+-- hears it is not known, nor whether they read the game's CBOR). False when it is too long for one part.
+function C:Broadcast(chat, to, tag, data)
+  local msg = form({}, false, tag, data).wire
+  if #msg > MAX or not self.CHATS[chat] then return false end
+  self:Kick()
+  table.insert(self.queue, shortPlace(self.queue, "#" .. chat),
+    { target = "#" .. chat, chat = chat, to = to, msg = msg, tries = 0, tag = tag, at = GetTime(), last = true })
+  return true
+end
+
+local function nowPlace(queue)
+  local at = 1
+  while queue[at] and queue[at].urgent == "now" do at = at + 1 end
+  return at
+end
+
 function C:Queue(target, tag, body, urgent)
   local now = GetTime()
   self:Kick()
   if #body <= MAX then
     local item = { target = target, msg = body, tries = 0, tag = tag, at = now, last = true, urgent = urgent or nil }
-    table.insert(self.queue, urgent and 1 or shortPlace(self.queue, target), item)
+    table.insert(self.queue, urgent == "now" and nowPlace(self.queue) or (urgent and 1 or shortPlace(self.queue, target)), item)
     return
   end
   self.seq = self.seq % 4095 + 1
   local n = math.ceil(#body / CHUNK)
   -- (An urgent long message goes after the urgent ones already waiting: the "yes, you are in" before the copy.)
-  local at = 1
-  while urgent and self.queue[at] and self.queue[at].urgent do at = at + 1 end
+  local at = urgent == "now" and nowPlace(self.queue) or 1
+  while urgent == true and self.queue[at] and self.queue[at].urgent do at = at + 1 end
   for i = 1, n do
     local part = ("~%x:%d:%d:"):format(self.seq, i, n) .. body:sub((i - 1) * CHUNK + 1, i * CHUNK)
     local item = { target = target, msg = part, tries = 0, tag = tag, seq = self.seq, part = i, at = now, last = i == n, urgent = urgent or nil }
@@ -235,17 +260,24 @@ function C:Pump(dt)
   while #self.queue > 0 and not self:Held() do
     local item = self.queue[1]
     local cost = #item.msg + self.OVERHEAD
-    local lane = self.bytes >= cost and self:PickLane(item, free)
+    -- (A chat channel or the group: the game's per-prefix limit counts there, outside instances too.)
+    local lane = self.bytes >= cost and self:PickLane(item, free and not item.chat)
     if not lane then break end
     table.remove(self.queue, 1)
     local now = GetTime()
-    self.recent[item.target] = now
-    self.recent[ns.Short(item.target)] = now
-    self.fullName[ns.Short(item.target)] = item.target
-    -- (WoW Forever: to "First Surname", without the realm; Core/Util.lua.)
-    local to = ns.WhisperTarget(item.target)
-    self.recent[to], self.fullName[to] = now, item.target
-    local result = C_ChatInfo.SendAddonMessage(LANES[lane], item.msg, "WHISPER", to)
+    local result
+    if item.chat then
+      result = C_ChatInfo.SendAddonMessage(LANES[lane], item.msg, item.chat, item.to)
+      self.chatResult[item.chat] = result
+    else
+      self.recent[item.target] = now
+      self.recent[ns.Short(item.target)] = now
+      self.fullName[ns.Short(item.target)] = item.target
+      -- (WoW Forever: to "First Surname", without the realm; Core/Util.lua.)
+      local to = ns.WhisperTarget(item.target)
+      self.recent[to], self.fullName[to] = now, item.target
+      result = C_ChatInfo.SendAddonMessage(LANES[lane], item.msg, "WHISPER", to)
+    end
     local l = self.lane[lane]
     if result == LOCKDOWN then
       -- Not allowed right now: keep it (and everything after it) and try again a little later.
@@ -257,7 +289,7 @@ function C:Pump(dt)
       table.insert(self.queue, 1, item)
       l.waitUntil, l.tokens = GetTime() + THROTTLE_WAIT, 0
       self.throttled = (self.throttled or 0) + 1
-    elseif result == OFFLINE then
+    elseif result == OFFLINE and not item.chat then
       -- The game says the player is offline: no use trying again, or sending the rest of what was for them.
       self:DropFor(item.target)
       ns:Fire("OFFLINE", item.target)
@@ -285,9 +317,16 @@ local function withStack(e) return debugstack and (tostring(e) .. "\n" .. debugs
 function C:Receive(prefix, msg, channel, sender)
   -- During a lockdown the game hides incoming text and sender (secret values): such a message cannot be read.
   -- (Invites are sent again until their receipt arrives, see Fellowship/Sync.lua.)
-  if secret(prefix) or secret(msg) or secret(sender) then return end
-  if not LANE_OF[prefix] or channel ~= "WHISPER" or type(msg) ~= "string" or not sender then return end
+  if secret(prefix) or secret(msg) or secret(sender) or secret(channel) then return end
+  if not LANE_OF[prefix] or type(msg) ~= "string" or not sender then return end
+  local chat = channel ~= "WHISPER" and channel or nil
+  -- (Beyond whispers: one short message as text, of a tag in OPEN; our own coming back says the way works.)
+  local chatTag = chat and msg:match("^(%u+):")
+  if chat and not (self.CHATS[chat] and chatTag and self.OPEN[chatTag]) then return end
   sender = ns.FullName(sender)
+  if chat then
+    if sender == ns.Self() then self.heardBack[chat] = GetTime() return end
+  end
   -- A part on another lane: their addon listens on all of them.
   if LANE_OF[prefix] > 1 then self.peers[sender] = math.max(self.peers[sender] or 1, LANE_OF[prefix]) end
   if msg:sub(1, 1) == "~" then
@@ -347,7 +386,7 @@ function C:Receive(prefix, msg, channel, sender)
   -- is handled inside another; the error goes on with its stack, and the event's handler reports it (Core/Init.lua).
   local was = self.receiving
   self.receiving = true
-  local done, err = xpcall(function() fn(sender, data) end, withStack)
+  local done, err = xpcall(function() fn(sender, data, chat) end, withStack)
   self.receiving = was
   if not done then error(err, 0) end
 end
@@ -375,8 +414,19 @@ end
 if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then
   for _, p in ipairs(LANES) do C_ChatInfo.RegisterAddonMessagePrefix(p) end
 end
+-- The campfire's hidden channel (U368, Fellowship/Fireside.lua's CHANNEL) out of the chat windows: its notices (joined,
+-- left) and any line someone types in it. (Its name is the event's ninth value; a secret one is let be.)
+C.HIDDEN = {}
+local function hideChannel(_, _, ...)
+  local name = select(9, ...)
+  if type(name) ~= "string" or secret(name) then return false end
+  return C.HIDDEN[name:lower()] == true
+end
 local addFilter = ChatFrame_AddMessageEventFilter or (ChatFrameUtil and ChatFrameUtil.AddMessageEventFilter)
-if addFilter then addFilter("CHAT_MSG_SYSTEM", hideOffline) end
+if addFilter then
+  addFilter("CHAT_MSG_SYSTEM", hideOffline)
+  for _, e in ipairs({ "CHAT_MSG_CHANNEL", "CHAT_MSG_CHANNEL_NOTICE", "CHAT_MSG_CHANNEL_NOTICE_USER" }) do addFilter(e, hideChannel) end
+end
 
 ns:RegisterEvent("CHAT_MSG_ADDON", function(_, prefix, msg, channel, sender) C:Receive(prefix, msg, channel, sender) end)
 -- A boss encounter (also out in the world): addon messages wait until it ends.

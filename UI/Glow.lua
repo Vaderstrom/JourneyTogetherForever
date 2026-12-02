@@ -114,23 +114,31 @@ function UI.Highlight(parent)
     last = last or first
     self:ClearAllPoints()
     self.refused = nil
-    if not fixed and not (pcall(self.SetPoint, self, "TOPLEFT", first, "TOPLEFT", -PAD, PAD)
-        and pcall(self.SetPoint, self, "BOTTOMRIGHT", last, "BOTTOMRIGHT", PAD, -PAD)) then
+    local function anchor()
+      return pcall(self.SetPoint, self, "TOPLEFT", first, "TOPLEFT", -PAD, PAD)
+        and pcall(self.SetPoint, self, "BOTTOMRIGHT", last, "BOTTOMRIGHT", PAD, -PAD)
+    end
+    if not fixed and not anchor() then
       self:ClearAllPoints()
       fixed, self.refused = true, true
     end
     if fixed then
       local l, t, r, b = first:GetLeft(), first:GetTop(), last:GetRight(), last:GetBottom()
-      local function none(v) return v == nil or (issecretvalue ~= nil and issecretvalue(v)) end
-      if none(l) or none(t) or none(r) or none(b) then self:Off(); return false end
-      local s = UIParent:GetEffectiveScale()
-      local function px(f, v) return v * f:GetEffectiveScale() / s end
-      if not (pcall(self.SetPoint, self, "TOPLEFT", UIParent, "BOTTOMLEFT", px(first, l) - PAD, px(first, t) + PAD)
-          and pcall(self.SetPoint, self, "BOTTOMRIGHT", UIParent, "BOTTOMLEFT", px(last, r) + PAD, px(last, b) - PAD)) then
-        self:ClearAllPoints()
-        self.refused = "all"
-        self:Off()
-        return false
+      local function none(v) return ns.Secret(v) or v == nil end -- (the secret first: comparing one errors)
+      -- No place to read (none yet, or a secret one): anchored to it instead where the game allows that (the tracker
+      -- on the screen was not framed in the check of 26 Nov 2026, #106).
+      if none(l) or none(t) or none(r) or none(b) then
+        if self.refused or not anchor() then self:ClearAllPoints(); self:Off(); return false end
+      else
+        local s = UIParent:GetEffectiveScale()
+        local function px(f, v) return v * f:GetEffectiveScale() / s end
+        if not (pcall(self.SetPoint, self, "TOPLEFT", UIParent, "BOTTOMLEFT", px(first, l) - PAD, px(first, t) + PAD)
+            and pcall(self.SetPoint, self, "BOTTOMRIGHT", UIParent, "BOTTOMLEFT", px(last, r) + PAD, px(last, b) - PAD)) then
+          self:ClearAllPoints()
+          self.refused = "all"
+          self:Off()
+          return false
+        end
       end
     end
     self:Show()

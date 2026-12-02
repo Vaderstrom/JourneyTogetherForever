@@ -23,7 +23,10 @@ local function pf(id) return W().pageFrames[id] end
 -- which ranks see it, and what to set up first. Texts: WALK_<ID>_T and WALK_<ID> (or WALK_<ID>_<RANK> for one rank).
 WK.STEPS = {
   { id = "INTRO", ranks = ALL, page = "overview", target = function() return W().frame.header end },
-  { id = "NAV", ranks = ALL, page = "overview", target = function() return W().frame.nav end },
+  { id = "NAV", ranks = ALL, page = "overview", target = function()
+    if ns.Book:On() then return ns.Book:Ribbons() end
+    return W().frame.nav
+  end },
   -- The Overview's three parts, then Where we stand (U146, the rebuild of 9 Nov 2026).
   { id = "FOCUS", ranks = ALL, page = "overview", target = function() return pf("overview").focus end },
   { id = "SINCE", ranks = ALL, page = "overview", target = function() return pf("overview").since end },
@@ -33,11 +36,13 @@ WK.STEPS = {
   -- after a promotion; Journey Admin last before the end (the tour went back and forth between them; 28 Oct 2026).
   { id = "LEAD", ranks = { leader = true }, page = "heroes", target = function() return pf("heroes").listL end },
   { id = "HEADER", ranks = ALL, target = function()
+    if ns.Book:On() then return ns.Book:Marks() end
     local h = W().frame.header
     return h.chars, h.settings
   end },
   { id = "TRACKER", ranks = ALL, outside = true, target = function()
     local t = ns.Tracker and ns.Tracker.frame
+    if t and t.held then ns.Tracker:Refresh() end -- (it waited in the open book: the tour shows it, UI/Book.lua)
     return t and t:IsShown() and t or nil
   end },
   { id = "ADMIN", ranks = { leader = true }, page = "admin", target = function() return pf("admin").left end },
@@ -49,7 +54,7 @@ WK.STEPS = {
 -- (what the page is for) and its right page. Texts: WALK_PG_<PAGE>_T / WALK_PG_<PAGE> and WALK_PG_<PAGE>_R_T /
 -- WALK_PG_<PAGE>_R. A flat sheet of parts (the Overview) goes part by part instead: WK.PARTS, WALK_PG_<PAGE>_<PART>.
 WK.PAGES = { welcome = true, create = true, join = true, overview = true, chapter = true, quests = true,
-  chronicle = true, moments = true, raids = true, heroes = true, gatherings = true, rules = true, history = true,
+  chronicle = true, moments = true, raids = true, heroes = true, crafting = true, gatherings = true, rules = true, history = true,
   tourney = true, settings = true, rulesadmin = true, admin = true,
   dungeon = true, dungeons = true }
 WK.PARTS = {
@@ -125,7 +130,8 @@ local function build()
   c.text:SetPoint("TOPLEFT", c.title, "BOTTOMLEFT", 0, -6)
   c.next = UI.TextButton(c, L.WALK_NEXT, function() WK:Next() end, "primary", 13)
   c.back = UI.TextButton(c, L.WALK_BACK, function() WK:Back() end, "plain", 13)
-  c.skip = UI.TextButton(c, L.WALK_SKIP, function() WK:Stop(false) end, "link", 12)
+  c.skip = UI.TextButton(c, L.WALK_SKIP, function() WK:Stop(false) end, "plain", 13)
+  ns.Theme:TextColor(c.skip.text, "toastText", 0.7) -- (the link's ink is for parchment: unreadable on the card, #115)
   c:Hide()
   WK.card = c
   WK.glow = UI.Highlight(UIParent)
@@ -136,14 +142,18 @@ local function build()
   else c.arrow:SetAtlas("NPE_ArrowDown") end
 end
 
--- The dark veil over the book, with a window where the highlight is; it also keeps the book from being clicked.
+-- The dark veil over the whole screen, with a window where the highlight is (the owner, 28 Nov 2026: over the book
+-- alone, the ribbons and the seal that hang outside it stayed lit, and a ribbon's frame cut the veil wrongly); a frame
+-- over the book keeps it from being clicked (the world and the game's bars stay the player's).
 local function veil()
   if WK.dim then return WK.dim end
   local win = W().frame
   local d = CreateFrame("Frame", nil, win)
-  d:SetAllPoints(win)
+  d:SetAllPoints(UIParent)
   d:SetFrameLevel(win:GetFrameLevel() + 400)
-  d:EnableMouse(true)
+  d.block = CreateFrame("Frame", nil, d)
+  d.block:SetAllPoints(win)
+  d.block:EnableMouse(true)
   d.parts = {}
   for i = 1, 4 do
     local t = d:CreateTexture(nil, "OVERLAY")
@@ -154,23 +164,23 @@ local function veil()
   return d
 end
 
--- Around the highlight h (inside the book), or the whole book (h nil, or the target is outside it).
+-- Around the highlight h, in the book or outside it (the ribbons, the tracker), or the whole screen (h nil).
 local function shade(h)
-  local d, win = veil(), W().frame
+  local d = veil()
   local p = d.parts
   for _, t in ipairs(p) do t:ClearAllPoints() end
   if not h then
-    p[1]:SetAllPoints(win)
+    p[1]:SetAllPoints(d)
     for i = 2, 4 do p[i]:Hide() end
     p[1]:Show()
     d:Show()
     return
   end
-  -- Above, below, left of and right of the frame.
-  p[1]:SetPoint("TOPLEFT", win, "TOPLEFT"); p[1]:SetPoint("TOPRIGHT", win, "TOPRIGHT"); p[1]:SetPoint("BOTTOM", h, "TOP")
-  p[2]:SetPoint("BOTTOMLEFT", win, "BOTTOMLEFT"); p[2]:SetPoint("BOTTOMRIGHT", win, "BOTTOMRIGHT"); p[2]:SetPoint("TOP", h, "BOTTOM")
-  p[3]:SetPoint("LEFT", win, "LEFT"); p[3]:SetPoint("TOP", h, "TOP"); p[3]:SetPoint("BOTTOM", h, "BOTTOM"); p[3]:SetPoint("RIGHT", h, "LEFT")
-  p[4]:SetPoint("RIGHT", win, "RIGHT"); p[4]:SetPoint("TOP", h, "TOP"); p[4]:SetPoint("BOTTOM", h, "BOTTOM"); p[4]:SetPoint("LEFT", h, "RIGHT")
+  -- Above, below, left of and right of the frame, to the screen's edges.
+  p[1]:SetPoint("TOPLEFT", d, "TOPLEFT"); p[1]:SetPoint("TOPRIGHT", d, "TOPRIGHT"); p[1]:SetPoint("BOTTOM", h, "TOP")
+  p[2]:SetPoint("BOTTOMLEFT", d, "BOTTOMLEFT"); p[2]:SetPoint("BOTTOMRIGHT", d, "BOTTOMRIGHT"); p[2]:SetPoint("TOP", h, "BOTTOM")
+  p[3]:SetPoint("LEFT", d, "LEFT"); p[3]:SetPoint("TOP", h, "TOP"); p[3]:SetPoint("BOTTOM", h, "BOTTOM"); p[3]:SetPoint("RIGHT", h, "LEFT")
+  p[4]:SetPoint("RIGHT", d, "RIGHT"); p[4]:SetPoint("TOP", h, "TOP"); p[4]:SetPoint("BOTTOM", h, "BOTTOM"); p[4]:SetPoint("LEFT", h, "RIGHT")
   for _, t in ipairs(p) do t:Show() end
   d:Show()
 end
@@ -236,6 +246,15 @@ local function place()
     arrow(0, "TOP", c, "BOTTOM", 0, 2)
   end
 end
+-- Frames the step's part when it is on the screen (scrolled into view); true when it is framed.
+local function frame(step)
+  local first, last = nil, nil
+  if step.target then first, last = step.target() end
+  if not (first and first:IsVisible()) then return false end
+  reveal(first)
+  return WK.glow:Around(first, last, step.outside)
+end
+
 local function fill(step, n, of, rank)
   local c = WK.card
   c.kicker:SetText((WK.page and L.WALK_PAGE or L["WALK_TOUR_" .. rank:upper()]):upper())
@@ -267,6 +286,7 @@ function WK:Start(rank, since)
   if later(function() WK:Start(rank, since) end) then return false end
   rank = rank or self:MyRank() or "member"
   build()
+  ns.News:Yield() -- (What's New steps aside for the tour, due again: it shows when the tour ends)
   self.rank, self.since = rank, since
   self.steps = self:Steps(rank, since)
   self.page = nil
@@ -283,6 +303,9 @@ end
 
 function WK:HasHelp(id) return id ~= nil and self.PAGES[id] == true end
 
+-- The header's ?: hidden while a walk runs, but for the tour's end, which points at it (#107, check of 26 Nov 2026).
+function WK:HelpShows() return not self.on or (not self.page and self.steps[self.i] ~= nil and self.steps[self.i].id == "DONE") end
+
 -- About this page: its left page, then its right page (a half that does not show is passed over by Go: the card then
 -- sits in the middle). Stays on the page and changes nothing.
 function WK:StartPage(id)
@@ -290,6 +313,7 @@ function WK:StartPage(id)
   if self.on or not self:HasHelp(id) then return false end
   if later(function() if W().frame:IsShown() then WK:StartPage() end end) then return false end
   build()
+  ns.News:Yield()
   local key = "PG_" .. id:upper()
   self.rank, self.since, self.page = self:MyRank() or "member", nil, id
   self.steps = {
@@ -320,19 +344,14 @@ function WK:Go(i)
   if step.before then step.before() end
   win:Refresh()
   -- What to frame (the rendering swap is over: frames are drawn, and targets are read from them).
-  local first, last = nil, nil
-  if step.target then first, last = step.target() end
-  local shown = first and first:IsVisible()
   WK.glow:Off()
-  if shown then
-    reveal(first)
-    shown = WK.glow:Around(first, last, step.outside)
-  end
-  shade((shown and not step.outside) and WK.glow or nil)
-  local n = step.id ~= "DONE" and step.id ~= "INTRO" and step.id ~= "NEW"
+  local shown = frame(step)
+  shade(shown and WK.glow or nil)
+  -- Every step counts but the end (the welcome card had no count, the check of 26 Nov 2026).
+  local n = step.id ~= "DONE"
   local count, of = 0, 0
   for k, s in ipairs(self.steps) do
-    if s.id ~= "DONE" and s.id ~= "INTRO" and s.id ~= "NEW" then of = of + 1; if k <= i then count = count + 1 end end
+    if s.id ~= "DONE" then of = of + 1; if k <= i then count = count + 1 end end
   end
   fill(step, n and count or nil, of, self.rank)
   local c = self.card
@@ -341,15 +360,21 @@ function WK:Go(i)
   c.skip:SetShown(step.id ~= "DONE" and not (self.page and i == #self.steps))
   c:Show()
   place()
-  -- Places again once the frames have their final positions.
-  C_Timer.After(0, function() if WK.on then place() end end)
+  -- Places again once the frames have their final positions; a part not framed yet is tried again then (the tracker
+  -- on the screen was not framed in the check of 26 Nov 2026, #106).
+  C_Timer.After(0, function()
+    if not WK.on or WK.steps[WK.i] ~= step then return end
+    if not WK.glow:IsShown() and frame(step) then shade(WK.glow) end
+    place()
+  end)
 end
 
 function WK:Next() if self.offer then return self:Start(self.offer.rank, self.offer.since) end self:Go(self.i + 1) end
 function WK:Back() if self.offer then return self:Later() end self:Go(math.max(1, self.i - 1)) end
 
--- Ends the tour (done = it went to the end; false = Skip); your own fellowship shows again.
-function WK:Stop(done)
+-- Ends the tour (done = it went to the end; false = Skip); your own fellowship shows again (quiet: the caller opens a
+-- page, Watch:Leave, and What's New a frame later over it: shown at once, the page's change hid it, seen).
+function WK:Stop(done, quiet)
   local was = self.on
   local page = self.page
   self.page = nil
@@ -363,6 +388,11 @@ function WK:Stop(done)
     ns.char.walk = ns.char.walk or {}
     ns.char.walk[self.rank or "member"] = done and "done" or "skipped"
   end
+  if quiet then
+    if was then ns.News:ShowSoon() end
+    return
+  end
+  if was and ns.Tracker then ns.Tracker:Refresh() end -- (back in the open book, U341)
   if was and page and W():IsOpen() then W():Refresh() end
   if was and not page and W():IsOpen() then W():ShowPage("overview") end
   -- What's New waited for the tour (UI/News.lua).
@@ -376,6 +406,7 @@ end
 function WK:Offer(rank, since)
   if self.on or not ns.Fellowship:Real() or not W():IsOpen() then return false end
   build()
+  ns.News:Yield()
   self.offer = { rank = rank, since = since }
   local step = { id = since and "OFFER_NEW" or "OFFER" }
   fill(step, nil, 1, rank)

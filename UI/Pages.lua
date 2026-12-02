@@ -17,7 +17,7 @@ P.ART_HORDE = {
 }
 P.PAGE_ART = { chronicle = "board", moments = "board", history = "hall", gatherings = "board", overview = "land", chapter = "land", quests = "board", heroes = "heroes",
   tourney = "arena", raids = "land", dungeons = "land", setup = "hall", since = "land", admin = "board", rules = "council",
-  rulesadmin = "council", create = "hall", welcome = "land", join = "heroes", settings = "hall" }
+  rulesadmin = "council", create = "hall", welcome = "land", join = "heroes", settings = "hall", crafting = "hall" }
 
 -- Pages register themselves: { id, label, icon, title = function(ctx) return title, sub end, build, refresh }.
 -- build(page) gets the page frame with .left and .right; refresh(page, ctx) runs when it is shown.
@@ -65,13 +65,14 @@ function P:Nav(ctx)
       { label = L.NAV_FELLOWSHIP, items = { "welcome" }, labels = { welcome = L.NAV_FIND } },
       { label = L.NAV_ADMIN_GROUP, items = { "admin" } } }
   end
-  -- Watching: the pages to follow the fellowship by, nothing to act on. The rules read only (28 Oct 2026).
+  -- Watching: the pages to follow the fellowship by, nothing to act on (the rules read only, 28 Oct 2026), but the
+  -- Gatherings, answered and planned as that character (the owner after the check of 28 Nov 2026).
   if ctx.watching then
     local journey = { "overview", "chapter", "dungeons", "chronicle" }
     if raidsShown(ctx.f) then table.insert(journey, 4, "raids") end
-    return { { label = L.NAV_JOURNEY, items = journey }, { label = L.NAV_FELLOWSHIP, items = { "heroes", "rules" } } }
+    return { { label = L.NAV_JOURNEY, items = journey }, { label = L.NAV_FELLOWSHIP, items = { "heroes", "gatherings", "rules" } } }
   end
-  local fellowship = { "heroes", "gatherings" }
+  local fellowship = { "heroes", "crafting", "gatherings" } -- (Crafting: U276)
   if ctx.tActive then fellowship[#fellowship + 1] = "tourney" end
   -- The rules are the whole fellowship's: in the same place for everyone (they were under CAPTAIN for the Captain,
   -- which made them look like a Captain's page; 27 Oct 2026). What each rank may do there, the page says.

@@ -9,6 +9,7 @@ local UI, Theme = ns.UI, ns.Theme
 local J, Hr, P, Cl = ns.Journey, ns.Hero, ns.Permissions, ns.Clears
 
 local CELL_W, NAME_W, HEAD_H = 34, 110, 32
+local COL_MAX = 96 -- a clears column at the widest (two or three dungeons)
 -- A dungeon row and its picture: five rows fit on the page without scrolling (28 Oct 2026).
 local ROW_H, THUMB_W, THUMB_H = 50, 66, 40
 local BRIEF_H = 14 -- a row's third line, how far the dungeon is
@@ -17,38 +18,61 @@ local TRACK_H, NODE_W = 48, 124 -- the stage track and one node in it (four fit 
 -- Node colours: done, still to do (the current one takes the banner's colour).
 local NODE_DONE, NODE_TODO = "3E7A3A", "line"
 
--- The mockup's short column names: "The Deadmines" → "Deadmines", "SM: Library" → "Library".
+-- A dungeon's short name for a clears column (suggestion 5 of the check of 29 Nov 2026: "who cleared what" at a glance,
+-- as a raid roster): "The Deadmines" → "Deadmines", "SM: Library" → "Library", "Dire Maul: East" → "DM East".
 local function short(name)
-  local s = name:gsub("^The ", ""):gsub("^SM: ", ""):gsub("^Blackrock Depths: ", "")
-  return s:match("^[^ :]+") or s
+  return (name:gsub("^The ", ""):gsub("^SM: ", ""):gsub("^Blackrock Depths: ", ""):gsub("^Dire Maul: ", "DM "))
+end
+-- A column's head: its short name on two lines at most, no word wider than its line (the game breaks such a word
+-- mid-word, "Scholom / ance"); else the abbreviation players use (Locales' ABBR_: "Scholo", "LBRS"), never our key.
+-- Measured word by word as the game wraps, from the widths alone: GetNumLines counts only the lines the text's height
+-- shows, and a pooled head keeps the height it was given (the review of d4ffbab).
+local function headText(fs, key, name, w)
+  local s, lines, line = short(name), 0, nil
+  local function wide(t) fs:SetText(t); return fs:GetUnboundedStringWidth() > w end
+  for word in s:gmatch("%S+") do
+    if wide(word) then lines = 3 break end
+    if line and wide(line .. " " .. word) then lines, line = lines + 1, word else line = line and (line .. " " .. word) or word end
+  end
+  if line then lines = lines + 1 end
+  local base = ns.BaseKey(key)
+  fs:SetText(lines <= 2 and s or rawget(L, "ABBR_" .. base:upper()) or (name:gsub("[^%u]", "")))
 end
 
 local function build(pf)
   local W = ns.Window
   local width = W.PAGE_W - 8
 
+  -- The chapter's head stands still above its list (refresh anchors the list under it): scrolled up, the list's lines
+  -- went under the corner arcs printed on the parchment (the check of 29 Nov 2026, note 116).
+  pf.lhead = CreateFrame("Frame", nil, pf.left)
+  pf.lhead:SetPoint("TOPLEFT"); pf.lhead:SetPoint("TOPRIGHT")
+  local Hd = pf.lhead
   pf.lscroll = UI.Scroll(pf.left)
-  pf.lscroll:SetAllPoints()
+  pf.lscroll:SetPoint("BOTTOMRIGHT")
   local Lc = pf.lscroll.child
-  pf.nav = CreateFrame("Frame", nil, Lc)
+  -- The chapter's number with its arrows either side of it, in the middle of the page's head: at the page's edges they
+  -- lay on the corner arcs printed on the parchment (the check of 29 Nov 2026, shot 46).
+  pf.nav = CreateFrame("Frame", nil, Hd)
   pf.nav:SetSize(width, 26)
   pf.prev = CreateFrame("Button", nil, pf.nav)
-  pf.prev:SetSize(26, 26); pf.prev:SetPoint("LEFT")
+  pf.prev:SetSize(26, 26)
   pf.prev:SetNormalTexture("Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Up")
   pf.prev:SetPushedTexture("Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Down")
   pf.prev:SetDisabledTexture("Interface\\Buttons\\UI-SpellbookIcon-PrevPage-Disabled")
   pf.prev:SetScript("OnClick", function() pf.sel = (pf.shown or 1) - 1; W:Refresh() end)
   pf.num = UI.Text(pf.nav, 12, "ink2", "body", "CENTER")
   pf.num:SetPoint("CENTER")
+  pf.prev:SetPoint("RIGHT", pf.num, "LEFT", -8, 0)
   pf.next = CreateFrame("Button", nil, pf.nav)
-  pf.next:SetSize(26, 26); pf.next:SetPoint("RIGHT")
+  pf.next:SetSize(26, 26); pf.next:SetPoint("LEFT", pf.num, "RIGHT", 8, 0)
   pf.next:SetNormalTexture("Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up")
   pf.next:SetPushedTexture("Interface\\Buttons\\UI-SpellbookIcon-NextPage-Down")
   pf.next:SetDisabledTexture("Interface\\Buttons\\UI-SpellbookIcon-NextPage-Disabled")
   pf.next:SetScript("OnClick", function() pf.sel = (pf.shown or 1) + 1; W:Refresh() end)
-  pf.name = UI.Text(Lc, 22, "ink", "title", "CENTER")
+  pf.name = UI.Text(Hd, 22, "ink", "title", "CENTER")
   pf.name:SetWidth(width)
-  pf.line = UI.WrapText(Lc, 12, "ink2", width) -- wraps: the run rule made it too long for one line
+  pf.line = UI.WrapText(Hd, 12, "ink2", width) -- wraps: the run rule made it too long for one line
   pf.line:SetJustifyH("CENTER")
   pf.over = UI.Card(Lc, "C0392B")
   pf.over:SetWidth(width)
@@ -56,7 +80,7 @@ local function build(pf)
   pf.overText:SetPoint("TOPLEFT", 12, -9)
   -- The stage track (28 Oct 2026, from the in-game test: the stage should be the centre of the page): every stage of
   -- the chapter as a node, done ones ticked, the current one in the banner's colour.
-  pf.track = CreateFrame("Frame", nil, Lc)
+  pf.track = CreateFrame("Frame", nil, Hd)
   pf.track:SetSize(width, TRACK_H)
   pf.nodes = UI.Pool(function()
     local n = CreateFrame("Frame", nil, pf.track)
@@ -70,6 +94,7 @@ local function build(pf)
     n.inner:SetPoint("CENTER", n.ring)
     n.num = UI.Text(n, 12, "white", "title", "CENTER")
     n.num:SetPoint("CENTER", n.ring, "CENTER", 0, 0)
+    n.num.layoutOwnGround = true -- (on its own disc, not the printed art: Dev/Layout.lua)
     n.check = UI.Check(n, 18)
     n.check:SetPoint("CENTER", n.ring)
     -- One line: a second one ran into the line under the track ("Run the / dungeons"; seen in game, 28 Oct 2026).
@@ -111,6 +136,7 @@ local function build(pf)
   pf.todoHead:SetText(L.TODO_HEAD)
   pf.subLike = UI.Text(Lc, 11, "ink2")
   pf.subLike:SetText(L.TODO_IF_YOU_LIKE:upper())
+  pf.subLike.wholeHead = true -- (never alone at the list's foot: UI.Whole, the check of 29 Nov 2026, shot 26)
   -- A To do line without a dungeon (the new Leader's steps, reach the floor, the chains for later dungeons): its mark
   -- and text; a step with a page opens it (and its tab).
   pf.simple = UI.Pool(function()
@@ -145,7 +171,10 @@ local function build(pf)
     phl:SetColorTexture(1, 0.9, 0.6, 0.15)
     UI.FramePicture(c.pic, c.pic.tex, phl)
     c.pic:SetScript("OnClick", function() if c.key then ns.DungeonPage:Open(c.key) end end)
-    UI.PictureTip(c.pic, function() return c.key end) -- larger on hover (U64)
+    -- Larger on hover (U64), right of its row over the right page: left of it, it covered the ribbons and "Your To do"
+    -- and hung past the book's edge (the check of 29 Nov 2026 19:18, shot 52); above it, the chapter's name (shot 52
+    -- of the check before).
+    UI.PictureTip(c.pic, function() return c.key end, function(t) t:SetPoint("LEFT", c, "RIGHT", 12, 0) end)
     c.mark = UI.Mark(c.pic, 14)
     c.mark:SetPoint("BOTTOMLEFT", 4, 4)
     c.name = UI.Text(c, 14, "ink", "title")
@@ -177,16 +206,21 @@ local function build(pf)
     c:SetScript("OnMouseUp", function(_, button)
       if button == "LeftButton" and c.key and c:IsMouseOver() then ns.DungeonPage:Open(c.key) end
     end)
-    -- Find group when there is nothing to get first (its tooltip says the rule), else Get ready: the Dungeon page.
-    c.group = UI.TextButton(c, L.FIND_GROUP, function()
+    -- Find group when there is nothing to get first (its tooltip says the rule), else Get ready: the Dungeon page. Red
+    -- on the Recommended next row only, dark on the others (U294, the owner, 21 Nov 2026: one red button shows where to
+    -- start), so each row has both and shows one.
+    local function go()
       local f = ns.Fellowship:Current()
       if not (f and c.key) then return end
       if c.action == "ready" then ns.DungeonPage:Open(c.key) else ns.Together:FindGroup(f, c.key) end
-    end, "primary", 12)
-    UI.Tooltip(c.group, function()
+    end
+    local function tip()
       local f = ns.Fellowship:Current()
       return c.action ~= "ready" and f and L.TODO_FIND_TIP:format(f.rules.minHeroes) or nil
-    end)
+    end
+    c.group = UI.TextButton(c, L.FIND_GROUP, go, "primary", 12)
+    c.groupDark = UI.TextButton(c, L.FIND_GROUP, go, "plain", 12)
+    UI.Tooltip(c.group, tip); UI.Tooltip(c.groupDark, tip)
     -- Mark cleared and Undo clear (leader, or officers if allowed) in a "⋯" menu: the card keeps one main button.
     c.menu = UI.MenuButton(c, function()
       local f, list = ns.Fellowship:Current(), {}
@@ -232,8 +266,10 @@ local function build(pf)
     r.mark:SetPoint("TOPLEFT", 12, -10)
     r.name = UI.WrapText(r, 13, "ink", width - 130, "title")
     r.name:SetPoint("TOPLEFT", 32, -8)
+    -- (Clear of Tick off where it shows, and wrapped, not cut: "Optional · The whole fellowship at .." in the check of
+    -- 28 Nov 2026.)
     r.sub = UI.Text(r, 11, "ink2")
-    r.sub:SetWidth(width - 130); r.sub:SetWordWrap(false) -- (clear of Tick off: "ticked off by" a long Forever name)
+    r.sub:SetWordWrap(true)
     r.tick = UI.TextButton(r, L.MS_TICK, function()
       local f = ns.Fellowship:Current()
       if f and r.id then ns.Fellowship:Tick(r.id, not r.done) end
@@ -263,16 +299,14 @@ local function build(pf)
   M.heroHead = UI.Text(M, 12, "ink2")
   M.heroHead:SetPoint("TOPLEFT", 10, -(HEAD_H / 2 - 3))
   M.heroHead:SetText(L.MATRIX_HERO)
-  -- Column heads: each dungeon's picture in a small gold ring (cut names like "Dea..." said little; seen in the
-  -- tour). The name is in the tooltip.
+  -- Column heads: each dungeon's short name, on two lines at most (its picture in a ring said less, three alike in
+  -- teal; the key under the table that named them lay on the page's printed foot: suggestion 5, the check of 29 Nov
+  -- 2026). The whole name is in the tooltip.
   M.cols = UI.Pool(function()
     local b = CreateFrame("Button", nil, M)
     b:SetSize(CELL_W, HEAD_H)
-    b.ring = UI.Round(b, "ARTWORK", 26)
-    b.ring:SetPoint("CENTER"); Theme:Fill(b.ring, "gold", 0.9)
-    b.pic = UI.Round(b, "OVERLAY", 22)
-    b.pic:SetPoint("CENTER")
-    b.text = UI.Text(b, 11, "ink2", "body", "CENTER")
+    b.text = UI.WrapText(b, 11, "ink", CELL_W, "title")
+    b.text:SetJustifyH("CENTER"); b.text:SetJustifyV("MIDDLE"); b.text:SetSpacing(0)
     b.text:SetPoint("CENTER")
     b:SetScript("OnEnter", function()
       GameTooltip:SetOwner(b, "ANCHOR_TOP")
@@ -306,9 +340,11 @@ local function build(pf)
       b.hl = b:CreateTexture(nil, "HIGHLIGHT")
       b.hl:SetAllPoints(); b.hl:SetColorTexture(1, 0.9, 0.6, 0.15)
       b:SetScript("OnClick", function() if b.can then Cl:Toggle(b.key, b.name) end end)
+      -- (What a click does, or that only the Leader may, here: under the table it lay on the page's printed foot.)
       b:SetScript("OnEnter", function()
         GameTooltip:SetOwner(b, "ANCHOR_TOP")
         GameTooltip:SetText(b.label or "")
+        if b.hint then GameTooltip:AddLine(b.hint, 0.9, 0.85, 0.7, true) end
         GameTooltip:Show()
       end)
       b:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -316,18 +352,6 @@ local function build(pf)
     end)
     return r
   end)
-  pf.mKey = UI.Pool(function()
-    local k = CreateFrame("Frame", nil, R)
-    k:SetHeight(20)
-    k.ring = UI.Round(k, "ARTWORK", 20)
-    k.ring:SetPoint("LEFT", 6, 0); Theme:Fill(k.ring, "gold", 0.9)
-    k.pic = UI.Round(k, "OVERLAY", 16)
-    k.pic:SetPoint("CENTER", k.ring)
-    k.name = UI.Text(k, 12, "ink2")
-    k.name:SetPoint("LEFT", 32, 0); k.name:SetPoint("RIGHT")
-    return k
-  end)
-  pf.mHelp = UI.WrapText(R, 12, "ink2", width)
 end
 
 -- The Dungeon clears table for the dungeons in list (Heroes by level, highest first).
@@ -335,12 +359,14 @@ local function refreshMatrix(pf, ctx, list, r, width)
   local f = ctx.f
   local M = pf.matrix
   local show = #list > 0
-  pf.mTitle:SetShown(show); M:SetShown(show); pf.mHelp:SetShown(show)
-  if not show then pf.mKey:HideFrom(1) return end
+  pf.mTitle:SetShown(show); M:SetShown(show)
+  if not show then return end
   local light = Theme:Current().light
   -- Watching an alt's fellowship (Fellowship/Watch.lua): to read, not to change.
   local can = P.Can(f, ctx.me, "clears") and not ctx.watching
-  local cw = math.min(CELL_W, math.floor((width - NAME_W - 8) / #list))
+  local cw = math.min(COL_MAX, math.floor((width - NAME_W - 8) / #list))
+  -- (Viewing from another character: no line; the bar at the top says read only, U207.)
+  local hint = can and L.MATRIX_HELP or (not ctx.watching and L.MATRIX_HELP_NO) or nil
   r:Skip(8)
   r:Place(pf.mTitle, 29, 6)
   local nCols = 0
@@ -349,11 +375,10 @@ local function refreshMatrix(pf, ctx, list, r, width)
     if not col then break end
     nCols = i
     col:SetWidth(cw)
-    -- Narrow columns cut the name short instead of running into the next one; the full name is in the tooltip.
-    col.text:SetWidth(cw - 2)
-    local ok = ns.SetDungeonArt(col.pic, x.key, 22, 22)
-    col.pic:SetShown(ok); col.ring:SetShown(ok)
-    col.text:SetText(ok and "" or short(x.d[2]))
+    -- Its short name on two lines at most, else its abbreviation (headText). The whole name on hover.
+    col.text:SetWidth(cw - 4)
+    headText(col.text, x.key, x.d[2], cw - 4)
+    col.text:SetHeight(HEAD_H - 4)
     col.full = x.d[2]
     col:ClearAllPoints(); col:SetPoint("TOPLEFT", M, "TOPLEFT", NAME_W + (i - 1) * cw, -3)
     col:Show()
@@ -386,7 +411,7 @@ local function refreshMatrix(pf, ctx, list, r, width)
       b:SetWidth(cw)
       b.check:SetShown(has); b.dot:SetShown(not has)
       b.key, b.name, b.can = x.key, name, can
-      b.label = (has and L.CELL_CLEARED or L.CELL_NOT):format(ns.Short(name), x.d[2])
+      b.label, b.hint = (has and L.CELL_CLEARED or L.CELL_NOT):format(ns.Short(name), x.d[2]), hint
       b:EnableMouse(true)
       b.hl:SetShown(can)
       b:ClearAllPoints(); b:SetPoint("LEFT", row, "LEFT", NAME_W - 3 + (k - 1) * cw, 0); b:Show()
@@ -397,40 +422,45 @@ local function refreshMatrix(pf, ctx, list, r, width)
   M.rows:HideFrom(nRows + 1)
   M:SetHeight(y + 4)
   r:Place(M, y + 4, 6)
-  -- The key under the table: each column's picture with its name, two to a line (the pictures alone needed a
-  -- mouse-over to tell which dungeon is which; seen in the tour).
-  local half, nKey = math.floor(width / 2), 0
-  for i, x in ipairs(list) do
-    local k = pf.mKey:Get(i)
-    if not k then break end
-    nKey = i
-    k:SetWidth(half - 4)
-    local ok = ns.SetDungeonArt(k.pic, x.key, 18, 18)
-    k.pic:SetShown(ok); k.ring:SetShown(ok)
-    k.name:SetText(x.d[2])
-    r:Place(k, 0, 0, (i % 2 == 0) and half or 0)
-    if i % 2 == 0 or i == #list then r:Skip(22) end
-  end
-  pf.mKey:HideFrom(nKey + 1)
-  r:Skip(4)
-  -- (Viewing from another character: no line; the bar at the top says read only, U207.)
-  local help = can and L.MATRIX_HELP or (not ctx.watching and L.MATRIX_HELP_NO) or nil
-  pf.mHelp:SetText(help or "")
-  pf.mHelp:SetShown(help ~= nil)
-  if help then r:Place(pf.mHelp, pf.mHelp:GetStringHeight(), 4) end
 end
 
--- The stage track: nodes spread across the page, centred, joined by lines.
+-- The stage track: nodes spread across the page, centred, joined by lines. Each stage as far from the next as their
+-- words need, so every word is whole ("Run the dungeons" was cut to "Run the dungeo..." between "Everyone at 21" and
+-- "Milestones", the check of 30 Nov 2026, shots 50, 156, 246, 257, 262 to 296); evenly where they all fit, and evenly
+-- with the words cut where even that is wider than the page.
+local TRACK_GAP = 10
 local function layoutTrack(pf, nodes, color, width)
   local n = #nodes
   local nodeW = math.min(NODE_W, math.floor(width / math.max(1, n)))
-  local x0 = math.floor((width - nodeW * n) / 2)
+  -- The words first, in their look (outlined on the printed art: a little wider), each measured whole.
+  local w = {}
   for i, x in ipairs(nodes) do
     local node = pf.nodes:Get(i)
-    if not node then break end
+    if not node then n = i - 1 break end
+    local now = x.state == "current"
+    node.label:SetText(x.label)
+    -- (A stage to come is told by its circle; its word reads: 3.5 to 1 at 0.8, the check of 28 Nov 2026 16:32. Outlined
+    -- on the printed art: W.HeadOnArt.)
+    ns.Window.HeadOnArt(node.label, not ns.Window:IsFlat(), now and "goldText" or "white", now and "ink" or "ink2")
+    node.label:SetWidth(0)
+    w[i] = (node.label:GetStringWidth() or 0) + 2
+  end
+  -- The centres: nodeW apart, wider where two words need it.
+  local cx = { 0 }
+  for i = 2, n do cx[i] = cx[i - 1] + math.max(nodeW, (w[i - 1] + w[i]) / 2 + TRACK_GAP) end
+  local first, last = math.max(nodeW, w[1] or 0) / 2, math.max(nodeW, w[n] or 0) / 2 -- (the ends' reach)
+  local even = first + (cx[n] or 0) + last > width
+  if even then
+    for i = 1, n do cx[i] = (i - 1) * nodeW end
+    first, last = nodeW / 2, nodeW / 2
+  end
+  local x0 = math.floor((width - (first + (cx[n] or 0) + last)) / 2 + first)
+  for i, x in ipairs(nodes) do
+    if i > n then break end
+    local node = pf.nodes:Get(i)
     node:SetWidth(nodeW)
-    node.label:SetWidth(nodeW - 4)
-    node:ClearAllPoints(); node:SetPoint("TOPLEFT", pf.track, "TOPLEFT", x0 + (i - 1) * nodeW, 0)
+    node.label:SetWidth(even and nodeW - 4 or math.max(nodeW - 4, w[i]))
+    node:ClearAllPoints(); node:SetPoint("TOP", pf.track, "TOPLEFT", x0 + cx[i], 0)
     local ring = x.state == "done" and NODE_DONE or (x.state == "current" and color or NODE_TODO)
     node.ring:SetColorTexture(Theme:RGBA(ring, x.state == "todo" and 0.8 or 1))
     node.glow:SetShown(x.state == "current")
@@ -440,18 +470,15 @@ local function layoutTrack(pf, nodes, color, width)
     node.num:SetShown(x.state ~= "done")
     node.num:SetText(tostring(i))
     node.num:SetTextColor(Theme:RGBA(x.state == "todo" and "ink2" or "white"))
-    node.label:SetText(x.label)
-    node.label:SetTextColor(Theme:RGBA(x.state == "current" and "ink" or "ink2", x.state == "todo" and 0.8 or 1))
     node.state = x.state
     node:Show()
     -- The bar to the next node, from ring edge to ring edge; filled once this stage is done.
     if i < n then
       local link = pf.links:Get(i)
       if link then
-        local cx = x0 + (i - 1) * nodeW + nodeW / 2
-        link:ClearAllPoints(); link:SetPoint("LEFT", pf.track, "TOPLEFT", cx + 15, -15)
+        link:ClearAllPoints(); link:SetPoint("LEFT", pf.track, "TOPLEFT", x0 + cx[i] + 15, -15)
         link:SetColor(NODE_DONE) -- (each draw: the green is lifted on the Night theme)
-        link:Set(nodeW - 30, x.state == "done" and 1 or 0)
+        link:Set(cx[i + 1] - cx[i] - 30, x.state == "done" and 1 or 0)
         link:Show()
       end
     end
@@ -485,6 +512,20 @@ local function rowTip(f, x, st, roleText, counted)
   return tip
 end
 
+-- The line under a chapter's name, "Level 15-21  ·  Dungeons open" (the book's Chapter page and the quest log's Journey
+-- tab, U278).
+function ns.ChapterStateLine(f, view)
+  local ch = f.journey.chapters[view]
+  if not ch then return "" end
+  local cur = J:CurrentIndex(f)
+  -- (A chapter without dungeons, such as the Prologue, said "Dungeons open"; seen in the check run. So did one whose
+  -- dungeons are cleared while Everyone to the cap first holds it, the check of 15 Nov 2026.)
+  local open = (#J:InChapter(f, view) > 0 and J:Banner(f, view).stage ~= "level") and L.CH_STATE_OPEN or (f.solo and L.CH_STATE_SOLO or L.CH_STATE_LEVEL)
+  local state = view == cur and (J:Unlocked(f) and open or L.CH_STATE_WAIT) or (view < cur and L.CH_STATE_DONE or L.CH_STATE_NOT)
+  -- (The run rule moved to the dungeons' heading: the line wrapped to two in game and pushed the rows down.)
+  return L.CH_LEVELS:format(ch.floor, ch.cap) .. state
+end
+
 local function refresh(pf, ctx)
   local f = ctx.f
   if not f then return end
@@ -496,29 +537,35 @@ local function refresh(pf, ctx)
   pf.shown = view
   local ch = f.journey.chapters[view]
 
-  local s = UI.Stack(pf.lscroll.child)
+  local hs = UI.Stack(pf.lhead)
+  -- The head on the printed art: light and outlined (W.HeadOnArt); in ink on the flat sheet.
+  local art = not ns.Window:IsFlat()
+  ns.Window.HeadOnArt(pf.num, art, "white", "ink2")
+  ns.Window.HeadOnArt(pf.name, art, "titleGold", "ink")
+  ns.Window.HeadOnArt(pf.line, art, "white", "ink2")
   pf.prev:SetEnabled(view > 1)
   pf.next:SetEnabled(view < maxView)
   pf.num:SetText(L.CHAPTER_ROMAN:format(J.Roman(view)))
-  s:Place(pf.nav, 26, 2)
+  hs:Place(pf.nav, 26, 2)
   pf.name:SetText(ch and ch.name or "")
-  s:Place(pf.name, 26, 2)
-  local unlocked = J:Unlocked(f)
+  hs:Place(pf.name, 26, 2)
   local banner = J:Banner(f, view)
-  -- (A chapter without dungeons, such as the Prologue, said "Dungeons open"; seen in the check run. So did one whose
-  -- dungeons are cleared while Everyone to the cap first holds it, the check of 15 Nov 2026.)
-  local open = (#J:InChapter(f, view) > 0 and banner.stage ~= "level") and L.CH_STATE_OPEN or (f.solo and L.CH_STATE_SOLO or L.CH_STATE_LEVEL)
-  local state = view == cur and (unlocked and open or L.CH_STATE_WAIT) or (view < cur and L.CH_STATE_DONE or L.CH_STATE_NOT)
-  -- (The run rule moved to the dungeons' heading: the line wrapped to two in game and pushed the rows down.)
-  pf.line:SetText(ch and (L.CH_LEVELS:format(ch.floor, ch.cap) .. state) or "")
-  s:Place(pf.line, math.max(16, pf.line:GetStringHeight()), 8)
+  pf.line:SetText(ns.ChapterStateLine(f, view))
+  hs:Place(pf.line, math.max(16, pf.line:GetStringHeight()), 8)
   -- The stage track, centred.
   local nodes = J:Stages(f, view)
   pf.track:SetShown(#nodes > 0)
   if #nodes > 0 then
     layoutTrack(pf, nodes, banner.color, width)
-    s:Place(pf.track, TRACK_H, 6)
+    hs:Place(pf.track, TRACK_H, 6)
   end
+  -- The list under the head, never higher than the corner arcs' feet.
+  local W = ns.Window
+  local below = W:PageHeight() * UI.PAGE_ARCS - W.HEAD_TOP
+  pf.lhead:SetHeight(math.max(1, hs.y))
+  pf.lscroll:ClearAllPoints()
+  pf.lscroll:SetPoint("TOPLEFT", 0, -math.max(hs.y + W.HEAD_PAD + 6, below)); pf.lscroll:SetPoint("BOTTOMRIGHT")
+  local s = UI.Stack(pf.lscroll.child)
   local items = ch and ns.Together:ToDo(f, view) or {}
   -- All chapters, folded: every chapter, done, now or yet to be revealed; a click shows it here.
   pf.allBtn:SetLabel(UI.FoldLabel(pf.allCh and L.ALL_CHAPTERS_HIDE or L.ALL_CHAPTERS, pf.allCh))
@@ -545,7 +592,8 @@ local function refresh(pf, ctx)
   local over = view == cur and J:OverCap(f) or {}
   pf.over:SetShown(#over > 0)
   if #over > 0 then
-    pf.overText:SetText((#over == 1 and L.OVER_CAP_1 or L.OVER_CAP_N):format(J.Names(f, over)))
+    -- (Red words on the paper after their mark, the red cross: Q2 of the check of 29 Nov 2026.)
+    pf.overText:SetText(UI.Warn((#over == 1 and L.OVER_CAP_1 or L.OVER_CAP_N):format(J.Names(f, over))))
     pf.over:SetHeight(pf.overText:GetStringHeight() + 18)
     s:Place(pf.over, pf.over:GetHeight(), 8)
   end
@@ -557,12 +605,13 @@ local function refresh(pf, ctx)
   -- Your To do: one line or row per item, in order (Together:ToDo).
   local counted = J:Counted(f)
   local list = ch and J:ChapterList(f, view) or {}
-  local nextKey = J:NextDungeon(f, view, list)
-  pf.todoHead:SetShown(ch ~= nil)
-  if ch then s:Place(pf.todoHead, 29, 4) end
+  local nextKey, firstKey = J:NextDungeon(f, view, list)
+  -- (Nothing in it, on your own in a chapter without dungeons: no heading over nothing, the check of 26 Nov 2026.)
+  pf.todoHead:SetShown(ch ~= nil and #items > 0)
+  if ch and #items > 0 then s:Place(pf.todoHead, 29, 4) end
   local MS = ns.Milestones
   local canTick = P.Can(f, ns.Me(), "clears") and not ctx.watching
-  local nSimple, nMs, shown, subs = 0, 0, 0, {}
+  local nSimple, nMs, shown, subs, redGiven = 0, 0, 0, {}, false
   pf.subLike:Hide()
   -- The chains for later dungeons as one line (U250, the owner, 17 Nov 2026): "2 chains for later dungeons open now",
   -- each dungeon and its next step in the tooltip; a click opens the Dungeon quests tab, whose Start early is their one
@@ -599,18 +648,22 @@ local function refresh(pf, ctx)
         r.page, r.tab, r.tip = "quests", "dungeons", table.concat(laterTip, "\n") -- (UI.Tooltip shows text only)
         s:Place(r, 24, 2)
       end
-    elseif it.kind == "start" or it.kind == "floor" or it.kind == "cap" then
+    elseif it.kind == "start" or it.kind == "floor" or it.kind == "cap" or it.kind == "hold" then
       nSimple = nSimple + 1
       local r = pf.simple:Get(nSimple)
       if r then
         r.tab = nil
         r.mark:SetMark(it.done and "cleared" or "open")
-        r.text:SetText(it.text)
+        -- Hold no more in red: the red cross for its mark, its words in the red that reads (UI.Warn: on the paper the
+        -- red alone read as ink, the check of 29 Nov 2026, shot 26).
+        if it.warn then r.mark:SetTexture(UI.WARN_ICON) end
+        local function red(t) return it.warn and ("|cff%s%s|r"):format(Theme:HexFor(UI.WARN), t) or t end
+        r.text:SetTextColor(Theme:RGBA(it.done and "ink2" or "ink"))
+        r.text:SetText(red(it.text))
         -- Cut to the short line where it does not fit; the whole line on hover then.
         local cut = it.short and r.text:GetStringWidth() > r.text:GetWidth() + 1
-        if cut then r.text:SetText(it.short) end
-        r.text:SetTextColor(Theme:RGBA(it.done and "ink2" or "ink"))
-        r.page = not it.done and it.page or nil
+        if cut then r.text:SetText(red(it.short)) end
+        r.page = not it.done and it.kind ~= "hold" and it.page or nil
         r.tip = cut and it.text or it.tip
         s:Place(r, 24, 2)
       end
@@ -622,14 +675,15 @@ local function refresh(pf, ctx)
         r.id, r.done = m.id, it.done
         r.mark:SetMark(it.done and "cleared" or "open")
         r.name:SetText(m.name)
-        r.sub:SetText((m.req and L.MS_REQUIRED or L.MS_OPTIONAL) .. "  ·  " .. MS:ProgressText(f, m))
-        r.sub:ClearAllPoints(); r.sub:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -2)
         r.tick:SetShown(m.kind == "tick" and canTick)
         r.tick:SetLabel(it.done and L.MS_UNTICK or L.MS_TICK)
+        r.sub:SetWidth(r.tick:IsShown() and width - 130 or width - 44)
+        r.sub:SetText((m.req and L.MS_REQUIRED or L.MS_OPTIONAL) .. "  ·  " .. MS:ProgressText(f, m))
+        r.sub:ClearAllPoints(); r.sub:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -2)
         local color = J.ROLE_COLOR[m.req and "m" or "o"][1]
         r.stripe:SetColorTexture(ns.Hex(color))
         r.borderRole = color; r:Paint()
-        local h = r.name:GetStringHeight() + 34
+        local h = r.name:GetStringHeight() + math.max(34, r.sub:GetStringHeight() + 22)
         r:SetHeight(h)
         s:Place(r, h, 4)
       end
@@ -664,13 +718,20 @@ local function refresh(pf, ctx)
       c.key, c.action = x.key, it.action
       -- (On your own only Get ready: there is nobody to find, U241.)
       local showGroup = it.kind == "dungeon" and it.action ~= nil and not ctx.watching and not (ctx.solo and it.action ~= "ready")
-      c.group:SetShown(showGroup)
-      if showGroup then c.group:SetLabel(it.action == "ready" and L.TODO_GET_READY_BUTTON or L.FIND_GROUP) end
+      -- The Recommended next one, also when it is the only mandatory dungeon; none once you cleared them all (a red
+      -- button on a dungeon done would say "start here").
+      -- While the chapter waits for the floor: Get ready, red on the first row that has it (Q1 of the check of 29 Nov
+      -- 2026).
+      local main
+      if it.wait then main = showGroup and not redGiven; redGiven = redGiven or main
+      else main = x.key == firstKey end
+      c.group:SetShown(showGroup and main); c.groupDark:SetShown(showGroup and not main)
+      if showGroup then (main and c.group or c.groupDark):SetLabel(it.action == "ready" and L.TODO_GET_READY_BUTTON or L.FIND_GROUP) end
       c.menu:Update()
       if ctx.watching then c.menu:Hide() end
       c.state:Hide()
       local rx = width - 8
-      for _, w in ipairs({ c.menu, c.group }) do
+      for _, w in ipairs({ c.menu, c.group, c.groupDark }) do
         if w:IsShown() then
           local ww = w.GetStringWidth and w:GetStringWidth() or w:GetWidth()
           w:ClearAllPoints(); w:SetPoint("RIGHT", c, "LEFT", rx, 0)
@@ -687,8 +748,11 @@ local function refresh(pf, ctx)
       -- No picture of its own (only the game's blurry default tile): the chapter's illustration instead.
       if default then ns.Pages:SetChapterArt(c.pic.tex, ns.Pages:ArtOf(f, it.e and it.e.chapter or view), THUMB_W - 2 * UI.PIC_INSET, THUMB_H - 2 * UI.PIC_INSET, 0.6); ok = true end
       c.pic.tex:SetShown(ok)
-      -- Rows that wait for the floor are dimmed: the floor line above is what matters now.
-      c:SetAlpha(it.wait and 0.6 or 1)
+      -- Rows that wait for the floor are dimmed: the floor line above is what matters now. Their pictures grey too, as
+      -- the faded box alone hardly showed on the paper (the check of 29 Nov 2026, 19:18); the words stay (SPEC).
+      UI.Dim(c, it.wait and 0.6 or 1)
+      c.pic.tex:SetDesaturated(it.wait == true)
+      if it.wait then UI.Dim(c.group, 1); UI.Dim(c.groupDark, 1) end -- (its button whole: it can be used)
       c:SetHeight(ROW_H + BRIEF_H)
       s:Place(c, ROW_H + BRIEF_H, 4)
     end
@@ -699,7 +763,7 @@ local function refresh(pf, ctx)
   pf.none:SetShown(ch ~= nil and #list == 0)
   if ch and #list == 0 then
     ns.Pages:SetChapterArt(pf.none.pic, ns.Pages:ArtOf(f, view), width - 4, BIG_PIC_H - 4, 0.5)
-    pf.none.text:SetText((f.solo and L.CH_NO_DUNGEONS_SOLO or L.CH_NO_DUNGEONS_PIC):format(ch.cap))
+    pf.none.text:SetText(L.CH_NO_DUNGEONS) -- (the level to reach is the To do's, above it: U306)
     s:Place(pf.none, BIG_PIC_H, 6)
   end
   pf.lscroll:SetContentHeight(s.y + 8)
@@ -717,12 +781,17 @@ local function refresh(pf, ctx)
     pf.stand:Set(f, view, r)
   end
   -- (The room's answer is on the Overview, U235: only its stop tick on the track here.)
-  refreshMatrix(pf, ctx, list, r, width)
+  -- The chapter's own dungeons only: the next chapter's bridges (If you like) count there, and their clears are in its
+  -- table (one home; the check of 29 Nov 2026, 19:18: a fourth column beside "0 of 3 dungeons cleared").
+  local own = {}
+  for _, x in ipairs(list) do if not x.early then own[#own + 1] = x end end
+  refreshMatrix(pf, ctx, own, r, width)
   pf.rscroll:SetContentHeight(r.y + 8)
   pf.art:Fit(r.y)
 end
 
 ns.Pages:Register({ id = "chapter", label = L.NAV_CHAPTER, header = "none", build = build, refresh = refresh,
+  top = "head", -- (its head from the page's top, outlined on the printed art)
   news = { quests = true }, -- the dungeons' "Quests picked up" lines
   title = function(ctx)
     local ch = ctx.chapter

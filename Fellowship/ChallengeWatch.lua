@@ -145,6 +145,15 @@ function CW.CraftedIn(f, name)
   end
   return false
 end
+-- The piece I wear in slot, when nobody in the fellowship made it: false when it is free, made in the fellowship,
+-- or can't be told (no tooltip, a value the game hides, an item not loaded yet). Also the Crafting page's mark (U276).
+function CW.Unmade(f, slot)
+  local link = not CW.CRAFT_FREE[slot] and GetInventoryItemLink("player", slot)
+  if not link or CW.StartGear(link) ~= false or not (C_TooltipInfo and C_TooltipInfo.GetInventoryItem) then return false end
+  local by = CW.Maker(C_TooltipInfo.GetInventoryItem("player", slot))
+  return by ~= false and not (by and CW.CraftedIn(f, by))
+end
+
 -- Tooltips are read outside combat only (after it, when it ends). A piece without a maker is looked at again in a
 -- moment before it is marked: the game may still be fetching the maker's name.
 function CW:CheckCrafted(again)
@@ -152,17 +161,13 @@ function CW:CheckCrafted(again)
   if not f or not (C_TooltipInfo and C_TooltipInfo.GetInventoryItem) then return end
   if InCombatLockdown() then self.craftLater = true return end
   for _, s in ipairs(ns.Hero.SLOTS) do
-    local link = not self.CRAFT_FREE[s[2]] and GetInventoryItemLink("player", s[2])
-    if link and self.StartGear(link) == false then
-      local by = self.Maker(C_TooltipInfo.GetInventoryItem("player", s[2]))
-      if by ~= false and not (by and self.CraftedIn(f, by)) then
-        if not again then
-          C_Timer.After(self.CRAFT_WAIT, function() CW:CheckCrafted(true) end)
-          return
-        end
-        local _, name = ns.Hero.ParseLink(link)
-        return broke("craft", name)
+    if self.Unmade(f, s[2]) then
+      if not again then
+        C_Timer.After(self.CRAFT_WAIT, function() CW:CheckCrafted(true) end)
+        return
       end
+      local _, name = ns.Hero.ParseLink(GetInventoryItemLink("player", s[2]))
+      return broke("craft", name)
     end
   end
 end

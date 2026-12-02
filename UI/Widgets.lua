@@ -10,19 +10,99 @@ local FONT = { title = "FONT_TITLE", book = "FONT_BOOK", body = "FONT_BODY", fan
 
 -- Text. font: "title" (headings), "book" (prose on the pages), "fancy" (gold titles on pictures, like the Adventure
 -- Guide's) or "body" (everything else). role: a colour role.
--- The type scale (M20): title 20, heading 15–17, body 13, hint 12. Secondary text (ink2, muted) is never smaller
--- than 12: 11 px grey on parchment was hard to read (seen in the tour). Size 10 stays for the tiniest labels.
+-- The type scale (the owner's style guide pick, 28 Nov 2026 evening, "Five sizes, two inks"; it was 16 sizes from 9
+-- to 30): 11 small print, nothing smaller; 13 words; 15 part heads; 20 page titles; 28 big
+-- moments. Every size asked for is drawn at the scale's nearest step, a tie going up (12 is 13, 14 is 15, 24 is 28).
+-- Secondary text (ink2, muted) is never smaller than 12, so never under 13: 11 px grey on parchment was hard to read
+-- (seen in the tour). A text that shrinks to fit its room (a long name) sets .fits: the layout check allows it.
+UI.SCALE = { 11, 13, 15, 20, 28 }
 UI.HINT_MIN = 12
+function UI.Size(size)
+  local best = UI.SCALE[1]
+  for _, s in ipairs(UI.SCALE) do
+    local d, bd = math.abs(s - size), math.abs(best - size)
+    if d < bd or (d == bd and s > best) then best = s end
+  end
+  return best
+end
 function UI.Text(parent, size, role, font, justify, layer)
   local fs = parent:CreateFontString(nil, layer or "OVERLAY")
   size = size or 13
-  if size == 11 and (role == "ink2" or role == "muted") then size = UI.HINT_MIN end
+  if size < UI.HINT_MIN and (role == "ink2" or role == "muted") then size = UI.HINT_MIN end
+  size = UI.Size(size)
+  fs.scaled = true -- (ours: the layout check holds it to the scale)
   fs:SetFont(Theme[FONT[font] or "FONT_BODY"], size, "")
   if not fs:GetFont() then fs:SetFont(Theme.FONT_TITLE, size, "") end -- a font file this client does not have
   fs:SetJustifyH(justify or "LEFT")
   fs:SetWordWrap(false)
+  UI.Readable(fs)
   if role then Theme:TextColor(fs, role) end
+  if Theme.FONT_TITLE:find("_CYR", 1, true) then UI.NoDots(fs) end
   return fs
+end
+
+-- Dims what frame f draws, but not its words, which keep reading (a whole card at 0.6 took its words under 4.5 to 1:
+-- the check of 28 Nov 2026 15:28): its pictures, bars and plates at a times their own strength, its children's too.
+function UI.Dim(f, a)
+  local function walk(fr)
+    for _, r in ipairs({ fr:GetRegions() }) do
+      -- Its own strength: as it was dimmed from, unless its code set another since (a pooled card's fallen mark: the
+      -- review of 28 Nov 2026). One never dimmed and not dimmed now stays as it is.
+      if r.GetObjectType and r:GetObjectType() == "Texture" and not (a == 1 and r.dimTo == nil) then
+        local now = r.uncut or r:GetAlpha() or 1 -- (a line cut at a list's edge reads 0: its own level, UI.Whole)
+        if r.dimTo == nil or math.abs(now - r.dimTo) > 0.001 then r.dimBase = now end
+        r.dimTo = r.dimBase * a
+        r:SetAlpha(r.dimTo)
+        if a == 1 then r.dimBase, r.dimTo = nil, nil end
+      end
+    end
+    for _, c in ipairs({ fr:GetChildren() }) do walk(c) end
+  end
+  f:SetAlpha(1)
+  f.dim = a -- (how far it is dimmed, for the tests)
+  walk(f)
+end
+
+-- Every colour our texts are given reads on the paper (Theme:Readable): one set straight on the text, and each |c
+-- colour in its words (a class colour, a state's green or red); light text on a plate of its own and the Night theme
+-- stay as they are (the owner after the check of 28 Nov 2026 15:28: "WHY CAN'T YOU JUST MAKE THINGS READABLE").
+function UI.Readable(fs)
+  if fs.readable then return end
+  fs.readable = true
+  local setColor, setText = fs.SetTextColor, fs.SetText
+  fs.SetTextColor = function(self, r, g, b, a)
+    if (issecretvalue and (issecretvalue(r) or issecretvalue(g) or issecretvalue(b) or issecretvalue(a))) or r == nil then
+      return setColor(self, r, g, b, a)
+    end
+    return setColor(self, Theme:Readable(r, g, b, a))
+  end
+  fs.SetText = function(self, t, ...)
+    -- (Only in ink on the paper: light words on a plate of their own, the photo's names over the world, keep theirs.)
+    if type(t) == "string" and not (issecretvalue and issecretvalue(t)) and t:find("|c", 1, true) then
+      local r, g, b = self:GetTextColor()
+      -- (Ink for the paper: darker than it on a light theme, lighter on Night.)
+      if r and (Theme.Luma(r, g, b) < Theme.Luma(Theme:PaperRGB())) == (Theme:Current().light and true or false) then
+        t = t:gsub("|c(%x%x)(%x%x%x%x%x%x)", function(a, hex) return "|c" .. a .. Theme:ReadableHex(hex) end)
+      end
+    end
+    return setText(self, t, ...)
+  end
+end
+
+-- The game's Cyrillic font has no "·" (a box for each, the check of 22 Nov 2026 10:08): while a text of ours is in it,
+-- a comma instead. (The game's own font objects fall back to a font that has it.) Our texts made on a Russian client
+-- get it.
+function UI.NoDots(fs)
+  if fs.noDots then return end
+  fs.noDots = true
+  local set = fs.SetText
+  fs.SetText = function(self, t, ...)
+    -- (The game gives the font's path in lower case.)
+    if type(t) == "string" and not (issecretvalue and issecretvalue(t)) and (self:GetFont() or ""):lower():find("_cyr", 1, true) then
+      t = t:gsub("%s*·%s*", ", ")
+    end
+    return set(self, t, ...)
+  end
 end
 
 -- Text that wraps within width.
@@ -92,7 +172,7 @@ function UI.Card(parent, borderRole, frameType)
   local f = CreateFrame(frameType or "Frame", nil, parent, "BackdropTemplate")
   f:SetBackdrop(CARD)
   f.borderRole = borderRole or "line"
-  f.surface = true -- a scroll in it fades into its plain colour (UI.Scroll)
+  f.surface = true -- (marks a card: the self-test counts them)
   function f:Paint()
     if self.selected then
       if Theme:Current().light then self:SetBackdropColor(1, 0.97, 0.86, 0.97) else self:SetBackdropColor(Theme:RGBA("gold", 0.24)) end
@@ -148,7 +228,9 @@ function UI.DotRing(parent, size, n, dot)
   function ring:Set(share, role)
     local lit = math.floor(n * math.max(0, math.min(1, share or 0)) + 0.5)
     for i, d in ipairs(self.dots) do
-      d:SetColorTexture(Theme:RGBA(i <= lit and role or "line", i <= lit and 1 or 0.5))
+      -- (The unlit ones in faint ink: in the line colour at half they hardly showed, and a ring with nothing lit looked
+      -- like no ring at all; the check of 29 Nov 2026, shot 80.)
+      d:SetColorTexture(Theme:RGBA(i <= lit and role or "ink2", i <= lit and 1 or 0.4))
       d:Show()
     end
   end
@@ -158,15 +240,22 @@ end
 -- Icon in a texture: shows the middle of a game icon (without its frame).
 -- Every icon of our set is remembered and drawn again when the theme changes (the Horde set is red).
 -- Returns false when the game does not have the file (SetTexture says so for game icons).
-UI.icons = setmetatable({}, { __mode = "k" })
-function UI.SetIcon(tex, path)
-  local file, l, r, t, b = ns.IconArt(path)
+-- dye: a book ribbon's (ns.ICON_DYES), the same in every theme.
+UI.icons, UI.iconDyes = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+function UI.SetIcon(tex, path, dye)
+  local file, l, r, t, b = ns.IconArt(path, dye)
   local found = tex:SetTexture(file)
   tex:SetTexCoord(l, r, t, b)
-  UI.icons[tex] = path
-  return found ~= false
+  UI.icons[tex], UI.iconDyes[tex] = path, dye
+  -- (Found, and there: WoW Forever answered a missing icon file without false, and Twenty-one's token stayed a plain
+  -- disc through every picture it tried, the check of 28 Nov 2026 14:20.)
+  return found ~= false and tex:GetTexture() ~= nil
 end
-Theme:Register(function() for tex, path in pairs(UI.icons) do local file, l, r, t, b = ns.IconArt(path); tex:SetTexture(file); tex:SetTexCoord(l, r, t, b) end end)
+Theme:Register(function()
+  for tex, path in pairs(UI.icons) do
+    local file, l, r, t, b = ns.IconArt(path, UI.iconDyes[tex]); tex:SetTexture(file); tex:SetTexCoord(l, r, t, b)
+  end
+end)
 
 -- Round header button (40px): gold ring, dark inside, icon in the middle.
 -- iconKey "close" draws a ✕ in crossRole instead of an icon.
@@ -193,12 +282,25 @@ function UI.RoundButton(parent, size, iconKey, onClick, ringRole, innerRole, cro
   return b
 end
 
+-- Words straight on a picture, no plate or fade band behind them: the game's outline (thick from 16 up, where the thin
+-- one is lost) and a shadow (the owner's pick on the check of 29 Nov 2026 19:18, note 1: "Outlined words"). role: its
+-- colour, "white" for the words (a title keeps its gold).
+function UI.Outlined(fs, role)
+  local file, size = fs:GetFont()
+  fs:SetFont(file, size, size >= 16 and "THICKOUTLINE" or "OUTLINE")
+  fs:SetShadowOffset(1, -1); fs:SetShadowColor(0, 0, 0, 1)
+  if role then Theme:TextColor(fs, role) end
+  return fs
+end
+
 -- A large picture tile, like the Adventure Guide's dungeon buttons: the picture across the tile, a dark fade at the
 -- bottom with a gold title and a line of text, a gold border that glows on hover, and a "chosen" state (thicker gold
 -- border and a gold glow) for choices. art(tex, w, h) puts the picture on the texture. :Set(title, text),
 -- :SetChosen(on).
 -- small: a card of a row of four (Create's challenges): the title smaller and on up to two lines, the text smaller.
-function UI.PictureTile(parent, w, h, art, onClick, small)
+-- outlined: its words straight on the picture, outlined (UI.Outlined), no band or fade (the book's tiles; What's New's
+-- cards keep the live build's fade).
+function UI.PictureTile(parent, w, h, art, onClick, small, outlined)
   local t = CreateFrame("Button", nil, parent)
   t:SetSize(w, h)
   t.bg = t:CreateTexture(nil, "BACKGROUND")
@@ -206,13 +308,19 @@ function UI.PictureTile(parent, w, h, art, onClick, small)
   t.pic = t:CreateTexture(nil, "ARTWORK")
   t.pic:SetPoint("TOPLEFT", 2, -2); t.pic:SetPoint("BOTTOMRIGHT", -2, 2)
   if art then art(t.pic, w - 4, h - 4) end
-  local fade = t:CreateTexture(nil, "ARTWORK", nil, 2)
-  fade:SetPoint("BOTTOMLEFT", 2, 2); fade:SetPoint("BOTTOMRIGHT", -2, 2); fade:SetHeight(math.floor(h * 0.7))
-  UI.SetGradient(fade, "VERTICAL", { 0.05, 0.03, 0.01, 0.94 }, { 0.05, 0.03, 0.01, 0 })
-  t.title = small and UI.WrapText(t, 15, "goldText", w - 20, "fancy") or UI.Text(t, 22, "goldText", "fancy")
+  -- Outlined: the title in the game's gold, the words white, both outlined (the owner's pick on the check of 29 Nov
+  -- 2026 19:18, note 1: the faded band behind the words "does not look good"). Else a dark fade up the picture.
+  if not outlined then
+    local fade = t:CreateTexture(nil, "ARTWORK", nil, 2)
+    fade:SetPoint("BOTTOMLEFT", 2, 2); fade:SetPoint("BOTTOMRIGHT", -2, 2); fade:SetHeight(math.floor(h * 0.7))
+    UI.SetGradient(fade, "VERTICAL", { 0.05, 0.03, 0.01, 0.94 }, { 0.05, 0.03, 0.01, 0 })
+  end
+  local gold = outlined and "titleGold" or "goldText"
+  t.title = small and UI.WrapText(t, 15, gold, w - 20, "fancy") or UI.Text(t, outlined and 20 or 22, gold, "fancy")
   t.title:SetShadowOffset(1, -1); t.title:SetShadowColor(0, 0, 0, 1)
   t.text = UI.WrapText(t, small and 11 or 13, "chipText", w - (small and 20 or 28), "book")
   t.text:SetShadowOffset(1, -1); t.text:SetShadowColor(0, 0, 0, 1)
+  if outlined then UI.Outlined(t.title); UI.Outlined(t.text, "white") end
   t.text:SetPoint("BOTTOMLEFT", small and 10 or 14, small and 9 or 12)
   t.title:SetPoint("BOTTOMLEFT", t.text, "TOPLEFT", 0, small and 3 or 4)
   t.border = UI.Box(t, 2, nil, nil, "gold", 0.85)
@@ -227,7 +335,9 @@ function UI.PictureTile(parent, w, h, art, onClick, small)
   t:SetScript("OnEnter", function() t.glow:Show() end)
   t:SetScript("OnLeave", function() if not t.chosen then t.glow:Hide() end end)
   if onClick then t:SetScript("OnClick", function() ns.Sound("choose"); onClick() end) end
-  function t:Set(title, text) self.title:SetText(title); self.text:SetText(text or "") end
+  function t:Set(title, text)
+    self.title:SetText(title); self.text:SetText(text or "")
+  end
   function t:SetChosen(on)
     self.chosen = on and true or false
     self.chosenEdge:SetShown(self.chosen); self.check:SetShown(self.chosen); self.glow:SetShown(self.chosen)
@@ -275,6 +385,7 @@ function UI.NumberTile(parent, w, h, label, icon)
   t.size = big and 22 or 20
   local ring = big and 22 or 20
   t.v = UI.Text(t, t.size, UI.TILE_GOLD, "title", "CENTER")
+  t.v.fits = true -- (a number too wide drawn smaller)
   t.v:SetShadowOffset(1, -1); t.v:SetShadowColor(0, 0, 0, 1)
   t.v:SetPoint("TOP", 0, -TILE_PAD)
   t.k = UI.Text(t, 12, "muted", "body", "LEFT")
@@ -459,7 +570,8 @@ end
 function UI.Tooltip(frame, text)
   frame.tipText = text -- (the self-test reads it: in WoW Forever a hooked script cannot be run by hand)
   frame:HookScript("OnEnter", function()
-    local t = type(text) == "function" and text() or text
+    local t = text
+    if type(text) == "function" then t = text() end -- (no `or`: it would test the text for truth before its secret test)
     if type(t) ~= "string" or (issecretvalue and issecretvalue(t)) or t == "" then return end
     GameTooltip:SetOwner(frame, "ANCHOR_TOP")
     local ok, err = pcall(GameTooltip.SetText, GameTooltip, t, nil, nil, nil, nil, true)
@@ -473,7 +585,8 @@ end
 -- keyOf(frame) gives the place's key; nothing shows for one without a picture of its own. One frame for all, made at
 -- the first hover out of combat.
 UI.PICTIP_W, UI.PICTIP_H = 384, 192
-function UI.PictureTip(frame, keyOf)
+-- place(t): where the caller wants it (the Chapter page's rows: beside the row).
+function UI.PictureTip(frame, keyOf, place)
   frame:HookScript("OnEnter", function()
     local key = keyOf(frame)
     local t = UI.pictureTip
@@ -497,7 +610,10 @@ function UI.PictureTip(frame, keyOf)
     if not ok or default then t:Hide() return end
     local d = ns.Dungeon(key) or ns.Raid(key)
     t.name:SetText(d and d[2] or "")
-    t:ClearAllPoints(); t:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 0, 6)
+    -- Beside the picture, out on the book's edge: above it, it covered the page's head (the check of 29 Nov 2026,
+    -- shot 52, the chapter's name).
+    t:ClearAllPoints()
+    if place then place(t) else t:SetPoint("RIGHT", frame, "LEFT", -12, 0) end
     t.key = key
     t:Show()
   end)
@@ -623,8 +739,10 @@ local function gameButton(parent, size, kind)
 end
 UI.GameButton = gameButton
 
--- A choice in a row (Duo / Party, Yes / No, 0 1 2 3): the game's collection-list buttons. Dark, light text; the chosen
--- one has the gold selection rim and gold text, as a chosen pet or mount in the Collections window.
+-- A choice in a row (Duo / Party, Yes / No, 0 1 2 3): the game's collection-list buttons. Dark, light text at full
+-- strength (the style guide's buttons, 28 Nov 2026 evening: at 0.7 the calendar's Yes / Maybe / No looked switched
+-- off, shot 228); the chosen one has the gold selection rim and gold text, as a chosen pet or mount in the
+-- Collections window. Only one that cannot be used is faded.
 local function choiceButton(parent, size)
   if not UI.ArtReady().list then return flatButton(parent, size) end
   local b = CreateFrame("Button", nil, parent)
@@ -644,7 +762,7 @@ local function choiceButton(parent, size)
   function b:Paint()
     local enabled = self:IsEnabled() ~= false
     self.sel:SetShown(self.on == true); self.glow:SetShown(self.on == true)
-    self.text:SetTextColor(Theme:RGBA(self.on and "white" or "chipText", enabled and (self.on and 1 or 0.7) or 0.4))
+    self.text:SetTextColor(Theme:RGBA(self.on and "white" or "chipText", enabled and 1 or 0.4))
     self.bg:SetAlpha(enabled and 1 or 0.5)
   end
   function b:SetOn(on) self.on = on and true or false; self:Paint() end
@@ -654,14 +772,21 @@ local function choiceButton(parent, size)
   return b
 end
 
--- Button with text. style: "primary" (the game's red panel button: the one main action of a card), "plain" (the
--- game's dark panel button: everything else), "danger" (dark, light red text: destructive, asks first), "link"
--- (text only).
+-- Button with text. style: "primary" (the game's red panel button: the one main action of a card or page that costs
+-- something: Create, Find group, Publish), "plain" (the game's dark panel button in gold words: every other action, a
+-- yes too: Coming, Yes, Accept, Join, the owner's pick on the check of 29 Nov 2026 19:18), "danger" (dark, light red
+-- text: destructive, asks first), "link" (text only: going to another page, its words ending in › or starting with ‹;
+-- or a fold's own words). The style guide's buttons, the owner's pick of 28 Nov 2026 evening.
+UI.BACK_SIZE = 15
 function UI.TextButton(parent, label, onClick, style, size)
   local b
   if style == "link" then
     b = CreateFrame("Button", nil, parent)
-    b.text = UI.Text(b, size or 13, "ink2", "body", "CENTER")
+    -- A way back ("‹ Back", "‹ All Adventurers", "‹ Welcome"): one look everywhere, the page's ink in the titles' face
+    -- at UI.BACK_SIZE (tiny faint grey, the only way back; the check of 29 Nov 2026 19:18, shots 3, 73, 105-108,
+    -- 169-172, 220, 255 and 276).
+    local back = type(label) == "string" and label:find("^‹") ~= nil
+    b.text = back and UI.Text(b, UI.BACK_SIZE, "ink", "title", "CENTER") or UI.Text(b, size or 13, "ink2", "body", "CENTER")
     b.text:SetPoint("CENTER")
     local hl = b:CreateTexture(nil, "HIGHLIGHT")
     hl:SetAllPoints(); hl:SetColorTexture(1, 1, 1, 0.08)
@@ -773,9 +898,12 @@ function UI.RoleChoice(parent, options, getValue, onPick)
   return row
 end
 
--- Tabs (Quests, History filters): words on a line; the chosen one is ink with a gold bar under it. Same interface as
+-- Tabs (Quests, History filters): words on a line; the chosen one is ink with a bar under it in the page's accent, the
+-- gold darkened until it reads on the paper (UI.TAB_MARK; the plain gold bar was lost on it: Journey Admin's tabs
+-- showed no chosen one, the check of 29 Nov 2026, shots 145, 148 and 149). Same interface as
 -- UI.Choice (buttons, Refresh, SetEnabled). counts(value) may return a number shown after the label. size: the words'
 -- size (14; smaller, 24 high, for a filter under a page's own tabs: the Chronicle's).
+UI.TAB_MARK = "accentText"
 -- A page's own tabs give each option an icon (opt[3]; U102): the book's folder tabs, the icon before the words, in
 -- the theme's colours. The chosen one is the page's own paper, taller, with a gold edge and open to the page below;
 -- the others a darker paper behind the line. (The game's character-frame tabs were black on the parchment and their
@@ -795,8 +923,8 @@ local function paintTab(b, on)
   -- (The chosen one covers the line under it: it is open to the page.)
   b.fill:SetPoint("BOTTOMRIGHT", 0, on and -1 or 0)
   b.fill:SetColorTexture(Theme:RGBA(on and "page1" or "page2", 1))
-  for _, e in ipairs(b.edges) do e:SetColorTexture(Theme:RGBA(on and "gold" or "line", 1)) end
-  b.edges[1]:SetHeight(on and 2 or 1)
+  for _, e in ipairs(b.edges) do e:SetColorTexture(Theme:RGBA(on and UI.TAB_MARK or "line", 1)) end
+  b.edges[1]:SetHeight(on and 3 or 1)
 end
 function UI.Tabs(parent, options, getValue, onPick, width, counts, size)
   size = size or 14
@@ -811,7 +939,7 @@ function UI.Tabs(parent, options, getValue, onPick, width, counts, size)
     local b = CreateFrame("Button", nil, row)
     b.text = UI.Text(b, size, nil, "title", "CENTER")
     b.text:SetPoint("CENTER", 0, 1)
-    b.bar = UI.Solid(b, "ARTWORK", "gold", 1)
+    b.bar = b:CreateTexture(nil, "ARTWORK") -- (painted in Refresh: the accent changes with the page)
     b.bar:SetHeight(3); b.bar:SetPoint("BOTTOMLEFT", 4, 0); b.bar:SetPoint("BOTTOMRIGHT", -4, 0)
     if game then
       folderTab(b)
@@ -849,11 +977,12 @@ function UI.Tabs(parent, options, getValue, onPick, width, counts, size)
       local k = counts and counts(b.value)
       b.text:SetText(k and k > 0 and (b.label .. "  " .. k) or b.label)
     end
-    measure(size)
-    -- Still too long with the least room around the words: a size smaller (two-digit counts on four tabs), never under
-    -- the hint size (the Chronicle's filters are 12 already).
-    local small = math.max(UI.HINT_MIN, size - 2)
-    if total + n * 8 > width and small < size then measure(small) end
+    local big = UI.Size(size)
+    measure(big)
+    -- Still too long with the least room around the words: the type scale's step under it (two-digit counts on four
+    -- tabs), never under the hint size (the Chronicle's filters are 13 already).
+    local small = UI.Size(math.max(UI.HINT_MIN, big - 2))
+    if total + n * 8 > width and small < big then measure(small) end
     -- The icons only while the words fit with them (four tabs with long names on a narrow page).
     local icons = game and total + n * (TAB_ICON + 4 + 8) <= width
     if icons then total = total + n * (TAB_ICON + 4) end
@@ -877,6 +1006,7 @@ function UI.Tabs(parent, options, getValue, onPick, width, counts, size)
         b.text:SetTextColor(Theme:RGBA(on and "ink" or "ink2"))
       else
         b.bar:SetShown(on)
+        b.bar:SetColorTexture(Theme:RGBA(UI.TAB_MARK, 1))
         b.text:SetTextColor(Theme:RGBA(on and "ink" or "ink2"))
       end
     end
@@ -885,9 +1015,8 @@ function UI.Tabs(parent, options, getValue, onPick, width, counts, size)
   return row
 end
 
--- A "⋯" button that opens a small menu of actions. items() returns { { label, fn, danger } } (empty: no button).
--- One menu is open at a time; it belongs to the window, so a scrolling page never cuts it off.
-UI.menu = nil
+-- A "⋯" button that opens the game's own menu of actions (U305: our own light menu looked foreign beside the
+-- game's). items() returns { { label, fn, danger } } (empty: no button), read when it opens.
 function UI.MenuButton(parent, items)
   local b = gameButton(parent, 14)
   -- Three gold dots (the text "..." read as a stray button; seen in the tour).
@@ -899,46 +1028,7 @@ function UI.MenuButton(parent, items)
     Theme:Fill(dot, UI.ArtReady().panel and "goldText" or "bookEdge", 1)
   end
   b.items = items
-  b:SetScript("OnClick", function()
-    local m = UI.menu
-    if m and m:IsShown() and m.owner == b then m:Hide() return end
-    if not m then
-      local owner = ns.Window.frame or UIParent
-      m = UI.Card(owner, "gold")
-      m.bgRole = "page1"
-      m:Paint()
-      m:SetFrameLevel(owner:GetFrameLevel() + 120)
-      m:EnableMouse(true)
-      m.rows = {}
-      UI.menu = m
-    end
-    m.owner = b
-    local list = items()
-    local w = 120
-    for i, it in ipairs(list) do
-      local r = m.rows[i]
-      if not r then
-        r = CreateFrame("Button", nil, m)
-        r.text = UI.Text(r, 13, nil, "body")
-        r.text:SetPoint("LEFT", 10, 0)
-        local hl = r:CreateTexture(nil, "HIGHLIGHT")
-        hl:SetAllPoints(); hl:SetColorTexture(1, 0.85, 0.45, 0.2)
-        r:SetScript("OnClick", function() m:Hide(); if r.fn then r.fn() end end)
-        m.rows[i] = r
-      end
-      r.fn, r.label = it[2], it[1]
-      r.text:SetText(it[1])
-      r.text:SetTextColor(Theme:RGBA(it[3] and "B0321E" or "ink"))
-      w = math.max(w, r.text:GetStringWidth() + 24)
-      r:ClearAllPoints(); r:SetPoint("TOPLEFT", m, "TOPLEFT", 4, -4 - (i - 1) * 24)
-      r:Show()
-    end
-    for i = #list + 1, #m.rows do m.rows[i]:Hide() end
-    for i = 1, #list do m.rows[i]:SetSize(w - 8, 24) end
-    m:SetSize(w, #list * 24 + 8)
-    m:ClearAllPoints(); m:SetPoint("TOPRIGHT", b, "BOTTOMRIGHT", 0, -2)
-    m:Show()
-  end)
+  b:SetScript("OnClick", function() ns.GameWays:Menu(b, items()) end)
   -- Shown only when there is something to do.
   function b:Update() self:SetShown(#items() > 0) end
   return b
@@ -946,9 +1036,29 @@ end
 
 -- Our ink sketches are drawn on parchment: tinted like the pages' paper, so on the Night theme's dark pages they are
 -- not bright beige squares (seen in the seventh check).
-function UI.PaperTint(tex)
-  Theme:Register(function() tex:SetVertexColor(unpack(Theme.PAPER_TINT[Theme:Key()] or Theme.PAPER_TINT.journal)) end)
+-- k darkens it further (the torn page, which has no wash over it), or { r, g, b } each (Theme.PAPER_DEEP).
+function UI.PaperTint(tex, k)
+  k = type(k) == "table" and k or { k or 1, k or 1, k or 1 }
+  Theme:Register(function()
+    local r, g, b = unpack(Theme.PAPER_TINT[Theme:Key()] or Theme.PAPER_TINT.journal)
+    tex:SetVertexColor(r * k[1], g * k[2], b * k[3])
+  end)
   return tex
+end
+
+-- Paper as dark as the book's pages, on parent at layer/sublevel (the owner after the check of 28 Nov 2026: "Fix
+-- everywhere so it's the darker tint"): the spell book's plain middle (else the game's parchment) in the theme's tint,
+-- the pages' wash over it one sublevel up. Returns the paper and its wash (nil without either picture: the paper is
+-- then filled with the page colour).
+function UI.PagePaper(parent, layer, sublevel)
+  local paper = parent:CreateTexture(nil, layer, nil, sublevel)
+  local spell = paper:SetTexture(ns.SPELL_BOOK) ~= false
+  if spell then paper:SetTexCoord(unpack(ns.SPELL_MIDDLE)) end
+  if not (spell or ns.SetPaper(paper)) then Theme:Fill(paper, "page1"); return paper, nil end
+  UI.PaperTint(paper, spell and Theme.PAPER_DEEP or nil) -- (the plain middle in the pages' tone)
+  local wash = UI.Solid(parent, layer, "page1", spell and Theme.SPELL_WASH or Theme.PAPER_WASH, sublevel + 1)
+  wash:SetAllPoints(paper)
+  return paper, wash
 end
 
 -- An empty state (seen in the UI tour: empty pages said one grey line): a picture in a ring, a title, a sentence on
@@ -1070,10 +1180,11 @@ function UI.LabeledCheck(parent, width, label, tip, getValue, setValue)
   f.label:SetPoint("LEFT", f.box, "RIGHT", 2, 0)
   f.label:SetText(label)
   local function show(owner)
-    if not tip then return end
+    local t = type(tip) == "function" and tip() or tip -- (a function: the words for its state now)
+    if not t then return end
     GameTooltip:SetOwner(owner, "ANCHOR_TOP")
     GameTooltip:SetText(label, 1, 1, 1)
-    GameTooltip:AddLine(tip, 0.85, 0.8, 0.7, true)
+    GameTooltip:AddLine(t, 0.85, 0.8, 0.7, true)
     GameTooltip:Show()
   end
   f:EnableMouse(true)
@@ -1121,7 +1232,9 @@ function UI.Slider(parent, width, min, max, step, getValue, setValue, format)
 end
 
 -- A dropdown: shows the chosen option; a click opens the list. options = { { label, value }, ... }.
--- The list belongs to the window (not the panel), so a scrolling panel cannot cut it off.
+-- The list belongs to the window (not the panel), so a scrolling panel cannot cut it off. It is made the first time it
+-- opens (dd:Menu()): the window carries every list it holds, hidden too, on each show, move and size (the check of
+-- 28 Nov 2026: Add WoW Forever's milestones' 34 dropdowns hung 2,300 hidden frames on it).
 UI.DROPDOWN_ROWS = 12
 function UI.Dropdown(parent, width, options, getValue, setValue)
   local dd = UI.Card(parent, "line", "Button")
@@ -1135,21 +1248,8 @@ function UI.Dropdown(parent, width, options, getValue, setValue)
   arrow:SetPoint("RIGHT", -8, 0)
   arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow")
   arrow:SetRotation(-math.pi / 2)
-  local owner = ns.Window.frame or parent
-  local menu = UI.Card(owner, "gold")
-  menu.bgRole = "page1"
-  menu:Paint()
-  menu:SetPoint("TOPLEFT", dd, "BOTTOMLEFT", 0, -2)
-  -- Above whatever holds the box: an overlay (Add a milestone) lies 100 over the page (the owner, 17 Nov 2026:
-  -- "Pick from your quests" opened under it).
-  menu:SetFrameLevel(math.max(owner:GetFrameLevel(), parent:GetFrameLevel()) + 100)
-  menu:Hide()
-  dd.menu = menu
   dd.items = {}
-  -- Long lists (every dungeon and raid for a Gathering) scroll: at most DROPDOWN_ROWS rows show at once.
-  local list = UI.Scroll(menu)
-  list:SetPoint("TOPLEFT", 4, -4); list:SetPoint("BOTTOMRIGHT", -8, 4)
-  dd.list = list
+  local owner, menu, list
   local function row(i)
     local b = CreateFrame("Button", nil, list.child)
     b:SetSize(width - 12, 22)
@@ -1168,33 +1268,60 @@ function UI.Dropdown(parent, width, options, getValue, setValue)
     menu:SetSize(width, math.min(n, UI.DROPDOWN_ROWS) * 22 + 8)
     list:SetContentHeight(n * 22, true)
   end
-  for i, opt in ipairs(options) do
-    local b = row(i)
-    b.text:SetText(opt[1])
-    b:SetScript("OnClick", function() menu:Hide(); setValue(opt[2]); dd:Refresh() end)
-    b.value = opt[2]
+  local function fill()
+    for i, opt in ipairs(options) do
+      local b = dd.items[i] or row(i)
+      b.text:SetText(opt[1])
+      b:SetScript("OnClick", function() menu:Hide(); setValue(opt[2]); dd:Refresh() end)
+      b.value = opt[2]
+      b:Show()
+    end
+    for i = #options + 1, #dd.items do dd.items[i]:Hide() end
+    size(#options)
   end
-  size(#options)
-  dd:SetScript("OnClick", function() menu:SetShown(not menu:IsShown()) end)
-  dd:SetScript("OnHide", function() menu:Hide() end)
+  -- The list, made now if it is not yet (also for the self-test and the tests, which reach its rows).
+  function dd:Menu()
+    if menu then return menu end
+    owner = ns.Window.frame or parent
+    menu = UI.Card(owner, "gold")
+    menu.bgRole = "page1"
+    menu:Paint()
+    menu:SetPoint("TOPLEFT", dd, "BOTTOMLEFT", 0, -2)
+    -- Above whatever holds the box: an overlay (Add a milestone) lies 100 over the page (the owner, 17 Nov 2026:
+    -- "Pick from your quests" opened under it).
+    menu:SetFrameLevel(math.max(owner:GetFrameLevel(), parent:GetFrameLevel()) + 100)
+    menu:Hide()
+    -- Long lists (every dungeon and raid for a Gathering) scroll: at most DROPDOWN_ROWS rows show at once.
+    list = UI.Scroll(menu)
+    list:SetPoint("TOPLEFT", 4, -4); list:SetPoint("BOTTOMRIGHT", -8, 4)
+    self.menu, self.list = menu, list
+    fill()
+    self:Refresh()
+    return menu
+  end
+  -- Up when it would run past the window's foot (the last of WoW Forever's milestones in Journey Admin's list).
+  dd:SetScript("OnClick", function()
+    -- shortcut: a first open in a fight does nothing (no frames are made in combat); a click after it opens it.
+    if not menu and InCombatLockdown() then return end
+    dd:Menu()
+    local b, foot = dd:GetBottom(), owner:GetBottom()
+    menu:ClearAllPoints()
+    if b and foot and b - menu:GetHeight() - 2 < foot then menu:SetPoint("BOTTOMLEFT", dd, "TOPLEFT", 0, 2)
+    else menu:SetPoint("TOPLEFT", dd, "BOTTOMLEFT", 0, -2) end
+    menu:SetShown(not menu:IsShown())
+  end)
+  dd:SetScript("OnHide", function() if menu then menu:Hide() end end)
   function dd:Refresh()
     local v = getValue()
     for i, opt in ipairs(options) do
       if opt[2] == v then self.text:SetText(opt[1]) end
-      self.items[i].check:SetShown(opt[2] == v)
+      if self.items[i] then self.items[i].check:SetShown(opt[2] == v) end
     end
   end
   -- New options (the Gathering form's dungeons change with the journey). Rows are made as needed.
   function dd:SetOptions(opts)
     options = opts
-    for i, opt in ipairs(opts) do
-      local b = self.items[i] or row(i)
-      b.text:SetText(opt[1])
-      b:SetScript("OnClick", function() menu:Hide(); setValue(opt[2]); dd:Refresh() end)
-      b:Show()
-    end
-    for i = #opts + 1, #self.items do self.items[i]:Hide() end
-    size(#opts)
+    if menu then fill() end
     self:Refresh()
   end
   dd:Refresh()
@@ -1268,27 +1395,41 @@ function UI.Scroll(parent)
   sf.contentHeight = 0
   local thumb = UI.Solid(sf, "OVERLAY", "line", 0.9)
   thumb:SetWidth(3)
-  -- While there is more below, the lower edge fades into the page (M25: no half-cut lines). On a frame of its own
-  -- above the content: the scroll frame's own textures draw under its child. Only a little above it: at +40 the
-  -- Welcome list's fade drew over the Your characters panel (check of 30 Oct 2026; the layers: ns.Window.LAYER).
-  local fade = CreateFrame("Frame", nil, sf)
-  fade:SetFrameLevel(sf:GetFrameLevel() + 20)
-  fade:SetPoint("BOTTOMLEFT"); fade:SetPoint("BOTTOMRIGHT")
-  fade:SetHeight(UI.SCROLL_FADE)
-  fade:SetClipsChildren(true)
-  fade.copies = {}
-  -- The plain fade, until the copy of the paper is made (it is not made during combat).
-  fade.plain = UI.GradientTex(fade, "OVERLAY", "VERTICAL", { "page1", 0.9 }, { "page1", 0 })
-  fade.plain:SetAllPoints()
-  fade:Hide()
-  sf.fade = fade
+  -- At its edges a line they cut through is see-through (UI.Whole): no fade is laid there any more. The fades laid a
+  -- copy of the page over the last lines, its ornaments over the words in a lighter box (the owner during the check of
+  -- 29 Nov 2026: "Make it so that the text don't overlap with the texure"); they had come in for M25 (no half-cut
+  -- lines). Reveal still keeps a chosen row SCROLL_FADE clear of them.
+  -- Judged again on the next frame too, and when it shows (built while hidden, its lines' places are known then): a
+  -- text set, a font drawn or a list moved after its layout in that frame left a wrapped line half cut at the list's
+  -- foot in the game (the check of 29 Nov 2026: shots 12, 41, 116 and 132; the same pages in the tests were right). One
+  -- pass a frame at most.
+  local function soon()
+    if sf.wholeSoon then return end
+    sf.wholeSoon = true
+    C_Timer.After(0, function()
+      sf.wholeSoon = nil; UI.Whole(sf)
+      -- (A line the game had not placed yet: once more, a few frames at most.)
+      sf.tries = sf.unplaced and (sf.tries or 0) + 1 or 0
+      if sf.unplaced and sf.tries < 5 then soon() end
+    end)
+  end
+  -- "More below" at the list's foot while something is out of sight under it (the check of 29 Nov 2026 19:18: a fourth
+  -- Adventurer, a third dungeon and a fifteenth chapter hidden with only a thin bar): inside the list's own room, so
+  -- it covers nothing beside it; UI.Whole keeps the lines clear of it. sf.countMore: "N more below", each a row.
+  sf.more = UI.Text(sf, 12, "ink2", "body", "CENTER")
+  sf.more:SetPoint("BOTTOMLEFT"); sf.more:SetPoint("BOTTOMRIGHT")
+  sf.more:SetHeight(UI.MORE_H)
+  sf.more:Hide()
   local function update()
     local view = sf:GetHeight()
-    local max = math.max(0, sf.contentHeight - view)
+    -- (The room at the end alone never scrolls: a list that fits showed an idle bar, the check of 29 Nov 2026 19:18.)
+    local real = sf.contentHeight - (sf.pad or 0)
+    local max = real > view + 0.5 and math.max(0, sf.contentHeight - view) or 0
     local pos = ns.Clamp(sf:GetVerticalScroll(), 0, max)
     sf:SetVerticalScroll(pos)
-    fade:SetShown(max > 0 and pos < max - 2)
-    if fade:IsShown() then UI.PaintFade(fade) end
+    sf.more:SetShown(view > 3 * UI.MORE_H and real - pos - view > 1)
+    UI.Whole(sf)
+    soon()
     thumb:SetShown(max > 0)
     if max > 0 then
       local h = math.max(20, view * view / sf.contentHeight)
@@ -1299,22 +1440,23 @@ function UI.Scroll(parent)
   end
   sf:EnableMouseWheel(true)
   sf:SetScript("OnMouseWheel", function(_, delta) sf:SetVerticalScroll(sf:GetVerticalScroll() - delta * 40); update() end)
+  sf:HookScript("OnShow", soon)
   sf:SetScript("OnSizeChanged", function() child:SetWidth(sf:GetWidth()); update() end)
-  -- (The book turns between its open pages and the flat sheet while the page is hidden.)
-  fade:SetScript("OnShow", function() UI.PaintFade(fade) end)
   -- Room at the end, so the last line is never cut by the page edge (seen in the UI tour); exact for menus.
   function sf:SetContentHeight(h, exact)
-    if not exact then h = h + 24 end
+    self.pad = exact and 0 or 24
+    h = h + self.pad
     self.contentHeight = h; child:SetHeight(h); update()
   end
   function sf:ToTop() self:SetVerticalScroll(0); update() end
-  -- Scrolls the least so the part from top down h is in view, clear of the fade (Journey Admin's chosen chapter
-  -- stayed out of sight; check of 30 Oct 2026). False while the scroll has no size yet.
+  -- Scrolls the least so the part from top down h is in view, SCROLL_FADE clear of the edges (Journey Admin's chosen
+  -- chapter stayed out of sight; check of 30 Oct 2026). False while the scroll has no size yet.
   function sf:Reveal(top, h)
     local view, pos = self:GetHeight(), self:GetVerticalScroll()
     if view <= UI.SCROLL_FADE then return false end
-    -- (A row taller than the view shows its top, where its name is.)
-    if top < pos or h > view - UI.SCROLL_FADE then pos = top
+    -- (A row taller than the view shows its top, where its name is; one above, clear of the upper edge.)
+    if h > view - UI.SCROLL_FADE then pos = top
+    elseif top < pos then pos = math.max(0, top - UI.SCROLL_FADE)
     elseif top + h > pos + view - UI.SCROLL_FADE then pos = top + h - view + UI.SCROLL_FADE end
     self:SetVerticalScroll(pos); update()
     return true
@@ -1323,51 +1465,180 @@ function UI.Scroll(parent)
   return sf
 end
 UI.scrolls = {}
-UI.SCROLL_FADE = 30
-UI.FADE_MASK = ns.MEDIA .. "FadeMask" -- clear at the top, solid at the bottom
+UI.SCROLL_FADE = 48
+UI.MORE_H = 16
+-- A row taller than this is not one line: what is in it is looked at, each on its own (UI.Whole).
+UI.WHOLE_MAX = 3 * UI.SCROLL_FADE
 
--- What a scroll's lower edge fades into: the nearest parent that says what it is drawn on. A frame with paper (a
--- book page, the flat sheet, an insert) has .paper(t), which draws that paper again on frame t and returns its
--- textures, and .paperShown() when it only sometimes shows (the open pages and the flat sheet take turns). A card
--- or a menu has .surface: its plain colour.
-local function surfaceOf(f)
-  local p = f:GetParent()
-  while p do
-    if p.paper and (not p.paperShown or p.paperShown()) then return p end
-    if p.surface then return p end
-    p = p:GetParent()
+-- Only whole lines in a scrolling list: a row (a frame up to WHOLE_MAX high and no taller than the list's view, which
+-- it could never fit) or a word or picture straight on the list that the list's top or bottom edge cuts through is
+-- see-through and takes no mouse until it is scrolled into view; taller frames are looked into. Its own see-through
+-- level is kept: SetAlpha is wrapped, as UI.Readable wraps SetTextColor (UI.Dim reads r.uncut), and so is its mouse.
+-- A cut frame's mouse, and that of the frames in it (an unseen row's button took the click: the review of b67dc88),
+-- is off until it is uncut. What its own code asks meanwhile (a refresh turning a cell's mouse on, or a row's off) is
+-- kept, and is what it gets once uncut: EnableMouse and the click and pointing setters are wrapped, as SetAlpha is, so
+-- each frame has the mouse its code wants (mouseWant: clicks, pointing) and not cut (mouseOff). Every pass goes
+-- through a row that stays cut again, for the frames a refresh made in it since. (The states: tests/test_bar.lua.)
+-- Our own rows only, never a frame of the game's or a secure one, so this holds in combat too.
+local function wrapMouse(fr)
+  if fr.mouseWant then return end
+  local enable, setClick, setMotion = fr.EnableMouse, fr.SetMouseClickEnabled, fr.SetMouseMotionEnabled
+  function fr.applyMouse(self)
+    local w, on = self.mouseWant, not self.mouseOff
+    if setClick then setClick(self, w[1] and on); setMotion(self, w[2] and on)
+    else enable(self, (w[1] or w[2]) and on) end
   end
-end
-
--- Paints the fade: a copy of the paper under it, cut to the fade's strip and faded in towards the bottom
--- (Media\FadeMask), so the last lines run out into the page itself. (A plain colour showed as a light band on the
--- darker parchment; seen in the seventh check.) On a plain colour (a card, a menu), the plain fade.
-function UI.PaintFade(fade)
-  local s = surfaceOf(fade:GetParent())
-  if s == fade.on then return end
-  local c = s and s.paper and fade.copies[s]
-  if s and s.paper and not c then
-    -- Made the first time it shows, never during combat: the plain fade meanwhile.
-    if ns.Combat:InCombat() then
-      if not fade.waiting then
-        fade.waiting = true
-        ns.Combat:AfterCombat(function() fade.waiting = nil; UI.PaintFade(fade) end)
+  if setClick then
+    fr.mouseWant = { fr:IsMouseClickEnabled(), fr:IsMouseMotionEnabled() }
+    fr.SetMouseClickEnabled = function(self, v) self.mouseWant[1] = v and true or false; self:applyMouse() end
+    fr.SetMouseMotionEnabled = function(self, v) self.mouseWant[2] = v and true or false; self:applyMouse() end
+  else
+    local on = fr:IsMouseEnabled()
+    fr.mouseWant = { on, on }
+  end
+  fr.EnableMouse = function(self, v) v = v and true or false; self.mouseWant[1], self.mouseWant[2] = v, v; self:applyMouse() end
+  -- (Moved elsewhere, out of a cut row: its own wish again, until a walk from a cut row finds it; the review of 370cbf5.
+  -- A 3D face too: Models:Place moves a face from a cut card to another, where it stayed unseen, the review of d4ffbab.)
+  local setParent = fr.SetParent
+  if setParent then
+    fr.SetParent = function(self, ...)
+      setParent(self, ...)
+      if self.mouseOff and not self.isCut then
+        self.mouseOff = false; self:applyMouse()
+        if self.Cut then self:Cut(false) end
       end
-      s, c = nil, nil
-    else
-      c = CreateFrame("Frame", nil, fade)
-      c:SetAllPoints(s)
-      local mask = c:CreateMaskTexture()
-      mask:SetTexture(UI.FADE_MASK, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
-      mask:SetAllPoints(fade)
-      for _, t in ipairs(s.paper(c)) do t:AddMaskTexture(mask) end
-      fade.copies[s] = c
     end
   end
-  fade.on = s
-  for _, other in pairs(fade.copies) do other:SetShown(other == c) end
-  fade.plain:SetShown(c == nil)
 end
+-- (A frame cut on its own inside, in a tall row looked into, stays off when the walk uncuts round it.)
+-- A 3D face in a cut row goes with it: the game draws a model whatever its frame's see-through level (the check of
+-- 29 Nov 2026, shot 279: the hidden eighth card's portrait floated over Leave the fellowship).
+local function mouse(fr, off)
+  if fr.mouseWant or (off and fr.IsMouseEnabled) then
+    wrapMouse(fr)
+    fr.mouseOff = off
+    fr:applyMouse()
+  end
+  -- (Hidden, not see-through: the game kept drawing a cut card's face at alpha 0 too, the check of 29 Nov 2026 19:18,
+  -- shot 102. UI/Models.lua's faces know when to show again.)
+  if fr.Cut then fr:Cut(off) end
+  if fr.GetChildren then for _, ch in ipairs({ fr:GetChildren() }) do mouse(ch, off or ch.isCut == true) end end
+end
+local function cut(r, on)
+  if r.uncut == nil then
+    local set = r.SetAlpha
+    r.uncut = r:GetAlpha()
+    r.SetAlpha = function(self, a) self.uncut = a; return set(self, self.isCut and 0 or a) end
+  end
+  local flip = (r.isCut or false) ~= on
+  -- (Cut and seen again: its level set past the wrap, as a class's own SetAlpha does. The rulebook's paragraph stood
+  -- half cut under "More below" twice, the checks of 29 Nov 19:18 and 30 Nov 2026, shots 41 and 132.)
+  if flip or (on and (r:GetAlpha() or 0) > 0) then r.isCut = on; r:SetAlpha(r.uncut) end
+  if flip or on then mouse(r, on) end
+end
+-- The cuts left inside a frame from when it was looked into (taller then, or a pooled row reused lower): cleared once
+-- it is one line again, or a line in it stayed see-through for good (the review of b67dc88).
+local function uncutInside(r)
+  if not r.cutInside then return end
+  r.cutInside = nil
+  for _, ch in ipairs({ r:GetChildren() }) do
+    if ch.isCut then cut(ch, false) end
+    uncutInside(ch)
+  end
+  for _, rg in ipairs({ r:GetRegions() }) do if rg.isCut then cut(rg, false) end end
+end
+-- How far a row's words reach: a text wrapped past its row's foot (a row as high as one line, its words on two) is
+-- part of it (the check of 29 Nov 2026: a line half cut at a list's foot).
+-- Where a region reaches: a text by its words' own height too. Its rect could still hold the words before (a text set
+-- that frame): the rulebook's last paragraph showed half cut at the foot, its heading hidden as alone (the check of 29
+-- Nov 2026 19:18, shots 41 and 132).
+local function wordSpan(r)
+  local t, b = r:GetTop(), r:GetBottom()
+  if t and r.GetObjectType and r:GetObjectType() == "FontString" and (r:GetText() or "") ~= "" then
+    local h = r:GetStringHeight() or 0
+    if h > 0 then b = math.min(b or t - h, t - h) end
+  end
+  return t, b
+end
+local function reach(r, t, b)
+  for _, rg in ipairs({ r:GetRegions() }) do
+    if rg.GetText and rg:IsShown() and (rg:GetText() or "") ~= "" then
+      local rt, rb = wordSpan(rg)
+      if rt and rb then t, b = math.max(t, rt), math.min(b, rb) end
+    end
+  end
+  for _, ch in ipairs({ r:GetChildren() }) do if ch:IsShown() then t, b = reach(ch, t, b) end end
+  return t, b
+end
+-- A heading is one line of its own; UI.SectionHeader's (and a folded group's) frames, and texts marked wholeHead.
+local function isHead(r) return r.layoutHeading or r.wholeHead end
+function UI.Whole(sf)
+  local top, bottom = sf:GetTop(), sf:GetBottom()
+  if not (top and bottom) then return end
+  sf.unplaced = nil
+  local more, floor = sf.more and sf.more:IsShown(), bottom
+  if more and not sf.more.outside then bottom = bottom + UI.MORE_H end -- (outside: placed by its page, off the list)
+  local most = math.min(UI.WHOLE_MAX, top - bottom)
+  local seen = {} -- every line judged that shows: { r, t, b }
+  local function look(r)
+    local t, b = wordSpan(r)
+    -- (Not placed yet by the game: judged once more on the next frame, UI.Scroll's soon.)
+    if not (t and b) then
+      if r.IsShown and r:IsShown() then sf.unplaced = true end
+      return
+    end
+    if r.GetChildren then t, b = reach(r, t, b) end
+    -- (r.whole: a card that is one row however tall, up to the list's view: a raid's card left a sliver of its picture
+    -- at the foot, the check of 29 Nov 2026 19:18, shots 157 to 159. So is a paragraph of words: a rule's text stood
+    -- half cut under "More below", the check of 30 Nov 2026, shots 41 and 132.)
+    local para = r.GetObjectType and r:GetObjectType() == "FontString"
+    if t - b > ((r.whole or para) and top - bottom or most) then
+      if r.isCut then cut(r, false) end
+      -- (A tall picture or band on the list is left as it is; a tall frame is looked into.)
+      if not r.GetChildren then return end
+      r.cutInside = true
+      for _, ch in ipairs({ r:GetChildren() }) do look(ch) end
+      for _, rg in ipairs({ r:GetRegions() }) do look(rg) end
+      return
+    end
+    if r.GetChildren then uncutInside(r) end
+    -- (Across the foot, or anywhere in the line's room above it: the list still draws there.)
+    local off = (t > floor + 1 and b < bottom - 1) or (t > top + 1 and b < top - 1)
+    cut(r, off)
+    if r:IsShown() then seen[#seen + 1] = { r = r, t = t, b = b, off = off } end
+  end
+  for _, ch in ipairs({ sf.child:GetChildren() }) do look(ch) end
+  for _, rg in ipairs({ sf.child:GetRegions() }) do look(rg) end
+  -- Lines that are one row together (r.wholeGroup: a rule's label, hint and buttons side by side) show only all whole:
+  -- "Hold the tournament" stood at the foot, its buttons cut (the check of 29 Nov 2026 19:18, shots 116 and 117).
+  local broken = {}
+  for _, x in ipairs(seen) do
+    local g = x.r.wholeGroup
+    if g and (x.b < bottom - 1 or x.t > top + 1) then broken[g] = true end
+  end
+  for _, x in ipairs(seen) do
+    if x.r.wholeGroup and broken[x.r.wholeGroup] and not x.off then x.off = true; cut(x.r, true) end
+  end
+  -- Never a heading alone at the list's foot: one whose next line down is cut or below the edge goes with it (the check
+  -- of 29 Nov 2026: "IF YOU LIKE", "Chapter V" and "The Stockade" ended lists, their rows out of view).
+  for _, h in ipairs(seen) do
+    if isHead(h.r) and not h.off and h.b >= bottom - 1 and h.t <= top + 1 then
+      local below
+      for _, x in ipairs(seen) do
+        if x ~= h and x.t <= h.b + 2 and (not below or x.t > below.t) then below = x end
+      end
+      if below and (below.off or below.t <= bottom + 1) then h.off = true; cut(h.r, true) end
+    end
+  end
+  if more then
+    local n = 0
+    for _, x in ipairs(seen) do if not isHead(x.r) and x.b < bottom - 1 then n = n + 1 end end
+    sf.more:SetText(sf.countMore and n > 0 and ns.L.MORE_N:format(n) or ns.L.MORE_BELOW)
+  end
+end
+
+-- A picture turned a quarter on its side (a loose page laid wide: the letter, the boxes over the book).
+function UI.Sideways(tex) tex:SetTexCoord(0, 1, 1, 1, 0, 0, 1, 0) end
 
 -- Every scrolling area inside root back to the top: a page turned to starts at its top (the Overview opened
 -- half-scrolled after a chapter unlocked; seen in the tour).
@@ -1385,27 +1656,56 @@ function UI.ScrollsToTop(root)
   end
 end
 
--- A page vignette (Media\Page<name>: a 2:1 journal sketch) at the bottom of a page or scrolling area, filling the
--- empty parchment under short content (pages were half bare; seen in the tour). It sits behind the content and does
--- not scroll. :Fit(used) shows it only when the area has room below the used height; it shrinks to fit, down to
--- PAGE_ART_MIN high, and otherwise hides.
-UI.PAGE_ART_W, UI.PAGE_ART_MIN = 400, 110
+-- A page vignette (Media\Page<name>: a 2:1 journal sketch) under a page's short content, filling the empty
+-- parchment (pages were half bare; seen in the tour). It sits behind the content and does not scroll. :Fit(used) puts
+-- it right under the used height when the area has room there; it shrinks to fit, down to PAGE_ART_MIN high, and
+-- otherwise hides.
+UI.PAGE_ART_W, UI.PAGE_ART_MIN = 512, 110 -- (512: the drawings' own width; full screen grows them up to it)
+-- The page's printed foot, the spell book's flourish, rises PAGE_FOOT of the book's height over its bottom (measured
+-- in the check of 29 Nov 2026: 13%): a sketch ends above it (shots 280 and 298: its feet crossed it).
+UI.PAGE_FOOT = 0.14
+-- The spell book's printed art on the left page, as parts of the page's height (measured on the check of 29 Nov 2026,
+-- the 4K shots): its band of runes across the top, and in each top corner an arc with a sun whose rays end at 0.19;
+-- the arcs end at PAGE_ARCS. A head's title starts at PAGE_HEAD, in the clear middle between the suns; anything as wide
+-- as the page starts under PAGE_ARCS. The left page's printed foot is its dark torn edge, LEFT_FOOT. No words on any
+-- of it (the owner after the check of 29 Nov 2026, note 116: "in conflict with textures of the parchment"; option A).
+UI.PAGE_HEAD, UI.PAGE_ARCS, UI.LEFT_FOOT = 0.16, 0.225, 0.05
+-- How far over area's bottom the sketch must end: clear of the foot where area lies in the book, else 12.
+local function footRoom(area)
+  local W = ns.Window
+  local book = W and W.frame and W.frame.book
+  local p = area
+  while p and p ~= book do p = p:GetParent() end
+  if not p then return 12 end
+  local ab, bb, bh = area:GetBottom(), book:GetBottom(), book:GetHeight()
+  if not (ab and bb and bh) then return 12 end
+  -- (A page's lists end at the foot already, W:PlaceTitle: there the sketch may reach their end.)
+  return math.max(0, bb + UI.PAGE_FOOT * bh - ab)
+end
 function UI.PageArt(area, name)
   local art = area:CreateTexture(nil, "BACKGROUND", nil, 2)
   art.ok = art:SetTexture(ns.MEDIA .. "Page" .. name) ~= false
-  art:SetPoint("BOTTOM", area, "BOTTOM", 0, 10)
   -- Tinted like the paper: on the Night theme's dark pages an engraving, not a bright beige sketch (at half strength
   -- it still stood out; seen in the seventh check).
   UI.PaperTint(art)
   art:SetAlpha(0.9)
   art:Hide()
+  art.area = area
+  -- The height it has under what the page holds (used), above the page's foot.
+  function art:Room(used) return area:GetHeight() - (used or 0) - 12 - footRoom(area) end
   function art:Fit(used)
-    local room = area:GetHeight() - (used or 0) - 24
+    used = used or 0
+    self.used = used -- (the self-test measures it: Dev/SelfTest.lua)
+    local room = self:Room(used)
     local w = math.min(UI.PAGE_ART_W, area:GetWidth() - 20)
     local h = math.min(w / 2, room)
     local show = self.ok and h >= UI.PAGE_ART_MIN
     self:SetShown(show)
-    if show then self:SetSize(h * 2, h) end
+    if show then
+      self:SetSize(h * 2, h)
+      -- Right under what the page holds, one block with it (U304: at the page's foot it left a bare middle).
+      self:ClearAllPoints(); self:SetPoint("TOP", area, "TOP", 0, -(used + 12))
+    end
     return show
   end
   return art
@@ -1461,6 +1761,7 @@ function UI.DayHeads(parent, width)
   local pool = UI.Pool(function()
     local h = UI.Text(parent, 12, "accentText", "title")
     h:SetWidth(width)
+    h.wholeHead = true -- (it goes with its entries at a list's foot: UI.Whole)
     return h
   end)
   local o = { n = 0 }
@@ -1540,7 +1841,7 @@ function UI.EditBox(parent, width, maxLetters, placeholder, onEnter)
   eb:SetScript("OnTextChanged", update)
   eb:SetScript("OnEscapePressed", function() eb:ClearFocus() end)
   eb:SetScript("OnEnterPressed", function() eb:ClearFocus(); if onEnter then onEnter(eb:GetText() or "") end end)
-  box.edit = eb
+  box.edit, box.placeholder = eb, ph
   function box:GetText() return eb:GetText() or "" end
   function box:SetText(t) eb:SetText(t or ""); update() end
   update()
@@ -1710,7 +2011,8 @@ function UI.SetRole(tex, role)
   if tc then tex:SetTexCoord(tc[1], tc[2], tc[3], tc[4]); tex:Show() else tex:Hide() end
 end
 
--- An emblem (a game icon, see ns.Emblems) in a thin gold frame. Returns an object with :Set(key) (nil hides it).
+-- An emblem (a game icon, see ns.Emblems) in a thin gold frame. Returns an object with :Set(key) (nil hides it);
+-- e.bare = true: never the frame line (in a round ring: the closed book's, the wax seal's).
 function UI.Emblem(parent, size, layer)
   local e = {}
   local holder = CreateFrame("Frame", nil, parent, "BackdropTemplate")
@@ -1729,7 +2031,7 @@ function UI.Emblem(parent, size, layer)
     local own = ns.Emblems:Own(key)
     self.icon:SetTexture(ns.Emblems:Texture(key))
     self.icon:SetTexCoord(ns.Emblems:Coords(key))
-    holder:SetBackdropBorderColor(0.85, 0.69, 0.38, own and 0 or 0.9)
+    holder:SetBackdropBorderColor(0.85, 0.69, 0.38, (own or self.bare) and 0 or 0.9)
   end
   return e
 end
@@ -2024,6 +2326,28 @@ function UI.Bar(parent, height, gold)
 end
 
 -- A small state mark (cleared, open, locked, ...) from ns.MARKS. :SetMark(kind) (nil hides it).
+-- A state in red on the paper (a quest you cannot start yet, a challenge broken, hold no more), for a line of text: the
+-- red in the shade that reads there, after a mark that says the state, the game's red cross or another (the lock).
+-- (On the paper no red reads at 4.6 to 1: Theme:Readable takes it to a brown hardly told from the ink, and "Opens at
+-- level 22", "Broken by Brannic" and "Hold no more" read as ink; the check of 29 Nov 2026, shots 26, 97 and 127.)
+UI.WARN, UI.WARN_ICON = "B0321E", "Interface\\RaidFrame\\ReadyCheck-NotReady"
+-- The red on dark ground (a picture's dark foot): lighter than the Night theme's lifted red, 8.8 to 1 on the foot (the
+-- check of 29 Nov 2026, shot 84: the stop tick's label and the hand-in line read poorly there).
+UI.WARN_DARK = "FF8C78"
+function UI.Warn(text, icon)
+  return ("|T%s:0|t |cff%s%s|r"):format(icon or UI.WARN_ICON, Theme:HexFor(UI.WARN), text)
+end
+-- A text's own small plate in a colour, for light words on it (Theme:Readable leaves those as they are): the one way a
+-- colour other than ink reads on the paper as that colour. A teal dark enough to read there is black: "Friend of the
+-- fellowship" read as plain ink (the check of 29 Nov 2026 19:18, shots 109 and 111). Hidden at first.
+function UI.Plate(fs, hex)
+  local p = fs:GetParent():CreateTexture(nil, "ARTWORK", nil, -1)
+  p:SetPoint("TOPLEFT", fs, "TOPLEFT", -5, 2); p:SetPoint("BOTTOMRIGHT", fs, "BOTTOMRIGHT", 5, -2)
+  Theme:Fill(p, hex, 1)
+  p:Hide()
+  return p
+end
+
 function UI.Mark(parent, size)
   local t = parent:CreateTexture(nil, "OVERLAY")
   t:SetSize(size or 14, size or 14)
@@ -2039,7 +2363,7 @@ end
 -- reads on parchment and at night; "quiet" (online in the game, addon not heard) is a green ring. :Set(kind) (nil
 -- hides it). UI.PRESENCE_TEXT colours the word beside it; UI.PRESENCE_LC is the word inside a line of text.
 UI.PRESENCE = { online = "3E9A52", quiet = "3E9A52", afk = "E0A526", offline = "C0392B", away = "9A9285" }
-UI.PRESENCE_TEXT = { online = "3E9A52", quiet = "3E9A52", afk = "A87A12", offline = "B0321E", away = "ink2" }
+UI.PRESENCE_TEXT = { online = "3E9A52", quiet = "3E9A52", afk = "amberText", offline = "B0321E", away = "ink2" } -- (AFK: the one amber for words on the page, the check of 29 Nov 2026 19:18)
 UI.PRESENCE_LC = { online = "ONLINE_LC", quiet = "ONLINE_LC", afk = "AFK_LC", offline = "OFFLINE_LC", away = "AWAY_LC" }
 function UI.Presence(parent, size)
   size = size or 10
@@ -2184,6 +2508,7 @@ function UI.DialogFrame(box, opts)
     for _, t in pairs(p) do t:SetVertexColor(r, g, b) end
   end)
   box.framePieces = p
+  box.dialogFrame = true -- (the layout check: no such frame inside a page, the style guide's edges)
   if opts.border then p[22]:Hide(); return true end
   -- The box's own background and border give way to the frame.
   function box:Paint() self:SetBackdropColor(0, 0, 0, 0); self:SetBackdropBorderColor(0, 0, 0, 0) end
@@ -2216,9 +2541,32 @@ function UI.SectionHeader(parent, width)
   return f
 end
 
--- A section header that folds what is under it (the game's plus and minus buttons before the title, as on the
--- Settings page): a click on the icon or the title calls onClick; :SetOpen(open) shows which.
+-- The fold mark, one art for every fold in the book (the check of 29 Nov 2026 19:18, shots 73, 74 and 169: the game's
+-- small red plus and minus buttons, UI.FOLD_ICON, read as dots): the game's own plus and minus from its quest tracker,
+-- each sign as large as its texture, in the pages' ink (the tracker's gold vanished on the parchment); a client without
+-- them keeps those buttons. [folded] = the mark. UI.SetFold(tex, open) draws it; false where the client has neither.
 UI.FOLD_ICON = { [true] = "Interface\\Buttons\\UI-PlusButton-Up", [false] = "Interface\\Buttons\\UI-MinusButton-Up" }
+UI.FOLD_ATLAS = { [true] = "ui-questtrackerbutton-secondary-expand", [false] = "ui-questtrackerbutton-secondary-collapse" }
+local function foldAtlas(folded)
+  local a = UI.FOLD_ATLAS[folded and true or false]
+  return atlasOK(UI.FOLD_ATLAS[true]) and atlasOK(UI.FOLD_ATLAS[false]) and a or nil
+end
+function UI.SetFold(tex, open)
+  local a = foldAtlas(not open)
+  if not a then
+    tex.foldInk = nil; tex:SetVertexColor(1, 1, 1)
+    return tex:SetTexture(UI.FOLD_ICON[not open]) ~= false
+  end
+  tex:SetAtlas(a)
+  tex.foldInk = true
+  if not tex.foldPaint then
+    tex.foldPaint = true
+    Theme:Register(function() if tex.foldInk then tex:SetVertexColor(Theme:RGBA("ink")) end end)
+  else tex:SetVertexColor(Theme:RGBA("ink")) end
+  return true
+end
+-- A section header that folds what is under it (the fold mark before the title, as on the Settings page): a click on
+-- the icon or the title calls onClick; :SetOpen(open) shows which.
 function UI.FoldHeader(parent, width, onClick)
   local h = UI.SectionHeader(parent, width)
   h.text:ClearAllPoints(); h.text:SetPoint("LEFT", 20, 1)
@@ -2228,12 +2576,19 @@ function UI.FoldHeader(parent, width, onClick)
   h.click:SetAllPoints()
   h.click:SetScript("OnClick", onClick)
   -- (Dev/Layout.lua checks only an open fold for something under it.)
-  function h:SetOpen(open) self.open = open == true; self.layoutHeading = self.open or nil; self.icon:SetTexture(UI.FOLD_ICON[not open]) end
+  function h:SetOpen(open) self.open = open == true; self.layoutHeading = self.open or nil; UI.SetFold(self.icon, open) end
   h:SetOpen(false)
   return h
 end
--- The same plus or minus before a link's words (Show who, All chapters; ▾ and ▴ are not in the game's font).
-function UI.FoldLabel(text, open) return ("|T%s:14:14|t %s"):format(UI.FOLD_ICON[not open], text) end
+-- The same plus or minus before a link's words (Show who, All chapters; ▾ and ▴ are not in the game's font), in the ink
+-- of the theme it is made in (a link's label is made again at each refresh).
+function UI.FoldLabel(text, open)
+  local a = foldAtlas(not open)
+  if not a then return ("|T%s:14:14|t %s"):format(UI.FOLD_ICON[not open], text) end
+  local r, g, b = Theme:RGBA("ink")
+  local function c(x) return math.floor(x * 255 + 0.5) end
+  return ("|A:%s:14:14:0:0:%d:%d:%d|a %s"):format(a, c(r), c(g), c(b), text)
+end
 
 -- A small round "?" that explains on mouse-over (long help texts read like a manual on the page; seen in the
 -- tour). :SetHelp(title, text).
@@ -2278,9 +2633,13 @@ end
 -- cap with its highlight line, a dark notch per level; floor and cap Journey Admin's gold ruler marks, the stop point
 -- a red one, the markers in gold rings.
 local LT_LINE_Y, LT_TEXT_Y, LT_PAD = 24, 54, 14
+-- A second line of labels under the first (the stop point's, where it would touch the floor's or cap's), and the room a
+-- level number needs from the last one shown (17 and 19 and a count's badge ran together, the check of 29 Nov 2026,
+-- shot 54).
+local LT_ROW, LT_GAP = 15, 22
 local LT_GREEN = "3E7A3A" -- (the Chapter page's done stages)
 function UI.LevelTrack(parent, width, dark)
-  local C = dark and { mark = "chipText", text = "chipText", red = Theme.DARK_LIFT.B0321E, fill = Theme.DARK_LIFT[LT_GREEN] }
+  local C = dark and { mark = "chipText", text = "chipText", red = UI.WARN_DARK, fill = Theme.DARK_LIFT[LT_GREEN] }
     or { mark = "ink2", text = "ink", red = "B0321E", fill = LT_GREEN }
   local function lift(fs)
     if dark then fs:SetShadowOffset(1, -1); fs:SetShadowColor(0, 0, 0, 1) end
@@ -2298,7 +2657,8 @@ function UI.LevelTrack(parent, width, dark)
   for i = 1, 2 do
     local m = UI.RulerMark(t, "goldText", 16)
     m:SetFrameLevel(t:GetFrameLevel() + 4)
-    m.label = lift(UI.Text(t, 11, C.mark, "body", "CENTER"))
+    -- (On the banner's dark foot, over a picture, 13: at 11 they read as specks, the check of 29 Nov 2026, shot 250.)
+    m.label = lift(UI.Text(t, dark and 13 or 11, C.mark, "body", "CENTER"))
     t.marks[i] = m
   end
   t.markers = UI.Pool(function()
@@ -2333,7 +2693,7 @@ function UI.LevelTrack(parent, width, dark)
   -- The room's stop point (U82): a red mark with its level and percent.
   t.stop = UI.RulerMark(t, C.red, 16)
   t.stop:SetFrameLevel(t:GetFrameLevel() + 5)
-  t.stopLabel = lift(UI.Text(t, 11, C.red, "title", "CENTER"))
+  t.stopLabel = lift(UI.Text(t, dark and 13 or 11, C.red, "title", "CENTER"))
 
   -- stopAt (optional): the level to stop questing at (ns.Room), shown as a red tick.
   function t:Set(f, n, stopAt)
@@ -2375,8 +2735,11 @@ function UI.LevelTrack(parent, width, dark)
       cp:Hide()
       labelX = { cx }
     end
-    -- The stop point: under the line with the floor and cap, or above it where it would touch one of their names.
+    -- The stop point: under the line with the floor and cap, or on a line of its own under theirs where it would touch
+    -- one of their names (above the line it lay on the Adventurers' levels and counts: "stop 22 (60%)" under a "4", "stop
+    -- 24 (48%)" into "cap 25"; the check of 29 Nov 2026, shots 85 and 122).
     local stop = stopAt and stopAt > tr.lo and stopAt < tr.hi and stopAt or nil
+    local height = LT_TEXT_Y
     self.stop:SetShown(stop ~= nil); self.stopLabel:SetShown(stop ~= nil)
     if stop then
       local sx = x(stop)
@@ -2390,8 +2753,11 @@ function UI.LevelTrack(parent, width, dark)
         if math.abs(cx - lx) < (w + lw) / 2 + 6 then clash = true end
       end
       self.stopLabel:ClearAllPoints()
-      if clash then self.stopLabel:SetPoint("BOTTOM", self, "TOPLEFT", cx, -LT_LINE_Y + 11)
-      else self.stopLabel:SetPoint("TOP", self, "TOPLEFT", cx, -LT_LINE_Y - 11) end
+      self.stopLabel:SetPoint("TOP", self, "TOPLEFT", cx, -LT_LINE_Y - 11 - (clash and LT_ROW or 0))
+      height = clash and LT_TEXT_Y + LT_ROW or LT_TEXT_Y
+      -- (On the Overview's banner the strip has no room for a second line: the room's answer under the track says where
+      -- to stop, so the mark keeps no words there.)
+      if clash and dark then self.stopLabel:Hide(); height = LT_TEXT_Y end
     end
     -- One marker per level, lowest first, so a level number that would touch the one before it is left out (its
     -- tooltip gives the level).
@@ -2408,7 +2774,9 @@ function UI.LevelTrack(parent, width, dark)
       local big = hasFace or many
       d.ring:SetSize(big and 20 or 14, big and 20 or 14)
       d.dot:SetSize(many and 16 or 10, many and 16 or 10)
-      d.ring:SetColorTexture(Theme:RGBA(below and C.red or "gold"))
+      -- (Every face in the gold ring: a red ring round a face read as a no-entry sign, shot 122; below the floor its level
+      -- says so in red.)
+      d.ring:SetColorTexture(Theme:RGBA("gold"))
       if many then
         d.dot:SetColorTexture(Theme:RGBA(below and C.red or C.text))
       else
@@ -2420,17 +2788,18 @@ function UI.LevelTrack(parent, width, dark)
       local cx = x(e.level)
       d:ClearAllPoints(); d:SetPoint("CENTER", self, "TOPLEFT", cx, -LT_LINE_Y - 1); d:Show()
       d.lv:SetText(e.level)
+      d.lv:SetTextColor(Theme:RGBA(below and C.red or C.text))
       d.lv:ClearAllPoints(); d.lv:SetPoint("BOTTOM", d, "TOP", 0, 0)
-      d.lv:SetShown(cx - lastX >= 18)
+      d.lv:SetShown(cx - lastX >= LT_GAP)
       if d.lv:IsShown() then lastX = cx end
       local short = {}
       for j, name in ipairs(e.names) do short[j] = ns.Short(name) end
       d.tip = L.TRACK_LINE:format(e.level, table.concat(short, ", "))
     end
     self.markers:HideFrom(#tr.levels + 1)
-    self:SetHeight(LT_TEXT_Y)
+    self:SetHeight(height)
     self:Show()
-    return LT_TEXT_Y
+    return height
   end
   return t
 end
@@ -2473,7 +2842,7 @@ function UI.Standings(parent, width)
     r.status = UI.Text(r, 11, "ink2")
     r.status:SetPoint("LEFT", r.presence, "RIGHT", 4, 0)
     r.level = UI.Text(r, 13, "ink", "title", "RIGHT")
-    r.level:SetPoint("RIGHT", -2, 0)
+    r.level:SetPoint("RIGHT", -14, 0) -- (under the group's count, not past it: #20 of the check of 26 Nov 2026)
     r.note = UI.Text(r, 12, "ink2", "body", "RIGHT")
     r.note:SetPoint("RIGHT", r.level, "LEFT", -10, 0)
     return r
@@ -2523,6 +2892,8 @@ function UI.Standings(parent, width)
           hr.presence:Set(kind)
           hr.status:SetText(L[UI.PRESENCE_LC[kind]])
           hr.note:SetText(row.note)
+          -- Below the floor: "1.6 levels to the floor" in the one amber of those words (Theme.FIXED.amberText).
+          hr.note:SetTextColor(Theme:RGBA(i == 1 and "amberText" or "ink2"))
           hr.level:SetText(Hr:Level(f, row.name))
           hr:SetAlpha(J:Away(f, row.name) and 0.6 or 1)
           stack:Place(hr, 22, 0)

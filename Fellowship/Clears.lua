@@ -519,7 +519,7 @@ function C:ClearedToast(f, key, names, newly)
   local raid = ns.Raid(ns.BaseKey(key)) ~= nil
   local text = newly and L.TOAST_CLEAR_FOR:format(andList(newly)) or L.TOAST_CLEAR_ALL
   return ns:Toast("clear", dname(key), text, raid and "raids" or "chapter",
-    { dungeon = key, kicker = raid and L.TOAST_RAID_CLEARED or L.TOAST_CLEARED, who = self:GroupLine(f, names) })
+    { dungeon = key, kicker = raid and L.TOAST_RAID_CLEARED or L.TOAST_CLEARED, who = self:GroupLine(f, names), moment = "clear:" .. key })
 end
 
 -- Boss b of key died with this character in the group: record it, tell the other Heroes, show it at once.

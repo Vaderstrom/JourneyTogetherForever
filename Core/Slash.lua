@@ -9,6 +9,7 @@ ns.COMMANDS = {
 }
 -- In the help only (Settings' list of commands has no room for it; What's New shows by itself after an update).
 ns.COMMAND_NEWS = { "/jtf news", L.CMD_NEWS }
+ns.COMMAND_COMPANY = { "/jtf company", L.CMD_COMPANY } -- Up for company on or off (U274; in the help only, too)
 -- Command word -> page. Members are called Adventurers since 27 Oct 2026; "heroes" and "companions" still work.
 local PAGES = { chapter = "chapter", heroes = "heroes", companions = "heroes", adventurers = "heroes", quests = "quests" }
 
@@ -47,6 +48,11 @@ SlashCmdList.JOURNEYTOGETHERFOREVER = function(msg)
     if W:IsOpen() then W:Toggle() else W:Open(ns.Settings:Get("keyPage")) end
   elseif cmd == "photo" then ns.Photo:Open()
   elseif cmd == "news" then ns.News:Open()
+  elseif cmd == "company" then
+    local T = ns.Together
+    local want = not T.company
+    local now = T:SetCompany(want)
+    ns:Print(want and not now and L.COMPANY_CANNOT or (now and L.COMPANY_NOW_ON or L.COMPANY_NOW_OFF), true)
   elseif cmd == "debug" and ns.Dev then ns.Dev:Command(rest)
   elseif cmd == "check" and ns.Check then ns.Check:Run(rest)
   elseif cmd == "perf" and ns.Dev then ns.Dev:Perf() -- the performance report (Dev/Debug.lua, U70); not in the help
@@ -58,5 +64,6 @@ SlashCmdList.JOURNEYTOGETHERFOREVER = function(msg)
   else
     for _, c in ipairs(ns.COMMANDS) do ns:Print(c[1] .. "  -  " .. c[2], true) end
     ns:Print(ns.COMMAND_NEWS[1] .. "  -  " .. ns.COMMAND_NEWS[2], true)
+    ns:Print(ns.COMMAND_COMPANY[1] .. "  -  " .. ns.COMMAND_COMPANY[2], true)
   end
 end

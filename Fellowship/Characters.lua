@@ -64,7 +64,9 @@ function C:Row(key)
   local isMe = key == ns.Me()
   local f = fellowshipOf(c)
   local row = { key = key, name = c.name, class = c.class, isMe = isMe, fellowship = f }
-  row.line = L.CHAR_LINE:format(c.level or 0, c.className or "") .. (isMe and L.PLAYING_NOW or "")
+  local now = isMe and L.PLAYING_NOW or ""
+  row.line = L.CHAR_LINE:format(c.level or 0, c.className or "") .. now
+  row.lineShort = L.CHAR_LINE_SHORT:format(c.level or 0) .. now -- (beside a long name: UI.CharacterList)
   if f then
     local ch = ns.Fellowship:CurrentChapter(f)
     row.fname, row.color, row.emblem = f.name, f.color, f.emblem

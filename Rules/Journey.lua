@@ -71,8 +71,8 @@ end
 function J:InChapter(f, n)
   local list = {}
   for key, p in pairs(f.journey.place) do
-    local d = ns.Dungeon(key)
-    if d and p.ch == n then list[#list + 1] = { key = key, role = p.role, d = d } end
+    local d = p.ch == n and ns.Dungeon(key) -- (only this chapter's are looked up: every refresh asks, for every chapter)
+    if d then list[#list + 1] = { key = key, role = p.role, d = d } end
   end
   table.sort(list, function(a, b)
     if a.d[3] ~= b.d[3] then return a.d[3] < b.d[3] end
@@ -111,7 +111,8 @@ end
 
 -- The dungeon to do next in chapter n: the first mandatory one, in the suggested order, that neither the fellowship nor
 -- you have cleared (the owner, 11 Nov 2026: with "Every Adventurer" it stayed on a dungeon you had already done). nil
--- when the chapter has fewer than two mandatory dungeons (one needs no suggestion) or none is left for you.
+-- when the chapter has fewer than two mandatory dungeons (one needs no suggestion) or none is left for you. Second: that
+-- dungeon also when it is the only one (its row has the red button, U294).
 function J:NextDungeon(f, n, list)
   local count, key, me = 0, nil, ns.Me()
   for _, x in ipairs(list or self:ChapterList(f, n)) do
@@ -120,7 +121,7 @@ function J:NextDungeon(f, n, list)
       if not key and not self:ClearedBy(f, x.key)[me] and self:DungeonState(f, n, x) ~= "cleared" then key = x.key end
     end
   end
-  return count >= 2 and key or nil
+  return count >= 2 and key or nil, key
 end
 
 -- Each role's colour: { on parchment and cards, on dark pictures }. Mandatory gold, bridge blue, optional green.
@@ -467,8 +468,7 @@ function J:Groups(f, n)
   -- Levels to a target with the XP into this level, as the You card says it ("2.6 levels"; the whole "3 levels"
   -- here disagreed with it; seen in the check, 29 Oct 2026).
   local function far(name, target)
-    local h = ns.Hero:Get(f, name) or {}
-    local k = ns.Pace.LevelsTo(level(f, name), h.xp, h.xpMax, target)
+    local k = ns.Pace.LevelsLeft(f, name, target)
     if k == math.floor(k) then return (k == 1 and L.LEVELS_1 or L.LEVELS_N):format(k) end
     return L.LEVELS_DEC:format(k)
   end
@@ -505,7 +505,9 @@ end
 
 -- The level track of chapter n (GLOSSARY.md): its floor and cap, the levels it spans (lo..hi: one below the floor
 -- to one past the cap, wider when someone is further out), and the counted Heroes by level, highest first
--- ({ level, names }). Heroes at one level share one entry: one marker with a number on the track.
+-- ({ level, names }). Heroes at one level share one entry: one marker with a number on the track. Newcomers catching
+-- up are left off: their grey line names them, and a level-2 marker stretched the track for everyone (#124 of the
+-- check of 26 Nov 2026).
 function J:TrackLevels(f, n)
   local ch = f.journey.chapters[n]
   if not ch then return nil end
@@ -513,11 +515,13 @@ function J:TrackLevels(f, n)
   local at = {}
   for _, name in ipairs(self:Counted(f)) do -- highest level first, then by name
     local l = level(f, name)
-    if not at[l] then
-      at[l] = { level = l, names = {} }
-      t.levels[#t.levels + 1] = at[l]
+    if not self:CatchingUp(f, name) then
+      if not at[l] then
+        at[l] = { level = l, names = {} }
+        t.levels[#t.levels + 1] = at[l]
+      end
+      table.insert(at[l].names, name)
     end
-    table.insert(at[l].names, name)
   end
   local top, bottom = t.levels[1], t.levels[#t.levels]
   t.lo = math.min(t.floor - 1, bottom and bottom.level or t.floor)

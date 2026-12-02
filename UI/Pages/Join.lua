@@ -8,18 +8,18 @@ local function build(pf)
   local W = ns.Window
   local width = W.PAGE_W_WIDE
   local left = pf.left
+  -- The way back to Welcome at the left page's foot; the title is the book's own, under the parchment's printed band
+  -- (W:PlaceTitle; at the top both lay on it, the check of 29 Nov 2026, shot 22).
   pf.back = UI.TextButton(left, L.BACK_WELCOME, function() W.startView = "welcome"; W:Refresh() end, "link", 13)
-  pf.back:SetPoint("TOPLEFT", 0, 4)
-  pf.head = UI.Heading(left, width, L.INVITATIONS, nil, 20)
-  pf.head:SetPoint("TOPLEFT", 0, -22)
+  pf.back:SetPoint("BOTTOMLEFT", 0, 4)
   pf.area = CreateFrame("Frame", nil, left)
-  pf.area:SetPoint("TOPLEFT", 0, -(pf.head:GetHeight() + 26)); pf.area:SetPoint("BOTTOMRIGHT")
+  pf.area:SetPoint("TOPLEFT"); pf.area:SetPoint("BOTTOMRIGHT", 0, 34)
   pf.cards = UI.Pool(function()
     local c = UI.Card(pf.area)
     c:SetWidth(width)
     c.text = UI.WrapText(c, 14, "ink", width - 24, "book")
     c.text:SetPoint("TOPLEFT", 12, -12)
-    c.accept = UI.TextButton(c, L.ACCEPT, nil, "primary", 13)
+    c.accept = UI.TextButton(c, L.ACCEPT, nil, "plain", 13) -- (a yes in gold words: the owner's pick, check of 29 Nov 2026 19:18)
     c.decline = UI.TextButton(c, L.DECLINE, nil, "plain", 13)
     return c
   end)
@@ -66,5 +66,5 @@ local function refresh(pf)
   pf.art:Fit(pf.howHead:GetHeight())
 end
 
-ns.Pages:Register({ id = "join", label = L.TITLE_JOIN, header = "none", build = build, refresh = refresh,
-  title = function() return L.TITLE_JOIN, L.ADDON_NAME end })
+ns.Pages:Register({ id = "join", label = L.TITLE_JOIN, build = build, refresh = refresh,
+  title = function() return L.INVITATIONS, "" end })

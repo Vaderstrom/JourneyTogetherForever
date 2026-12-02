@@ -7,7 +7,7 @@
 -- or logout); until then the pages show their class crest, and when they were last near you (saved in
 -- JourneyTogetherForeverDB.near). Models load in the background, also with the book closed.
 local _, ns = ...
-local MD = { frames = { portrait = {}, body = {} }, TICK = 10, NEAR = { "target", "focus", "mouseover" },
+local MD = { frames = { portrait = {}, body = {}, game = {} }, TICK = 10, NEAR = { "target", "focus", "mouseover" },
   -- The setting that shows friendly players' nameplates: Midnight's name, then the older one (/jtf check models).
   PLATE_CVARS = { "nameplateShowFriendlyPlayers", "nameplateShowFriends" } }
 ns.Models = MD
@@ -66,6 +66,21 @@ local function make(kind)
   local m = CreateFrame("PlayerModel")
   m:Hide()
   m.kind = kind
+  -- On a card a list's edge cuts (UI.Whole): hidden, and back once whole if it still sits in a holder (Clear and a
+  -- face moved on leave it hidden). The game drew it at alpha 0 (the check of 29 Nov 2026 19:18, shot 102).
+  function m:Cut(off)
+    if off then if self:IsShown() then self.cutAway = true; self:Hide() end
+    elseif self.cutAway then
+      self.cutAway = nil
+      if self.holder and self.holder.model == self then self:Show() end
+    end
+  end
+  -- The head's camera once the model is in: set before it loaded, the game kept the whole body's and showed the
+  -- belt and hands (the check of 29 Nov 2026 19:18, shots 138 and 264).
+  pcall(m.SetScript, m, "OnModelLoaded", function(self)
+    if self.kind ~= "body" then self:SetPortraitZoom(1) end
+    MD.Ready(self)
+  end)
   if kind == "body" then
     m:EnableMouse(true)
     m:SetScript("OnMouseDown", function(self) self.turnX = GetCursorPosition() end)
@@ -81,12 +96,26 @@ local function make(kind)
   return m
 end
 
+-- Loaded (the game's OnModelLoaded, or a second after, where a client never says): its holder's onFace(true).
+function MD.Ready(m)
+  m.ready = true
+  if m.holder and m.holder.onFace then m.holder.onFace(true) end
+end
+-- Set again (moved to another holder, or shown again): the game draws nothing until it has loaded, and your own card
+-- stood an empty grey box meanwhile (#109 and #118 of the checks of 28 and 30 Nov 2026). Its holder's onFace(false)
+-- shows the holder's own picture (a card's class crest) until then.
+local function loading(m)
+  m.ready = nil
+  if m.holder and m.holder.onFace then m.holder.onFace(false) end
+  C_Timer.After(1, function() if not m.ready then MD.Ready(m) end end)
+end
+
 -- Sets the unit on a model frame when the game can draw that Companion now; false when it cannot.
 local function apply(m, name)
   local unit = MD:UnitFor(name)
   if not (unit and drawable(unit)) then return false end
   m:SetUnit(unit)
-  if m.kind == "portrait" then m:SetPortraitZoom(1) else m:SetPortraitZoom(0); m:SetFacing(m.facing or 0) end
+  if m.kind ~= "body" then m:SetPortraitZoom(1) else m:SetPortraitZoom(0); m:SetFacing(m.facing or 0) end
   return true
 end
 
@@ -111,10 +140,12 @@ function MD:Load(name, kind)
     -- Shown again (its card, the page or the book): the unit is set again a frame later. Set while its card was
     -- hidden, your head stayed an empty box on a member's Adventurers page (seen in the check, 30 Oct 2026).
     m:SetScript("OnShow", function(shown)
+      loading(shown)
       C_Timer.After(0, function() if shown:IsVisible() then apply(shown, name) end end)
     end)
   end
   local first = not m.loaded
+  if first and not m.ready and not m.waiting then m.waiting = true; loading(m) end
   if apply(m, name) then
     m.loaded, m.at = true, time()
     near(name)
@@ -143,8 +174,14 @@ function MD:Place(name, kind, holder)
   m:Show()
   holder.model = m
   -- Moved to another card: the unit is set again once it sits there. Your head moved from one card to another while
-  -- shown stayed an empty box (the walkthrough's sample, where you are third; seen in the check, 29 Oct 2026).
-  if moved then apply(m, name) end
+  -- shown stayed an empty box (the walkthrough's sample, where you are third; seen in the check, 29 Oct 2026). And a
+  -- frame later: moved back from the fire's name tag, set at once, it stayed a grey box (#109 and #118 of the check of
+  -- 28 Nov 2026 12:03).
+  if moved then
+    loading(m)
+    apply(m, name)
+    C_Timer.After(0, function() if m.holder == holder and m:IsVisible() then apply(m, name) end end)
+  end
   return true
 end
 
@@ -197,7 +234,7 @@ ns:RegisterEvent("PLAYER_FOCUS_CHANGED", function() MD:Spot("focus") end)
 ns:RegisterEvent("UPDATE_MOUSEOVER_UNIT", function() MD:Spot("mouseover") end)
 -- New gear or looks: load again (yourself at once; others when they can be drawn).
 ns:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function()
-  for _, kind in ipairs({ "portrait", "body" }) do if MD.frames[kind][ns.Self()] then MD:Load(ns.Self(), kind) end end
+  for _, kind in ipairs({ "portrait", "body", "game" }) do if MD.frames[kind][ns.Self()] then MD:Load(ns.Self(), kind) end end
 end)
 -- (Only the unit whose looks changed: the event comes for anyone near, mounting or changing form.)
 ns:RegisterEvent("UNIT_MODEL_CHANGED", function(_, unit) MD:Spot(unit) end)

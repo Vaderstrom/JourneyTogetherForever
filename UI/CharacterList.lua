@@ -20,6 +20,7 @@ function UI.CharacterList(parent, width)
     b.name:SetPoint("TOPLEFT", 42, -7)
     b.line = UI.Text(b, 12, "ink2", "body")
     b.line:SetPoint("LEFT", b.name, "RIGHT", 6, 0)
+    b.line:SetWordWrap(false)
     b.fname = UI.Text(b, 12, "ink", "body")
     b.fname:SetPoint("TOPLEFT", b.name, "BOTTOMLEFT", 0, -3)
     b.sub = UI.Text(b, 11, "ink2", "body")
@@ -54,6 +55,7 @@ function UI.CharacterList(parent, width)
   box.note = UI.WrapText(box, 12, "ink2", width - 24)
   local hint = UI.WrapText(parent, 12, "ink2", width)
   hint:SetText(L.ALT_HINT)
+  list.hint = hint
   -- Characters without a fellowship are hidden until this is clicked (ns.Characters:Shown); it hides them again.
   list.none = UI.WrapText(parent, 13, "ink", width, "book")
   list.none:SetText(L.CHARS_NONE_YET)
@@ -66,7 +68,7 @@ function UI.CharacterList(parent, width)
     local stack = UI.Stack(parent)
     local keys, _, none = ns.Characters:Shown()
     local light = Theme:Current().light
-    local shown = 0
+    local shown, viewable = 0, false
     self.none:SetShown(none)
     if none then stack:Place(self.none, self.none:GetStringHeight(), 8) end
     for i, key in ipairs(keys) do
@@ -77,7 +79,12 @@ function UI.CharacterList(parent, width)
       b.name:SetText(row.name)
       local hex = ns.ClassHex(row.class, light)
       if hex then b.name:SetTextColor(ns.Hex(hex)) else b.name:SetTextColor(Theme:RGBA("ink")) end
-      b.line:SetText(row.line)
+      -- Beside the name and never past the card (a long Forever name pushed "playing now" off it: the check of
+      -- 26 Nov 2026): without the class where it does not fit, then cut.
+      local room = width - 56 - b.name:GetStringWidth()
+      b.line:SetWidth(0); b.line:SetText(row.line)
+      if b.line:GetStringWidth() > room then b.line:SetText(row.lineShort) end
+      if b.line:GetStringWidth() > room then b.line:SetWidth(math.max(20, room)) end
       b.fname:SetText(row.fname)
       b.sub:SetText(row.sub)
       if row.subShort and b.sub:GetStringWidth() > width - 50 then b.sub:SetText(row.subShort) end
@@ -87,6 +94,7 @@ function UI.CharacterList(parent, width)
       b.classCrest:Set(row.class)
       b:SetSelected(self.selected == key)
       b:SetEnabled(row.canView)
+      viewable = viewable or row.canView
       b:SetScript("OnClick", function() list.selected = key; list:Refresh() end)
       stack:Place(b, 58, 4)
     end
@@ -99,7 +107,9 @@ function UI.CharacterList(parent, width)
     end
     local s = self.selected and ns.Characters:Summary(self.selected)
     box:SetShown(s ~= nil)
-    hint:SetShown(s == nil)
+    -- "Click a character in another fellowship" only when there is one to click (it followed "None of your characters
+    -- is in a fellowship yet": the check of 26 Nov 2026).
+    hint:SetShown(s == nil and viewable)
     stack:Skip(6)
     if s then
       local texts = { s.name, s.owner, s.chapter, s.levels, s.seen }
@@ -132,7 +142,7 @@ function UI.CharacterList(parent, width)
       end
       box:SetHeight(h + 8)
       stack:Place(box, h + 8, 0)
-    else
+    elseif viewable then
       stack:Place(hint, hint:GetStringHeight(), 0)
     end
     return stack.y

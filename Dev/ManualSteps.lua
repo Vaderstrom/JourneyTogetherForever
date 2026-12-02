@@ -58,10 +58,10 @@ ns.ManualSteps = {
 
   -- Creating and joining
   { id = "welcome", section = "Creating and joining", todo = "Open the book (you have no fellowship after /jtf check).",
-    see = "Welcome: the tiles Create a Fellowship and Join a fellowship; the red trial line; under Your characters, your row says \"Create one, or join with an invitation\".",
+    see = "Welcome: the tiles Create a fellowship and Join a fellowship; the red trial line; under Your Adventurers, your row says \"Create one, or join with an invitation\".",
     cmds = { "/jtf" }, auto = none },
   { id = "create-journey", section = "Creating and joining",
-    todo = "Click Create a Fellowship. Step 1: click a size card and an emblem on the right page. Step 2: click each play style. Go to step 3 (Journey).",
+    todo = "Click Create a fellowship. Step 1: click a size card and an emblem on the right page. Step 2: click each play style. Go to step 3 (Journey).",
     see = "Step 1: the banner on the right follows your colour and emblem. Step 2: each style's strip of levels, and the right page explains the chosen one. Step 3: Classic says 15 chapters; its colour strip starts with the Prologue's brown, and the right page lists its chapters.",
     auto = function()
       local n = #ns.BuildJourney("forever").chapters
@@ -209,6 +209,9 @@ ns.ManualSteps = {
     cmds = { "/jtf debug group Elyra", "/jtf debug group Corwin", "/jtf debug hero Brannic kill dm", "/jtf debug group off" } },
   { id = "gear", section = "As the Leader", todo = "Brannic shares his gear.", see = "Inspect Brannic: his items.",
     cmds = { "/jtf debug hero Brannic gear" } },
+  { id = "gear-own", section = "As the Leader",
+    todo = "Click your own card on the Adventurers page, then take off your helmet and put it on again.",
+    see = "The Head slot empties and fills within a second each time, as the model does; with Share my gear off in Settings too." },
   { id = "version", section = "As the Leader", todo = "Brannic says hello with an older addon than Elyra's.",
     see = "Adventurers: Old addon in orange after Brannic's class and role (the tooltip has both versions), not on Elyra's. Inspect Brannic: the line under his name ends with addon 0.9.0 (old). A development copy (the junction) is never old: no line at the top of the page, no toast.",
     cmds = { "/jtf debug hero Elyra version 0.9.2", "/jtf debug hero Brannic version 0.9.0" },
@@ -391,8 +394,8 @@ ns.ManualSteps = {
   { id = "relog", section = "The client", todo = "Log out and in again.",
     see = "Everything is still there; Since last time on the Overview; the setup guide does not come again." },
   { id = "other-character", section = "The client",
-    todo = "Log in on another character, look at Your characters, press Follow this fellowship and open its Rules, then come back.",
-    see = "Your characters lists this character's fellowship with \"as of …\" and Follow this fellowship. Its Rules page says \"Read only\" and \"as of …\"; nothing there can be changed." },
+    todo = "Log in on another character, look at Your Adventurers, press Follow this fellowship and open its Rules, then come back.",
+    see = "Your Adventurers lists this character's fellowship with \"as of …\" and Follow this fellowship. Its Rules page says \"Read only\" and \"as of …\"; nothing there can be changed." },
   { id = "realms", section = "The client",
     todo = "List the realms you can whisper. Then on the Adventurers page invite a made-up name on a realm not in that list, for example Bob-Illidan. Nobody is contacted.",
     see = "The list prints in chat; the invite is refused: only your realm and the realms connected to it can share a fellowship.",

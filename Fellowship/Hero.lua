@@ -1,8 +1,9 @@
 -- Hero state (docs/ARCHITECTURE.md §1 HeroState, §2): what each Hero shares about themselves.
 --   HELLO / HI   at login: my state and the fellowship version; HI is the answer (no further answer)
 --   STATE        my level, XP, rested XP, zone, guild (on change, and as a heartbeat every 5 minutes)
---   GEAR         what I wear (on change, and with HELLO / HI)
+--   GEAR         what I wear (on change, and with HELLO / HI); none while Share my gear is off
 --   RELAY / RELAYG / RELAYQ  another Adventurer's state / gear / quests, passed on (below)
+--   CRAFTS       what an Adventurer can make (Fellowship/Crafting.lua, with its counts in HELLO and HI)
 -- A Hero counts as online while their messages keep coming (heartbeat), and as offline as soon as a whisper to them
 -- fails ("No player named ..."). Everything stored for another Hero carries the time it was heard ("Seen ...").
 -- Passed on (27 Oct 2026): each Adventurer counts their own states (seq) and gear (gseq). HELLO and HI carry the
@@ -49,6 +50,14 @@ end
 -- Item quality from the colour code of an item link (no item cache needed).
 local QUALITY = { ["9d9d9d"] = 0, ffffff = 1, ["1eff00"] = 2, ["0070dd"] = 3, a335ee = 4, ff8000 = 5, e6cc80 = 6, ["00ccff"] = 7 }
 
+-- The item's own part of a link, its empty fields at the end left out ("item:7413::::::::20:105"): a few numbers to
+-- send, from which the game draws that very item's tooltip (its level, enchant, bonuses). nil when it is none.
+local function itemPart(s) return type(s) == "string" and #s <= 200 and s:match("^item:[%w:%-]+$") or nil end
+function Hr.ItemString(link)
+  local s = type(link) == "string" and link:match("|H(item:[^|]+)|h")
+  return itemPart(s and (s:gsub(":+$", "")))
+end
+
 -- itemID, name, quality from an item link.
 function Hr.ParseLink(link)
   if type(link) ~= "string" then return nil end
@@ -88,7 +97,16 @@ function Hr:MyState()
     -- Reminders turned off (Settings, U100): whoever would remind me is told.
     noRemind = not ns.Settings:ToastOn("dremind") or nil,
     -- When this account plays, for the Gatherings page; false when sharing is off (U122, Fellowship/Gatherings.lua).
-    pt = ns.Settings:Get("sharePlay") ~= false and ns.Gatherings:MyGrid() or false }
+    pt = ns.Settings:Get("sharePlay") ~= false and ns.Gatherings:MyGrid() or false,
+    -- Up for company (U274, Fellowship/Together.lua): only while ticked.
+    uc = ns.Together and ns.Together.company ~= nil or nil,
+    -- Crafting & trade (U276, Fellowship/Crafting.lua): my professions, my asks (I need) and what I made for others;
+    -- the asks I am on, and what I can tell of the others' (U322-U324).
+    prof = ns.Crafting and ns.Crafting.MyProfessions() or nil,
+    needs = ns.Crafting and ns.Crafting:MyNeeds(f) or nil, made = ns.Crafting and ns.Crafting:MyMade(f) or nil,
+    onit = ns.Crafting and ns.Crafting:MyOnIt(f) or nil, fa = ns.Crafting and ns.Crafting:StateFit(f) or nil,
+    -- My campfire wins (U333, Fellowship/Fireside.lua): the notches on my tag by the fire and my card's line.
+    cw = ns.char and ns.char.cw or nil, cwg = ns.char and ns.char.cwg or nil }
 end
 
 -- The other characters on this account the addon has seen: they may watch this fellowship while you play them.
@@ -101,7 +119,7 @@ function Hr:MyAlts()
   return out
 end
 
--- { [n] = { id, name, ilvl, q } } in the order of SLOTS (empty slots left out).
+-- { [n] = { id, name, ilvl, q, l (Hr.ItemString) } } in the order of SLOTS (empty slots left out).
 function Hr:MyGear()
   local gear = {}
   for n, s in ipairs(self.SLOTS) do
@@ -109,7 +127,7 @@ function Hr:MyGear()
     local id, name, q = Hr.ParseLink(link)
     if id then
       local ilvl = C_Item and C_Item.GetDetailedItemLevelInfo and C_Item.GetDetailedItemLevelInfo(link) or nil
-      gear[n] = { id = id, name = name or "", ilvl = tonumber(ilvl) or 0, q = q }
+      gear[n] = { id = id, name = name or "", ilvl = tonumber(ilvl) or 0, q = q, l = Hr.ItemString(link) }
     end
   end
   return gear
@@ -134,7 +152,14 @@ function Hr:Store(f, name, s, heardAt, relayed)
   local seq = num(s.seq)
   if relayed and (not seq or seq <= (h.seq or 0)) then return false end
   h.seq = math.max(h.seq or 0, seq or 0)
-  h.level, h.xp, h.xpMax, h.rested = num(s.level) or h.level, num(s.xp), num(s.xpMax), num(s.rested)
+  -- (A higher level from the guild roster stays until their addon says as much: this state is older, still on its way
+  -- out of a dungeon, U319.)
+  local lv = num(s.level)
+  if h.roster and lv and h.level and lv < h.level then
+    h.roster = { level = lv, xp = num(s.xp), xpMax = num(s.xpMax), rested = num(s.rested) }
+  else
+    h.level, h.xp, h.xpMax, h.rested, h.roster = lv or h.level, num(s.xp), num(s.xpMax), num(s.rested), nil
+  end
   h.zone, h.class, h.className, h.guild, h.gm = str(s.zone), str(s.class) or h.class, str(s.className) or h.className, str(s.guild), s.gm == true or nil
   h.run = s.run == true or nil
   h.noRemind = s.noRemind == true or nil
@@ -161,19 +186,40 @@ function Hr:Store(f, name, s, heardAt, relayed)
   end
   if type(s.tally) == "table" then h.tally = { falls = num(s.tally.falls), quests = num(s.tally.quests), runs = num(s.tally.runs) } end
   if ns.Tourney then ns.Tourney:StoreMinutes(f, name, s.ton) end
+  if ns.Crafting then ns.Crafting:Store(f, name, h, s, relayed) end
+  h.cw = num(s.cw) or h.cw -- (an older addon sends none: the last one stays)
+  if type(s.cwg) == "table" then -- (each game's wins, U353: only the games known)
+    local g = {}
+    for k in pairs(ns.Fireside.KNOWN) do g[k] = num(s.cwg[k]) end
+    h.cwg = g
+  end
+  -- Up for company (U274): only from them, never passed on (it is about now); when it came on, by my clock. A tick
+  -- older than two hours is a new one (its end was missed while I was offline).
+  if not relayed then
+    local on = s.uc == true or nil
+    if on and not (h.uc and h.ucAt and time() - h.ucAt < ns.Together.COMPANY_FOR) then
+      h.ucAt = heardAt or time()
+      if name ~= ns.Self() then ns.Together:CompanyHeard(f, name) end
+    end
+    h.uc = on
+    if not on then h.ucAt = nil end
+  end
   h.t = num(s.t) or time()
   -- (Passed on: when they were last heard by whoever passed it on; a failed whisper to them still stands.)
-  if relayed then h.heard = heardAt or h.heard else h.heard, h.offline = heardAt or time(), nil end
-  -- The member list keeps class, level and guild too (used for the tournament conditions and lists).
+  -- (Never earlier than a word heard here: the relayer's clock may be behind ours; the release review of 1 Dec 2026.)
+  if relayed then h.heard = heardAt and math.max(h.heard or 0, heardAt) or h.heard else h.heard, h.offline = heardAt or time(), nil end
+  -- The member list keeps class, level and guild too (used for the tournament conditions and lists). It travels in
+  -- the fellowship's copies: their addon's level, never the guild roster's (U319's review).
   local m = f.members[name]
-  m.level, m.class, m.guild, m.gm = h.level or m.level, h.class or m.class, h.guild, h.gm
+  m.level, m.class, m.guild, m.gm = self:Own(h).level or m.level, h.class or m.class, h.guild, h.gm
   -- A newcomer who reached the floor now counts like everyone (Rules/Journey.lua).
   if m.catching then ns.Journey:CaughtUp(f, name) end
   return true
 end
 
--- n: the owner's gear count; relayed: taken only when newer than ours.
-function Hr:StoreGear(f, name, gear, t, n, relayed)
+-- n: the owner's gear count; relayed: taken only when newer than ours; off: they turned Share my gear off (Settings),
+-- so what they wore is forgotten (gearOff says why there is none).
+function Hr:StoreGear(f, name, gear, t, n, relayed, off)
   if type(gear) ~= "table" or not f.members[name] then return false end
   local cur = heroOf(f, name)
   if relayed and (not n or n <= (cur.gseq or 0)) then return false end
@@ -181,13 +227,34 @@ function Hr:StoreGear(f, name, gear, t, n, relayed)
   local clean = {}
   for i = 1, #self.SLOTS do
     local g = gear[i]
-    if type(g) == "table" and num(g.id) then clean[i] = { id = g.id, name = str(g.name) or "", ilvl = num(g.ilvl) or 0, q = num(g.q) or 1 } end
+    if type(g) == "table" and num(g.id) then
+      clean[i] = { id = g.id, name = str(g.name) or "", ilvl = num(g.ilvl) or 0, q = num(g.q) or 1, l = itemPart(g.l) }
+    end
   end
-  cur.gear, cur.gearTime = clean, num(t) or time()
+  cur.gear, cur.gearTime, cur.gearOff = not off and clean or nil, num(t) or time(), off and true or nil
   return true
 end
 
 function Hr:Get(f, name) return f.heroes and f.heroes[name] end
+
+-- The guild roster's level for a member in your guild (U319, the owner, 26 Nov 2026): when it is higher than the last
+-- one heard, it is theirs (they levelled while you were offline, or their news waits until they leave a dungeon).
+-- The old level's XP goes (no XP bar until their addon tells it), and h.roster keeps what their addon last said
+-- (Hr:Own): that is what is passed on and what the member list keeps, and there is no over the cap line in the history
+-- (whether a run allowed it waits for their addon). Each addon reads its own roster: nothing is sent. True when it
+-- raised the level.
+function Hr:RosterLevel(f, name, level)
+  if type(level) ~= "number" or not f.members[name] or level <= self:Level(f, name) then return false end
+  local h = heroOf(f, name)
+  h.roster = type(h.roster) == "table" and h.roster or { level = h.level, xp = h.xp, xpMax = h.xpMax, rested = h.rested }
+  -- (A newcomer catching up stays so until their addon says they reached the floor: catching up is in the member list,
+  -- which travels in the fellowship's copies; the review of 836847f.)
+  h.level, h.xp, h.xpMax, h.rested = level, nil, nil, nil
+  return true
+end
+
+-- Their addon's own level, XP and rest: under a level from the guild roster, the ones their addon last sent (U319).
+function Hr:Own(h) return type(h.roster) == "table" and h.roster or h end
 
 -- The others, without those the game just said are offline (a whisper to them failed and nothing came since): quests
 -- and gear wait for them, and come with the answer to their HELLO when they log in (U76, 7 Nov 2026).
@@ -238,7 +305,9 @@ end
 
 -- Where a Hero stands in the chapter: below the floor, over or at the cap, or the journey done; nil in between. The
 -- Fallen of a survival challenge (SPEC §9): Fallen, in a muted violet (honoured, not an error). A Friend of the
--- fellowship (SPEC §1.1): in a calm teal, never a warning (they stand outside the floor and the cap).
+-- fellowship (SPEC §1.1): in a calm teal, never a warning (they stand outside the floor and the cap). Over or at the
+-- cap, a third value says it is a warning: on a page, red words after their mark (UI.Warn; Q2 of the check of 29 Nov
+-- 2026, the review of d4ffbab).
 Hr.FALLEN = "6E5A82"
 Hr.FRIEND = "3A7A78"
 function Hr:Standing(f, name)
@@ -247,9 +316,10 @@ function Hr:Standing(f, name)
   local ch = F:CurrentChapter(f)
   if not ch then return L.STATUS_DONE, "3E9A52" end
   local lvl, fl = self:Level(f, name), ns.Journey:FloorLevel(f, ch)
-  if lvl < fl then return L.STATUS_TO_FLOOR:format(fl - lvl), "C8762E" end
-  if lvl > ns.Journey:CapLevel(f, ch) then return L.STATUS_OVER_CAP, "C0392B" end
-  if lvl >= ch.cap then return L.STATUS_AT_CAP, "B8463E" end
+  -- (The one amber for words on parchment, Theme.FIXED.amberText: the orange read faint on the cards.)
+  if lvl < fl then return L.STATUS_TO_FLOOR_LEFT:format(select(2, ns.Pace.LevelsLeft(f, name, fl))), "amberText" end
+  if lvl > ns.Journey:CapLevel(f, ch) then return L.STATUS_OVER_CAP, "C0392B", true end
+  if lvl >= ch.cap then return L.STATUS_AT_CAP, "B8463E", true end
   return nil
 end
 
@@ -368,25 +438,35 @@ function Hr:SendState(tag, to)
   local data = { fid = f.id, v = f.v, s = s, h = ns.Sync:Digest(f), k = ns.Clears:Digest(f), lv = f.lv or 0, ld = f.leader }
   -- The fingerprints of the rest, to find copies that should agree and do not (Fellowship/Conflicts.lua).
   for k, v in pairs(ns.Conflicts:Prints(f)) do data[k] = v end
-  if tag == "HELLO" or tag == "HI" then data.sq, data.gq, data.qq = self:Counts(f) end
+  if tag == "HELLO" or tag == "HI" then
+    data.sq, data.gq, data.qq = self:Counts(f)
+    data.cq = ns.Crafting and ns.Crafting:Counts(f) or nil -- (what each can make: Fellowship/Crafting.lua)
+  end
   -- Only the newest one waits: held in a dungeon, a state every minute piled up and held back everything behind it
   -- (code review, 30 Oct 2026).
   Comm:SendAll(to and { to } or others(f), tag or "STATE", data, false, true)
   ns:Fire("HEROES")
 end
 
+-- Share my gear (Settings; on unless turned off): the one place that says whether what I wear is sent.
+function Hr:SharingGear() return ns.Settings:Get("shareGear") ~= false end
+
+-- Share my gear off (Settings, the owner after the check of 26 Nov 2026): none, with off, so the others forget what
+-- they had (an older addon keeps no items of it either); sent when it is turned off, at login and to whoever says
+-- hello, never on a change of gear (PLAYER_EQUIPMENT_CHANGED below).
 function Hr:SendGear(to)
   local f = F:Current()
   if not f then return end
-  local g, t = self:MyGear(), time()
+  local off = not self:SharingGear() or nil
+  local g, t = off and {} or self:MyGear(), time()
   -- A new count only when the gear changed (it is passed on to whoever has an older count).
   local mine = self:Get(f, ns.Me())
   local S = ns.Serialize
-  local same = mine and mine.gear and mine.gseq and S.Encode(mine.gear) == S.Encode(g)
+  local same = mine and (mine.gear or mine.gearOff) and mine.gseq and mine.gearOff == off and S.Encode(mine.gear or {}) == S.Encode(g)
   local n = same and mine.gseq or nextCount("gseq", mine and mine.gseq)
-  if not same then self:StoreGear(f, ns.Me(), g, t, n) end
+  if not same then self:StoreGear(f, ns.Me(), g, t, n, nil, off) end
   local gt = same and mine.gearTime or t
-  Comm:SendAll(to and { to } or Hr:Reachable(f), "GEAR", { fid = f.id, g = g, t = gt, n = n }, false, true)
+  Comm:SendAll(to and { to } or Hr:Reachable(f), "GEAR", { fid = f.id, g = g, t = gt, n = n, off = off }, false, true)
 end
 
 -- Sends `to` the states, gear and quests of others that this addon has newer than they do (their counts sq, gq, qq).
@@ -401,12 +481,17 @@ function Hr:Relay(f, to, sq, gq, qq)
   for name, h in pairs(f.heroes or {}) do
     if f.members[name] and name ~= to and name ~= me then
       if (h.seq or 0) > (tonumber(sq[name]) or 0) then
-        states[name] = { level = h.level, xp = h.xp, xpMax = h.xpMax, rested = h.rested, zone = h.zone, class = h.class,
+        -- (A level from the guild roster is this addon's own reading: their addon's last one goes on, U319.)
+        local o = self:Own(h)
+        states[name] = { level = o.level, xp = o.xp, xpMax = o.xpMax, rested = o.rested, zone = h.zone, class = h.class,
           className = h.className, race = h.race, guild = h.guild, gm = h.gm, pace = h.pace, ver = h.ver, t = h.t,
           alts = h.alts, mark = h.mark, seq = h.seq, heard = h.heard, deeds = h.deeds, tally = h.tally, ton = h.ton,
-          pt = h.pt }
+          pt = h.pt, prof = h.prof, needs = h.needs, made = h.made, onit = h.onit, fa = h.fa, cw = h.cw, cwg = h.cwg }
       end
-      if h.gear and (h.gseq or 0) > (tonumber(gq[name]) or 0) then gears[name] = { g = h.gear, t = h.gearTime, n = h.gseq } end
+      -- (Share my gear off is passed on too: none, so the one behind forgets it as well.)
+      if (h.gear or h.gearOff) and (h.gseq or 0) > (tonumber(gq[name]) or 0) then
+        gears[name] = { g = h.gear or {}, t = h.gearTime, n = h.gseq, off = h.gearOff }
+      end
       -- (An older addon sends no quest times: nothing is passed on to it.)
       if type(qq) == "table" and h.quests and (h.questsTime or 0) > (tonumber(qq[name]) or 0) then
         quests[name] = ns.Quests:Stored(h)
@@ -449,6 +534,7 @@ local function hello(sender, d, answer)
   Hr:Store(f, sender, d.s)
   -- Others' state, gear and quests we have newer, and kills that differ (players who are not online at the same time).
   Hr:Relay(f, sender, d.sq, d.gq, d.qq)
+  if ns.Crafting then ns.Crafting:Hello(f, sender, d.cq) end
   ns.Clears:Compare(f, sender, d.k)
   -- The fellowship itself: the one behind gets the other copy; at the same version with other content (changes made
   -- apart), both sides pick the same copy (Sync:Beats), and the other side makes its own changes again on top of it.
@@ -476,7 +562,7 @@ Comm:On("STATE", function(sender, d)
 end)
 Comm:On("GEAR", function(sender, d)
   local f = fellowshipFor(sender, d)
-  if f then Hr:StoreGear(f, sender, d.g, d.t, tonumber(d.n)); ns:Fire("HEROES", nil, "gear") end
+  if f then Hr:StoreGear(f, sender, d.g, d.t, tonumber(d.n), nil, d.off == true); ns:Fire("HEROES", nil, "gear") end
 end)
 -- Passed on by another Adventurer: taken only when newer than what we have.
 Comm:On("RELAY", function(sender, d)
@@ -512,7 +598,7 @@ Comm:On("RELAYG", function(sender, d)
   local me, any = ns.Me(), false
   for name, x in pairs(d.g) do
     if type(name) == "string" and name ~= me and name ~= sender and type(x) == "table" then
-      if Hr:StoreGear(f, name, x.g, x.t, tonumber(x.n), true) then any = true end
+      if Hr:StoreGear(f, name, x.g, x.t, tonumber(x.n), true, x.off == true) then any = true end
     end
   end
   if any then ns:Fire("HEROES", nil, "gear") end
@@ -550,7 +636,7 @@ function Hr:TellNewer(from, ver, page)
   if v[1] > mine[1] + 1 then return end
   self.toldNewer = true
   ns:Print(L.NEWER_VERSION:format(ver), true)
-  ns:Toast("version", L.TOAST_VERSION_TITLE, L.TOAST_VERSION_TEXT:format(ns.Short(from), ver, ns.VERSION), page)
+  ns:Toast("version", L.TOAST_VERSION_TITLE, L.TOAST_VERSION_LINE:format(ns.VERSION, ns.Short(from), ver), page)
 end
 
 function Hr:Announce(channel)
@@ -585,4 +671,12 @@ ns:RegisterEvent("PLAYER_XP_UPDATE", function() Hr:Soon("xp", Hr.XP_EVERY, funct
 ns:RegisterEvent("UPDATE_EXHAUSTION", function() Hr:Soon("xp", Hr.XP_EVERY, function() Hr:SendState() end) end)
 ns:RegisterEvent("ZONE_CHANGED_NEW_AREA", function() Hr:Soon("zone", 10, function() Hr:SendState() end) end)
 ns:RegisterEvent("PLAYER_GUILD_UPDATE", function() Hr:Soon("guild", 10, function() Hr:SendState() end) end)
-ns:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function() Hr:Soon("gear", 5, function() Hr:SendGear() end) end)
+-- Your own gear page shows what you wear now, shared or not (SPEC §4.8; the review of 26 Nov 2026).
+ns:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function()
+  ns.Window:RefreshSoon("gear")
+  if Hr:SharingGear() then Hr:Soon("gear", 5, function() Hr:SendGear() end) end
+end)
+-- Share my gear turned off or on: the others hear it at once (none, so they forget it; or what you wear).
+ns:On("SETTING", function(key)
+  if key == "shareGear" and F:Current() then Hr:Soon("gear", 3, function() Hr:SendGear() end) end
+end)

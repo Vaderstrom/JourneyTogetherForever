@@ -14,8 +14,8 @@ ns.Firsts = FS
 
 FS.KEYS = { "lvl10", "lvl20", "lvl30", "lvl40", "lvl50", "lvl60", "fall", "rare", "epic", "mount", "gold100",
   "prof150", "prof225", "prof300", "pvp" }
-FS.TALLIES = { "falls", "runs", "quests" }
-local KNOWN = {}
+FS.TALLIES = { "falls", "runs", "quests", "fire" }
+local KNOWN = { fire = true, d1k = true } -- (deeds that are no medal: By the fire's moments, U353)
 for _, k in ipairs(FS.KEYS) do KNOWN[k] = true end
 FS.KNOWN = KNOWN
 
@@ -191,28 +191,37 @@ function FS:Closest(f, key)
   return best, bl
 end
 
--- The tallies: for each kind the Adventurer with the most (more than none), { kind, name, n, top, all }: top the
--- first three (the Chronicle's podium), all everyone with a count, most first (its tooltip). Ties go to the name first
--- in the alphabet. Each Adventurer counts their own (dungeon runs from the History for an addon that sends none).
+-- The tallies: for each kind the Adventurer with the most (more than none), { kind, name, n, top, all }: all everyone
+-- with a count, most first (the tooltip), each with their place (rank: 1 + how many have more, so a tie shares it);
+-- top those in the first three places (the Chronicle's podium: a tie drops nobody; #23, check of 26 Nov 2026). Within a
+-- tie, the alphabet. Each Adventurer counts their own (dungeon runs from the History for an addon that sends none).
 function FS:Tallies(f)
-  local counts = { falls = {}, runs = {}, quests = {} }
+  local counts, per = { falls = {}, runs = {}, quests = {}, fire = {} }, {}
   for name in pairs(f.members) do
     local h = f.heroes and f.heroes[name]
     local t = h and type(h.tally) == "table" and h.tally or {}
     counts.falls[name], counts.quests[name] = tonumber(t.falls) or 0, tonumber(t.quests) or 0
     counts.runs[name] = tonumber(t.runs) or self:HistoryRuns(f, name)
+    -- Most wins by the fire (U353): each one's campfire wins, and each game's on hover.
+    counts.fire[name] = ns.Fireside:Wins(f, name)
+    per[name] = name == ns.Self() and ns.char.cwg or (h and h.cwg)
   end
   local out = {}
   for _, kind in ipairs(self.TALLIES) do
     local all = {}
-    for name, n in pairs(counts[kind]) do if n > 0 then all[#all + 1] = { name = name, n = n } end end
+    for name, n in pairs(counts[kind]) do
+      if n > 0 then all[#all + 1] = { name = name, n = n, per = kind == "fire" and per[name] or nil } end
+    end
     table.sort(all, function(a, b)
       if a.n ~= b.n then return a.n > b.n end
       return a.name < b.name
     end)
-    if #all > 0 then
-      out[#out + 1] = { kind = kind, name = all[1].name, n = all[1].n, top = { all[1], all[2], all[3] }, all = all }
+    local top = {}
+    for i, x in ipairs(all) do
+      x.rank = (i > 1 and all[i - 1].n == x.n) and all[i - 1].rank or i
+      if x.rank <= 3 then top[#top + 1] = x end
     end
+    if #all > 0 then out[#out + 1] = { kind = kind, name = all[1].name, n = all[1].n, top = top, all = all } end
   end
   return out
 end
@@ -239,7 +248,7 @@ function FS:Check(f)
       seen[x.key] = x.name
       n = n + 1
       if now() - x.time <= self.RECENT and not self:BroughtIn(f, x) then
-        ns:Toast("first", L.T_FIRST:format(ns.Short(x.name)), self.Text(x), "chronicle")
+        ns:Toast("first", L.T_FIRST:format(ns.Short(x.name)), self.Text(x), "chronicle", { moment = "first:" .. x.key })
       end
     end
   end

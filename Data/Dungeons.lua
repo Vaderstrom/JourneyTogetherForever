@@ -50,7 +50,7 @@ ns.KEY_ALIAS = { brd1 = "brd", brd2 = "brd#2" }
 function ns.BaseKey(key)
   if type(key) ~= "string" then return key end
   key = ns.KEY_ALIAS[key] or key
-  return (key:gsub("#%d+$", ""))
+  return key:find("#", 1, true) and (key:gsub("#%d+$", "")) or key
 end
 
 -- A dungeon, or a raid (as { key, name, level, the game's cap } so names and levels read the same way). Takes
@@ -92,9 +92,10 @@ ns.FOREVER_OWN = {
 
 -- Dungeons in one faction's lands: in a preset only for that faction's fellowships (the owner, 6 Nov 2026: "ragefire
 -- is only added for Horde, and Hall of Thanes only for Alliance fellowships"; their entrances are in the other
--- faction's capital). No other dungeon depends on the faction. Ragefire Chasm is mandatory for the Horde. The journey
--- editor still has them.
-ns.DUNGEON_FACTION = { rfc = "Horde", hot = "Alliance" }
+-- faction's capital). The Stockade only for Alliance ones too, its entrance in Stormwind (a player's wish on GitHub,
+-- issue 1; the owner, 21 Nov 2026: "should be possible to add if they want to. But not from the default preset"). No
+-- other dungeon depends on the faction. Ragefire Chasm is mandatory for the Horde. The journey editor still has them.
+ns.DUNGEON_FACTION = { rfc = "Horde", hot = "Alliance", stocks = "Alliance" }
 
 -- The placement key of part i of a split ("brd", "brd#2").
 function ns.PartKey(key, i) return i == 1 and key or (key .. "#" .. i) end
@@ -170,7 +171,7 @@ ns.DUNGEON_ART = {
   smarm = "ScarletMonastery", smcath = "ScarletMonastery", rfd = "RazorfenDowns", ulda = "Uldaman", zf = "ZulFarrak",
   mara = "Maraudon", st = "SunkenTemple", brd = "BlackrockDepths", lbrs = "BlackrockSpire",
   ubrs = "UpperBlackrockSpire", dme = "DireMaul", dmw = "DireMaul", dmn = "DireMaul", strat = "Stratholme",
-  scholo = "Scholomance", rfc = "RagefireChasm",
+  scholo = "Scholomance", rfc = "RagefireChasm", hyjal = "CavernsOfTime",
 }
 
 -- The dungeons' loading screens: large pictures the game has for every dungeon (LoadingScreens for the map's
@@ -178,7 +179,9 @@ ns.DUNGEON_ART = {
 --   classic: the original loading screens (NarrowScreenFileDataID), 4:3 art stored square, the picture between
 --            the logo at the top and the bar at the bottom.
 --   forever: Forever's own dungeons (MainImageFileDataID), 2992 x 1684 with the picture in the middle band.
--- Every Forever dungeon has one since build 1.60.1.70862 (8 Nov 2026); Barrow Deeps and Hyjal Summit not yet.
+-- Every Forever dungeon has one since build 1.60.1.70862 (8 Nov 2026); Barrow Deeps and Hyjal Summit not yet. Hyjal
+-- Summit shows the game's older loading screen of Hyjal Summit (LoadScreenHyjal, in Forever's files: the check of 26
+-- Nov 2026, #147: the Adventure Guide's small Caverns of Time tile showed blocky across the card).
 ns.DUNGEON_SCREEN = {
   hot = { 7963781, "forever" }, rol = { 7963782, "forever" }, exc = { 7963777, "forever" }, dal = { 7963775, "forever" },
   drown = { 7963741, "forever" }, krol = { 7963780, "forever" }, alcaz = { 7963734, "forever" },
@@ -193,6 +196,7 @@ ns.DUNGEON_SCREEN = {
   scholo = { 131868, "classic" }, rfc = { 131862, "classic" },
   zg = { 131886, "classic" }, ony = { 131863, "classic" }, mc = { 131851, "classic" }, bwl = { 131827, "classic" },
   aq20 = { 131818, "classic" }, aq40 = { 131819, "classic" }, naxx = { 131854, "classic" },
+  hyjal = { 131847, "classic" },
 }
 -- Our own tiles (Media\DungeonHot ...: art/incoming, A7) for Forever's own dungeons: shown where the game has no
 -- picture for them (a client without the loading screen). The game's loading screen comes first.
@@ -201,10 +205,10 @@ ns.DUNGEON_TILE = { hot = "DungeonHot", rol = "DungeonRol", exc = "DungeonExc", 
   krol = "DungeonKrol", alcaz = "DungeonAlcaz", bmh = "DungeonBmh", shaper = "DungeonShaper", barrow = "DungeonBarrow" }
 -- The game's own picture for a place whose loading screen another place shares, or that has none (the owner, 6 Nov
 -- 2026: a picture of its own for each, the game's art first): the Adventure Guide's tiles as file IDs. Scarlet Halls
--- (the Library and the Armory) and Scarlet Monastery (the Cathedral), Upper Blackrock Spire,
--- and Hyjal Summit from the Battle for Mount Hyjal. The Graveyard and Lower Blackrock Spire keep the loading screen;
--- Dire Maul's wings share one picture in the game too. Shown before the loading screen.
-ns.DUNGEON_GUIDE = { smlib = 643262, smarm = 643262, smcath = 608214, ubrs = 1042000, hyjal = 608198 }
+-- (the Library and the Armory) and Scarlet Monastery (the Cathedral), and Upper Blackrock Spire. The Graveyard and
+-- Lower Blackrock Spire keep the loading screen; Dire Maul's wings share one picture in the game too. Shown before the
+-- loading screen.
+ns.DUNGEON_GUIDE = { smlib = 643262, smarm = 643262, smcath = 608214, ubrs = 1042000 }
 -- Where the picture is in each kind of file (left, right, top, bottom) and its shape (width / height on screen).
 -- classic starts below the tip of the frame under the logo, which reaches 0.255 (Shadowfang Keep's); it was 0.21
 -- until 30 Oct 2026, and a sliver of the logo showed.

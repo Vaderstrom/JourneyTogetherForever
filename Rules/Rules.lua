@@ -12,6 +12,7 @@ R.DEFAULTS = {
   offInvite = true, offRemove = true, offClears = false, offAdmin = false, takeover = 14, takeoverNever = false,
   awayDays = 14, awayNever = false, showFuture = false,
   gmT = false, tStart = "manual", tFormat = "single", tBo = 1, tSeed = "level", tMin = 4, tSignup = 48, tRound = 72, tTotal = 14,
+  tCap = true, -- (U320: an Adventurer over the cap can't sign up for the tournament)
 }
 
 -- Founding in a few choices (27 Oct 2026): the fellowship's size and a play style each set part of the rules, so
@@ -105,6 +106,7 @@ R.ALLOWED = {
   takeover = { range = { 7, 30 } }, takeoverNever = { true, false }, awayDays = { range = { 1, 30 } }, awayNever = { true, false },
   showFuture = { true, false }, gmT = { true, false }, tStart = { "manual", "auto" }, tFormat = { "single", "double", "groups", "rr" }, tBo = { 1, 3, 5 },
   tSeed = { "level", "random" }, tMin = { 2, 4, 6, 8 }, tSignup = { dur = true }, tRound = { dur = true }, tTotal = { range = { 1, 21 } },
+  tCap = { true, false },
 }
 
 -- Durations in hours, from 30 minutes to 7 days.
@@ -149,7 +151,7 @@ function R.New(overrides) return R.Clean(overrides or {}) end
 -- the ones an older addon does not know (U226), so a copy on the last release still agrees with this one (each copy
 -- cleans the rules it gets to the keys it knows). shortcut: a difference in those alone goes unnoticed; a change of
 -- the rules is a new version, which is noticed.
-R.NEWER = { capFirst = true }
+R.NEWER = { capFirst = true, tCap = true }
 function R.Shared(rules)
   local out = {}
   for k, v in pairs(rules or {}) do if not R.NEWER[k] then out[k] = v end end
@@ -185,7 +187,7 @@ local NAMES = {
   offClears = "RN_OFFCLEARS", offAdmin = "RN_OFFADMIN", takeover = "RN_TAKEOVER", takeoverNever = "RN_TAKEOVERNEVER",
   awayDays = "RN_AWAYDAYS", awayNever = "RN_AWAYNEVER", showFuture = "R_SHOWFUTURE", gmT = "R_GMT", tStart = "RN_TSTART",
   tFormat = "RN_TFORMAT", tBo = "R_BO", tSeed = "R_SEED", tMin = "R_TMIN", tSignup = "R_SIGNUP", tRound = "R_ROUND",
-  tTotal = "R_TOTAL",
+  tTotal = "R_TOTAL", tCap = "R_TCAP",
 }
 local ENUMS = {
   clearMode = { one = "R_CLEAR_ONE", n = "R_CLEAR_N", all = "R_CLEAR_ALL" },
@@ -193,7 +195,7 @@ local ENUMS = {
   tFormat = { single = "F_BRACKET", double = "F_DOUBLE", groups = "F_GROUPS", rr = "F_RR" },
   tBo = { [1] = "BO_1", [3] = "BO_3", [5] = "BO_5" }, tSeed = { level = "SEED_LEVEL", random = "SEED_RANDOM" },
 }
-local ONOFF = { runXp = true, gmT = true, capFirst = true }
+local ONOFF = { runXp = true, gmT = true, capFirst = true, tCap = true }
 local NEVER = { takeoverNever = true, awayNever = true }
 
 function R.Name(key) return NAMES[key] and L[NAMES[key]] or key end
@@ -218,6 +220,8 @@ R.BOOK = {
   { title = "BOOK_AWAY", rules = { "awayNever", "awayDays" } },
   { title = "BOOK_LEADER", rules = { "takeoverNever", "takeover" } },
   { title = "BOOK_BOOK", rules = { "showFuture" } },
+  -- (shortcut: tCap, U320, is left out, so it is no vote: a 2.1 copy refuses a vote on a rule it does not know. Add it
+  -- after "tMin" when no 2.1 copy is left.)
   { title = "BOOK_TOURNEY", rules = { "gmT", "tStart", "tFormat", "tBo", "tSeed", "tMin", "tSignup", "tRound", "tTotal" } },
 }
 
@@ -271,6 +275,7 @@ function R.Book(r, hl)
       L.BOOK_T_ON,
       L.BOOK_T_HOW:format(hl(R.ValueText("tFormat", r.tFormat)), hl(R.ValueText("tBo", r.tBo)),
         hl(R.ValueText("tSeed", r.tSeed)), hl(tostring(r.tMin))),
+      L.BOOK_T_CAP:format(hl(r.tCap and L.BOOK_T_CAP_ON or L.BOOK_T_CAP_OFF)),
       L.BOOK_T_TIME:format(hl(R.DurLabel(r.tSignup)), hl(R.DurLabel(r.tRound)), hl(days(r.tTotal))),
       r.tStart == "auto" and L.BOOK_T_AUTO or L.BOOK_T_MANUAL,
     }

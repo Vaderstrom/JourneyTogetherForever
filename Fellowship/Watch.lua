@@ -7,8 +7,15 @@
 --   WATCHG  alt -> the first who answered: send it. { fid, v, m }  (m: the account's mark, WT:Mark)
 --   WATCHS  Companion -> alt: the whole fellowship when the versions differ (Sync:Copy), and every Companion's level,
 --           XP and when last heard. { fid, f?, h = { name = state } }
--- The alt asks every POLL seconds in the background (a toast when the watched fellowship opens a chapter), and every
--- LIVE seconds while the book shows it. Nothing is ever sent as the watched character, and nothing can be changed.
+-- The alt asks every POLL seconds in the background, and every LIVE seconds while the book shows it. A chapter the
+-- watched fellowship opens is a small toast, for information only (the owner, 28 Nov 2026: "a new chapter should be a
+-- toast. But a small one for information"); nothing else toasts for it.
+-- Since the owner's notes on the check of 28 Nov 2026 ("sync ... should be able to sync even if they are playing an
+-- alt"; picked "Gatherings and runs" and "Play times and copies"): WATCHQ carries the watched character (as) and this
+-- account's play times (pt, Settings' sharePlay): each Companion keeps them as that character's, so the Gatherings'
+-- best times count them. A Companion whose copy is older than the alt's (WATCHG's v) asks the alt for it (SNAPQ), and
+-- the alt sends it as that character's (Sync.lua takes it). From the Gatherings page the alt answers and plans runs as
+-- that character (F:DoAs); nothing else can be changed, and nothing toasts for it.
 -- The book draws the watched fellowship as that character (Watch.rendering: F:Current and ns.Me answer for it while
 -- a page is drawn; UI/Window.lua).
 local _, ns = ...
@@ -38,7 +45,16 @@ end
 -- Asks every Companion of f but the watched character (that is you, not playing it) who can answer.
 function WT:Ask(key, f)
   self.pending[f.id] = true
-  for name in pairs(f.members) do if name ~= key then Comm:Send(name, "WATCHQ", { fid = f.id, v = f.v, m = self:Mark() }) end end
+  local pt = ns.Settings:Get("sharePlay") ~= false and ns.Gatherings:MyGrid() or nil
+  for name in pairs(f.members) do
+    if name ~= key then Comm:Send(name, "WATCHQ", { fid = f.id, v = f.v, m = self:Mark(), as = key, pt = pt }) end
+  end
+end
+
+-- The watched character of this account that is in f, or nil: this addon may stand in for it (Sync.lua).
+function WT:As(f)
+  for _, t in ipairs(self:Targets()) do if t.f.id == f.id then return t.key end end
+  return nil
 end
 
 -- Asks for news of every watchable fellowship, or of one.
@@ -64,6 +80,16 @@ function WT:Close()
   self.active, self.fid, self.as = false, nil, nil
   ns.Window.page = "overview"
   ns.Window:Refresh()
+  ns.News:ShowSoon() -- (Since you were away waited while you followed it)
+end
+
+-- Back to your own fellowship before a link from the game's windows, the banner or the tracker opens the book at one of
+-- its pages (the review of 24 Nov 2026: they opened another character's pages). No draw here: the caller opens its page
+-- (two draws in a menu's click ran too long). The walkthrough's sample ends with its tour. True when it ended one.
+function WT:Leave()
+  if not self.active then return false end
+  if self.demo then ns.Walkthrough:Stop(nil, true) else self.active, self.fid, self.as = false, nil, nil end
+  return true
 end
 
 -- When the copy of f is from: the last answer this session, else when the watched character was last played.
@@ -115,9 +141,23 @@ function WT.IsAlt(f, main, alt)
   return false
 end
 
+-- May sender, not in f, stand in for its member main: a character main's addon listed as theirs, or one showing main's
+-- account mark?
+function WT.StandsFor(f, main, sender, mark)
+  if not f or type(main) ~= "string" or not f.members[main] or f.members[sender] then return false end
+  local h = f.heroes and f.heroes[main]
+  return WT.IsAlt(f, main, sender) or (type(mark) == "string" and h ~= nil and h.mark == mark)
+end
+
 Comm:On("WATCHQ", function(sender, d)
   local f = type(d) == "table" and F:Get(d.fid)
-  if allowed(f, sender, d.m) then Comm:Send(sender, "WATCHA", { fid = f.id, v = f.v }, true) end
+  if not allowed(f, sender, d.m) then return end
+  -- The account's play times, as the character it plays for (one grid per account: G:Busiest).
+  if WT.StandsFor(f, d.as, sender, d.m) and (d.pt == false or ns.Gatherings.Valid(d.pt)) then
+    local h = f.heroes and f.heroes[d.as]
+    if h then h.pt = d.pt end
+  end
+  Comm:Send(sender, "WATCHA", { fid = f.id, v = f.v }, true)
 end)
 
 Comm:On("WATCHG", function(sender, d)
@@ -126,7 +166,8 @@ Comm:On("WATCHG", function(sender, d)
   local heroes = {}
   for name, h in pairs(f.heroes or {}) do
     if f.members[name] then
-      heroes[name] = { level = h.level, xp = h.xp, xpMax = h.xpMax, rested = h.rested, zone = h.zone, class = h.class,
+      local o = Hr:Own(h) -- (their addon's level, not one from this addon's guild roster, U319)
+      heroes[name] = { level = o.level, xp = o.xp, xpMax = o.xpMax, rested = o.rested, zone = h.zone, class = h.class,
         className = h.className, race = h.race, ver = h.ver, pace = h.pace, t = h.t, seq = h.seq, heard = h.offline and 0 or h.heard }
     end
   end
@@ -136,6 +177,8 @@ Comm:On("WATCHG", function(sender, d)
   heroes[ns.Me()] = me
   local full = (tonumber(d.v) or 0) ~= f.v and ns.Sync:Copy(f) or nil
   Comm:Send(sender, "WATCHS", { fid = f.id, f = full, h = heroes }, false, true)
+  -- The alt's copy is newer (its character's changes, or news that came while this one was away): asked for.
+  if (tonumber(d.v) or 0) > f.v then ns.Sync:AskSnap(sender, f) end
 end)
 
 ---------------------------------------------------------------------------
@@ -182,7 +225,7 @@ Comm:On("WATCHS", function(sender, d)
     if ns.Window then ns.Window:RefreshSoon() end
     return
   end
-  -- A chapter opened while you play another character: time to switch back?
+  -- A chapter opened while you play another character: a small toast, for information (no kind: the plain one).
   local after = J:CurrentIndex(mine)
   if after > before then
     local owner

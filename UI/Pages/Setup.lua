@@ -1,12 +1,14 @@
 -- The setup guide (SPEC §4.14, 27 Oct 2026): once per character, the first time the book opens in a fellowship.
--- Three short steps: Look (theme), While you play (tracker, banners, chat, sounds), Reminders (cap warning, picture
--- moment, minimap button). Every choice is an existing setting and changes at once; Settings can run it again.
+-- Four short steps: Where it lives (Part of the game or Its own book, U277), Look (theme), While you play (tracker,
+-- banners, chat, sounds), Reminders (cap warning, picture moment, minimap button). Every choice is an existing setting
+-- and changes at once; Settings can run it again.
 local _, ns = ...
 local L = ns.L
 local UI, Theme, Settings = ns.UI, ns.Theme, ns.Settings
 
 local G = { step = 1 }
 ns.SetupGuide = G
+G.STEPS = { "SETUP_STEP_LIVES", "SETUP_STEP_LOOK", "SETUP_STEP_PLAY", "SETUP_STEP_REMIND" }
 
 -- Shown when this character has not seen it yet (only in a fellowship).
 function G:Pending() return ns.char ~= nil and not ns.char.setupDone and ns.Fellowship:Real() ~= nil end
@@ -30,9 +32,11 @@ end
 -- The settings the guide offers, back to their defaults.
 function G:Defaults()
   local D = Settings.DEFAULTS
-  for _, key in ipairs({ "theme", "chat", "sounds", "warnCap", "picture", "minimap", "trackerDock" }) do Settings:Set(key, D[key]) end
+  for _, key in ipairs({ "theme", "window", "chat", "sounds", "warnCap", "picture", "minimap", "trackerDock" }) do Settings:Set(key, D[key]) end
   Settings:SetTrackerMode("always")
   Settings:SetToastMode("all")
+  -- Where it lives was its own pick (step 1): kept, and the tracker docked with Part of the game (SPEC §10.1).
+  if Settings:Get("lives") == "game" then Settings:Set("trackerDock", true) end
 end
 
 local THEME_ART = { journal = 1, night = 9 }
@@ -43,66 +47,90 @@ local function build(pf)
   -- ran over the spine and the right page's edge; seen in the tour).
   local width = W.PAGE_W - 8
   local left, right = pf.left, pf.right
-  local head = UI.Heading(left, width, L.SETUP_TITLE, L.SETUP_SUB, 20)
-  head:SetPoint("TOPLEFT")
-  -- Step strip, like founding a fellowship.
+  -- (The title is the book's own, under the parchment's printed band: W:PlaceTitle, the check of 29 Nov 2026, shot 29.)
+  -- Step strip, like founding a fellowship: each step as wide as its name.
   pf.steps = {}
-  for i, label in ipairs({ L.SETUP_STEP_LOOK, L.SETUP_STEP_PLAY, L.SETUP_STEP_REMIND }) do
+  local x = 0
+  for i, key in ipairs(G.STEPS) do
     local s = CreateFrame("Button", nil, left)
-    s:SetSize(width / 3, 24)
-    s:SetPoint("TOPLEFT", (i - 1) * width / 3, -(head:GetHeight() + 4))
+    s:SetPoint("TOPLEFT", x, 0)
     s.disc = UI.Round(s, "ARTWORK", 22)
     s.disc:SetPoint("LEFT")
     s.n = UI.Text(s, 12, "white", "body", "CENTER", "OVERLAY")
     s.n:SetPoint("CENTER", s.disc); s.n:SetText(i)
     s.label = UI.Text(s, 13, nil, "body")
-    s.label:SetPoint("LEFT", s.disc, "RIGHT", 6, 0); s.label:SetText(label)
+    s.label:SetPoint("LEFT", s.disc, "RIGHT", 6, 0); s.label:SetText(L[key])
+    local w = 28 + s.label:GetStringWidth() + 12
+    s:SetSize(w, 24)
+    x = x + w
     s:SetScript("OnClick", function() G.step = i; W:Refresh() end)
     pf.steps[i] = s
   end
-  local top = head:GetHeight() + 40
+  local top = 34
   pf.body = {}
-  for i = 1, 3 do
+  for i = 1, #G.STEPS do
     local b = CreateFrame("Frame", nil, left)
     b:SetPoint("TOPLEFT", 0, -top); b:SetPoint("BOTTOMRIGHT", 0, 44)
     pf.body[i] = b
   end
   pf.controls = {}
+  local N = #G.STEPS
 
-  -- Step 1: the theme as picture tiles (the book changes at once), and how to size the book.
-  local b1 = pf.body[1]
+  -- Step 1: where it lives (SPEC §10.1): Part of the game or Its own book, each option's words right under its own
+  -- button, its name not written again (finding 029 of the check of 29 Nov 2026), as on the sheet (ns.Lives.Under).
+  local b0 = pf.body[1]
+  local ask = UI.Text(b0, 15, "ink", "title")
+  ask:SetPoint("TOPLEFT"); ask:SetText(L.LIVES_ASK)
+  pf.lives = UI.Choice(b0, ns.Lives.OPTIONS, function() return Settings:Get("lives") end, function(v) Settings:SetLives(v) end, width)
+  pf.lives:SetPoint("TOPLEFT", 0, -26)
+  ns.Lives.Fit(pf.lives, width)
+  pf.controls[#pf.controls + 1] = pf.lives
+  pf.livesTexts = select(2, ns.Lives.Under(pf.lives, b0, width, 26))
+
+  -- Step 2: the theme as picture tiles (the book changes at once), the window (Book or Frame, U335), and how to size
+  -- the book.
+  local b1 = pf.body[2]
   pf.themes = {}
   local horde = Theme:Horde()
+  local TILE = 80
   for i, key in ipairs({ "journal", "night", "faction" }) do
-    local tile = UI.PictureTile(b1, width, 96, function(tex, w, h)
+    local tile = UI.PictureTile(b1, width, TILE, function(tex, w, h)
       if THEME_ART[key] then ns.Pages:SetChapterArt(tex, THEME_ART[key], w, h, 0.5)
       else
         local hall = (horde and ns.Pages.ART_HORDE or ns.Pages.ART).hall
         tex:SetTexture(ns.MEDIA .. hall[1]); UI.Cover(tex, hall[2], w, h, 0.5)
       end
       if key == "night" then tex:SetVertexColor(0.45, 0.5, 0.65) end
-    end, function() Settings:Set("theme", key) end)
+    end, function() Settings:Set("theme", key) end, nil, true)
     tile:Set(L["THEME_" .. key:upper()], L["SETUP_THEME_" .. key:upper()])
-    tile:SetPoint("TOPLEFT", 0, -(i - 1) * 104)
+    tile:SetPoint("TOPLEFT", 0, -(i - 1) * (TILE + 8))
     tile.key = key
     pf.themes[i] = tile
   end
+  local wy = 3 * (TILE + 8) + 2
+  local wl = UI.Text(b1, 15, "ink", "title")
+  wl:SetPoint("TOPLEFT", 0, -wy); wl:SetText(L.WINDOW)
+  pf.window = UI.Choice(b1, { { L.WINDOW_BOOK, "book" }, { L.WINDOW_FRAME, "frame" } },
+    function() return Settings:Get("window") end, function(v) Settings:Set("window", v) end)
+  pf.window:SetPoint("LEFT", wl, "RIGHT", 12, 0)
+  pf.controls[#pf.controls + 1] = pf.window
   local size = UI.WrapText(b1, 12, "ink2", width, "book")
-  size:SetPoint("TOPLEFT", 0, -(3 * 104 + 4))
+  size:SetPoint("TOPLEFT", 0, -(wy + 32))
   size:SetText(L.SETUP_SIZE_HINT)
 
-  -- Step 2: one choice per row, with a line on what it is.
-  local b2 = pf.body[2]
+  -- Step 3: one choice per row, with a line on what it is (closer since the check of 29 Nov 2026 19:18: the page head
+  -- under the printed band left it 60 less).
+  local b2 = pf.body[3]
   local y = 0
   local function choiceRow(label, hint, options, get, set)
     local t = UI.Text(b2, 15, "ink", "title")
     t:SetPoint("TOPLEFT", 0, -y); t:SetText(label)
     local h = UI.WrapText(b2, 12, "ink2", width, "book")
-    h:SetPoint("TOPLEFT", 0, -(y + 20)); h:SetText(hint)
+    h:SetPoint("TOPLEFT", 0, -(y + 18)); h:SetText(hint)
     local c = UI.Choice(b2, options, get, set)
-    c:SetPoint("TOPLEFT", 0, -(y + 24 + h:GetStringHeight()))
+    c:SetPoint("TOPLEFT", 0, -(y + 21 + h:GetStringHeight()))
     pf.controls[#pf.controls + 1] = c
-    y = y + 24 + h:GetStringHeight() + 40
+    y = y + 21 + h:GetStringHeight() + 32
     return c, h
   end
   pf.tracker = choiceRow(L.SETUP_TRACKER, L.SETUP_TRACKER_HINT,
@@ -113,7 +141,7 @@ local function build(pf)
     function() return Settings:Get("trackerDock") == true end, function(v) Settings:Set("trackerDock", v) end)
   pf.dock:SetPoint("TOPLEFT", pf.tracker, "BOTTOMLEFT", 0, -4)
   pf.controls[#pf.controls + 1] = pf.dock
-  y = y + 30
+  y = y + 28
   pf.toasts, pf.toastsHint = choiceRow(L.SETUP_TOASTS, L.SETUP_TOASTS_HINT,
     { { L.SETUP_ALL, "all" }, { L.SETUP_BIG, "big" }, { L.SETUP_OFF, "off" } },
     function() return Settings:ToastMode() end, function(v) Settings:SetToastMode(v) end)
@@ -123,8 +151,8 @@ local function build(pf)
   pf.sounds = choiceRow(L.SOUNDS, L.SOUNDS_HINT, { { L.SETUP_ON, true }, { L.SETUP_OFF, false } },
     function() return Settings:Get("sounds") end, function(v) Settings:Set("sounds", v) end)
 
-  -- Step 3: reminders, as checkboxes with a line each.
-  local b3 = pf.body[3]
+  -- Step 4: reminders, as checkboxes with a line each.
+  local b3 = pf.body[4]
   y = 0
   local function checkRow(label, hint, key)
     local c = UI.Checkbox(b3, function() return Settings:Get(key) end, function(v) Settings:Set(key, v) end)
@@ -135,16 +163,18 @@ local function build(pf)
     h:SetPoint("TOPLEFT", 36, -(y + 24)); h:SetText(hint)
     pf.controls[#pf.controls + 1] = c
     y = y + 24 + h:GetStringHeight() + 22
+    c.hint = h
     return c
   end
-  pf.warnCap = checkRow(L.WARN_CAP, L.WARN_CAP_HINT, "warnCap")
+  -- (Its own hint: Settings' "this much" is its slider, which this step does not have; the check of 26 Nov 2026.)
+  pf.warnCap = checkRow(L.WARN_CAP, L.SETUP_WARN_HINT, "warnCap")
   pf.picture = checkRow(L.PICTURE_PROMPT, L.PICTURE_PROMPT_HINT, "picture")
   pf.minimap = checkRow(L.MINIMAP_BUTTON, L.SETUP_MINIMAP_HINT, "minimap")
 
   -- Footer: Skip, Back, Next / Start the journey.
-  pf.skip = UI.TextButton(left, L.SETUP_SKIP, function() G:Finish() end, "link", 13)
+  pf.skip = UI.TextButton(left, L.SETUP_SKIP, function() G:Finish() end, "plain", 13)
   pf.skip:SetPoint("BOTTOMLEFT", 0, 4)
-  pf.next = UI.TextButton(left, L.NEXT, function() G.step = math.min(3, G.step + 1); W:Refresh() end, "primary", 14)
+  pf.next = UI.TextButton(left, L.NEXT, function() G.step = math.min(N, G.step + 1); W:Refresh() end, "primary", 14)
   pf.next:SetPoint("BOTTOMRIGHT", 0, 0)
   pf.done = UI.TextButton(left, L.SETUP_DONE, function() G:Finish() end, "primary", 14)
   pf.done:SetPoint("BOTTOMRIGHT", 0, 0)
@@ -164,9 +194,10 @@ local function build(pf)
 end
 
 local function refresh(pf)
-  -- Seen once is enough: closing the book counts as Skip (Settings can run it again).
-  if ns.char then ns.char.setupDone = true end
-  local step = G.step
+  -- Seen once is enough: closing the book counts as Skip (Settings can run it again). Its first step asked where it
+  -- lives: not asked again on a sheet (UI/Panels/Lives.lua).
+  if ns.char then ns.char.setupDone, ns.char.livesAsked = true, true end
+  local step, N = G.step, #G.STEPS
   for i, s in ipairs(pf.steps) do
     s.disc:SetColorTexture(Theme:RGBA(i <= step and "B8742A" or "line"))
     s.label:SetTextColor(Theme:RGBA(i == step and "ink" or "ink2"))
@@ -177,16 +208,16 @@ local function refresh(pf)
   for _, c in ipairs(pf.controls) do c:Refresh() end
   -- Toasts set one by one in Settings: none of the three is chosen, and the hint says so.
   pf.toastsHint:SetText(Settings:ToastMode() == "custom" and L.SETUP_TOASTS_CUSTOM or L.SETUP_TOASTS_HINT)
-  pf.next:SetShown(step < 3); pf.done:SetShown(step == 3)
+  pf.next:SetShown(step < N); pf.done:SetShown(step == N)
   pf.prev:SetShown(step > 1)
-  pf.prev:ClearAllPoints(); pf.prev:SetPoint("RIGHT", step < 3 and pf.next or pf.done, "LEFT", -8, 0)
-  pf.ready:SetShown(step == 3)
+  pf.prev:ClearAllPoints(); pf.prev:SetPoint("RIGHT", step < N and pf.next or pf.done, "LEFT", -8, 0)
+  pf.ready:SetShown(step == N)
   pf.defaults:ClearAllPoints()
-  pf.defaults:SetPoint("TOPLEFT", step == 3 and pf.ready or pf.later, "BOTTOMLEFT", 0, -16)
-  local used = pf.later:GetStringHeight() + (step == 3 and pf.ready:GetStringHeight() + 14 or 0) + 110
+  pf.defaults:SetPoint("TOPLEFT", step == N and pf.ready or pf.later, "BOTTOMLEFT", 0, -16)
+  local used = pf.later:GetStringHeight() + (step == N and pf.ready:GetStringHeight() + 14 or 0) + 110
   pf.art:Fit(used)
 end
 
 -- Not in the sidebar: the book opens it by itself.
-ns.Pages:Register({ id = "setup", label = L.SETUP_TITLE, free = true, header = "none", build = build, refresh = refresh,
-  title = function() return L.SETUP_TITLE, L.ADDON_NAME end })
+ns.Pages:Register({ id = "setup", label = L.SETUP_TITLE, free = true, build = build, refresh = refresh,
+  title = function() return L.SETUP_TITLE, L.SETUP_SUB end })

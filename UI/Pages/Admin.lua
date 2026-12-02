@@ -165,8 +165,10 @@ function A:MilestoneForm(f)
     end)
     o.attune = UI.Dropdown(box, 220, {}, function() return o.state.attune end, function(v) o.state.attune = v; A:FormRefresh(o) end)
     o.attune:SetPoint("TOPLEFT", 110, y)
-    o.valueHint = UI.WrapText(box, 11, "ink2", 400)
-    o.valueHint:SetPoint("TOPLEFT", 110, y - 30)
+    -- Across the form under its two boxes, in two lines (U309: in three it ran into Name, a narrow column beside the
+    -- open quest list).
+    o.valueHint = UI.WrapText(box, 11, "ink2", 540 - 32)
+    o.valueHint:SetPoint("TOPLEFT", 16, y - 30)
     y = y - 70
     label(L.MS_NAME)
     o.name = UI.EditBox(box, 340, 60, "")
@@ -269,12 +271,19 @@ local function build(pf)
     importHint = L.IMPORT_HINT,
     spread = true, -- the ruler across both pages (28 Oct 2026)
     afterChapter = function(r) pf.placeMilestones(r) end,
-    afterJourney = function(r) pf.placeExport(r) end,
+    afterJourney = function(r) pf.placeGoals(r) end,
+    -- Export, in Whole journey: the journey as a string to copy.
+    wholeLines = { { L.EXPORT, function()
+      local f = cur()
+      if f then W:TextDialog(L.EXPORT_TITLE, L.EXPORT_HINT, ns.Journey.Export(A:Journey(f))) end
+    end, L.EXPORT_TEXT } },
   })
   local ed = pf.editor
   local R = ed.panes.chapter
+  width = ed.rw -- (the editor's own units: it is drawn at 80%, JED.SCALE)
   -- (Names the tests, the tour and the self-test use.)
   pf.name, pf.floor, pf.cap, pf.drows, pf.presets, pf.import = ed.name, ed.floor, ed.cap, ed.drows, ed.presets, ed.import
+  pf.export = ed.whole[#ed.whole].b
 
   -- Milestones of the chosen chapter, after its dungeons (in This chapter).
   pf.msHead = UI.SectionHeader(R, width)
@@ -300,17 +309,37 @@ local function build(pf)
   -- WoW Forever's goals for a journey made before them (the owner, 17 Nov 2026: "an easy add feature for the journey
   -- admin"): into the draft, each in the chapter of its level; This chapter then shows the chapter of the first. In
   -- Whole journey, with the other journey-wide actions (U249; under a chapter's dungeons it was out of sight).
+  -- Which, and in which chapter (the owner after the check of 27 Nov 2026): a list of the missing ones, each ticked and
+  -- with its chapter to choose, the chapter of its level to start with.
   pf.goals = UI.TextButton(ed.panes.journey, L.ADMIN_GOALS, function()
     local f = cur()
     if not f then return end
-    A:Edit(f, function(d) local added = ns.AddForeverGoals(d.chapters, f.faction); A.sel = added[1] and added[1].i or A.sel end)
-    pf.editor:ShowTab("chapter")
+    local chapters, place, J = A:Journey(f).chapters, A:Journey(f).place, ns.Journey
+    local opts, items = {}, {}
+    for i, ch in ipairs(chapters) do opts[i] = { L.CHAPTER_ROMAN:format(J.Roman(i)) .. ": " .. (ch.name or ""), i } end
+    local list = ns.ForeverGoalsMissing(chapters, place)
+    for k, x in ipairs(list) do
+      items[k] = { text = L.ADMIN_GOAL_ROW:format(ns.ForeverGoalName(x.g, f.faction), x.g.level), on = true, choose = opts, value = x.i }
+    end
+    ns.Window:PickMany(L.ADMIN_GOALS, items, function(ons, picks)
+      local pick
+      for k, x in ipairs(list) do if ons[k] then pick = pick or {}; pick[x.g.id] = picks[k] end end
+      if not pick then return end
+      A:Edit(f, function(d) local added = ns.AddForeverGoals(d.chapters, f.faction, pick, d.place); A.sel = added[1] and added[1].i or A.sel end)
+      pf.editor:ShowTab("chapter")
+    end)
   end, "plain", 12)
   UI.Tooltip(pf.goals, function()
     local f, names, seen = cur(), {}, {}
-    for _, x in ipairs(f and ns.ForeverGoalsMissing(A:Journey(f).chapters) or {}) do
+    for _, x in ipairs(f and ns.ForeverGoalsMissing(A:Journey(f).chapters, A:Journey(f).place) or {}) do
       local s = ns.ForeverGoalName(x.g, f.faction) -- (the two Greater Friend goals share a name: once)
       if not seen[s] then seen[s] = true; names[#names + 1] = s end
+    end
+    -- (The camp items made it a long list: the first ones, and how many more.)
+    if #names > 8 then
+      local more = #names - 8
+      for k = #names, 9, -1 do names[k] = nil end
+      names[9] = L.ADMIN_GOALS_MORE:format(more)
     end
     return L.ADMIN_GOALS_TIP:format(table.concat(names, "\n"))
   end)
@@ -362,20 +391,11 @@ local function build(pf)
     end
   end
 
-  -- Export, in Whole journey: the journey as a string to copy.
-  local J = ed.panes.journey
-  pf.exportLabel = UI.Text(J, 13, "ink2")
-  pf.exportLabel:SetText(L.EXPORT_TITLE)
-  pf.export = UI.TextButton(J, L.EXPORT, function()
+  -- In Whole journey, after Export's line: WoW Forever's goals, while some are missing.
+  function pf.placeGoals(r)
     local f = cur()
-    if f then W:TextDialog(L.EXPORT_TITLE, L.EXPORT_HINT, ns.Journey.Export(A:Journey(f))) end
-  end, "plain", 12)
-  function pf.placeExport(r)
-    local f = cur()
-    pf.goals:SetShown(f ~= nil and #ns.ForeverGoalsMissing(A:Journey(f).chapters) > 0)
-    if pf.goals:IsShown() then r:Place(pf.goals, 28, 12) end
-    r:Place(pf.exportLabel, 16, 4)
-    r:Place(pf.export, 28, 12)
+    pf.goals:SetShown(f ~= nil and #ns.ForeverGoalsMissing(A:Journey(f).chapters, A:Journey(f).place) > 0)
+    if pf.goals:IsShown() then r:Place(pf.goals, 28, 0) end -- (the last: the scroll keeps room at its end)
   end
 
   -- The bar under both halves, never scrolled: what is not published yet, Discard and Publish. Gold while there is
@@ -385,6 +405,11 @@ local function build(pf)
   pf.bar:SetPoint("BOTTOMLEFT", pf.left, "BOTTOMLEFT", 0, 0)
   pf.bar:SetPoint("BOTTOMRIGHT", pf.right, "BOTTOMRIGHT", 0, 0)
   pf.bar:SetHeight(BAR_H)
+  -- Gold while there is a draft, not the chosen card's cream (the check of 29 Nov 2026, shot 150).
+  pf.bar.gold = pf.bar:CreateTexture(nil, "BORDER", nil, 0)
+  pf.bar.gold:SetPoint("TOPLEFT", 3, -3); pf.bar.gold:SetPoint("BOTTOMRIGHT", -3, 3)
+  ns.Theme:Fill(pf.bar.gold, "gold", 0.55)
+  pf.bar.gold:Hide()
   pf.publish = UI.TextButton(pf.bar, L.PUBLISH, function() A:Publish(cur()) end, "primary")
   pf.publish:SetPoint("RIGHT", -9, 0)
   pf.discard = UI.TextButton(pf.bar, L.DISCARD, function() A:Discard() end, "plain")
@@ -401,6 +426,7 @@ local function build(pf)
     pf.publish:SetLabel(f.solo and L.SAVE or L.PUBLISH)
     pf.publish:SetShown(A.jd ~= nil); pf.discard:SetShown(A.jd ~= nil)
     pf.bar:SetSelected(A.jd ~= nil)
+    pf.bar.gold:SetShown(A.jd ~= nil)
   end
 end
 

@@ -6,8 +6,8 @@ local L = ns.L
 local UI, Theme = ns.UI, ns.Theme
 local Cl = ns.Clears
 
-local FILTERS = { { L.HIST_ALL, "all" }, { L.HIST_RUNS, "run" }, { L.HIST_SESSIONS, "session" },
-  { L.HIST_FIRSTS, "first" }, { L.HIST_LEADER, "leader" }, { L.HIST_CAP, "cap" } }
+local function filters() return { { L.HIST_ALL, "all" }, { L.HIST_RUNS, "run" }, { L.HIST_SESSIONS, "session" },
+  { L.HIST_FIRSTS, "first" }, { L.HIST_LEADER, "leader" }, { L.HIST_CAP, "cap" } } end
 
 -- The entries of a filter: the fellowship's history, and your own sessions (M25) under Sessions and in All.
 local function entries(f, filter)
@@ -29,6 +29,7 @@ local function entries(f, filter)
   end)
   return all
 end
+ns.ChronicleEntries = entries -- (the game's windows, UI/GameViews.lua)
 
 -- Chapters unlocked in a row (three or more, U15, 31 Oct 2026: nine such lines filled the page) become one line,
 -- "Chapters VII to XV unlocked", that opens to show them. open[key] keeps a group open; key is its newest chapter.
@@ -103,10 +104,7 @@ local function buildMedal(parent, w)
   Theme:Register(function() paintRing(m) end)
   m.icon = UI.Round(m, "OVERLAY", MEDAL_RING - 6)
   m.icon:SetPoint("CENTER", m.ring)
-  m.dotRing = UI.DotRing(m, MEDAL_RING + 10 + DOT, DOTS, DOT)
-  m.dotRing:SetPoint("CENTER", m.ring)
-  m.dots = m.dotRing.dots
-  for _, d in ipairs(m.dots) do d:Hide() end
+  m.dots = {} -- (the page's one ring of dots, while it is on this medal: fillMedal)
   -- The newest earned medal glints once when the cabinet opens (U42): the game's cooldown star turning over its ring.
   m.star = m:CreateTexture(nil, "OVERLAY", nil, 2)
   m.star:SetSize(MEDAL_RING + 40, MEDAL_RING + 40); m.star:SetPoint("CENTER", m.ring)
@@ -147,8 +145,10 @@ local function whoColor(fs, f, name, alpha)
   else fs:SetTextColor(Theme:RGBA("ink", alpha)) end
 end
 
--- near: { who, level } of the closest to this open level (only the next one gets it), or nil.
-local function fillMedal(m, f, key, x, near)
+-- near: { who, level } of the closest to this open level (only the next one gets it), or nil. ring: the page's one
+-- ring of dots, put round that one (the check of 28 Nov 2026: a ring on each medal was 24 masked dots apiece).
+local NO_DOTS = {}
+local function fillMedal(m, f, key, x, near, ring)
   m.key, m.open = key, x == nil
   m.solemn = x ~= nil and key == "fall" and ns.Challenges:Ever(f) or nil
   medalIcon(m.icon, key)
@@ -157,7 +157,7 @@ local function fillMedal(m, f, key, x, near)
   m.title:SetText(L["FIRSTN_" .. key:upper()] or key)
   m.title:SetTextColor(Theme:RGBA(m.open and "ink2" or "ink"))
   m.closest = nil
-  for _, d in ipairs(m.dots) do d:Hide() end
+  m.dots = NO_DOTS
   if x then
     m.who:SetText(ns.Short(x.name))
     whoColor(m.who, f, x.name, 1)
@@ -176,7 +176,9 @@ local function fillMedal(m, f, key, x, near)
     local target = tonumber(key:match("^lvl(%d+)$")) or lvl
     m.when:SetText(L.FIRST_PROGRESS:format(lvl, target))
     m.tip[3] = L.FIRST_CLOSEST_TIP:format(ns.Short(who), lvl)
-    m.dotRing:Set(lvl / target, "gold")
+    ring:SetParent(m); ring:ClearAllPoints(); ring:SetPoint("CENTER", m.ring)
+    ring:Set(lvl / target, "gold"); ring:Show()
+    m.dots = ring.dots
   else
     m.who:SetText(L.FIRST_NOBODY)
     m.who:SetTextColor(Theme:RGBA("ink2"))
@@ -200,13 +202,14 @@ local function placeMedals(pf, f, s)
       if who then nextLevel, near = key, { who, lvl }; break end
     end
   end
+  pf.dotRing:Hide()
   local function grid(keys)
     local y0 = s.y
     for i, key in ipairs(keys) do
       local m = pf.medals:Get(n + 1)
       if not m then return end
       n = n + 1
-      fillMedal(m, f, key, byKey[key], key == nextLevel and near or nil)
+      fillMedal(m, f, key, byKey[key], key == nextLevel and near or nil, pf.dotRing)
       m:ClearAllPoints()
       m:SetPoint("TOPLEFT", pf.lscroll.child, "TOPLEFT", ((i - 1) % MEDAL_COLS) * (pf.medalW + MEDAL_GAP),
         -(y0 + math.floor((i - 1) / MEDAL_COLS) * (MEDAL_H + MEDAL_GAP)))
@@ -246,7 +249,7 @@ local function build(pf)
   pf.lscroll:SetPoint("TOPLEFT", 0, -top); pf.lscroll:SetPoint("BOTTOMRIGHT")
   local Lc = pf.lscroll.child
   pf.days = UI.DayHeads(Lc, width)
-  pf.choice = UI.Tabs(Lc, FILTERS, function() return pf.filter end, function(v) pf.filter = v; W:Refresh() end, width,
+  pf.choice = UI.Tabs(Lc, filters(), function() return pf.filter end, function(v) pf.filter = v; W:Refresh() end, width,
     function(v) local f = ns.Fellowship:Current(); return f and v ~= "all" and #entries(f, v) or nil end, 12)
   pf.rows = UI.Pool(function()
     local e = CreateFrame("Frame", nil, Lc)
@@ -278,6 +281,8 @@ local function build(pf)
   pf.openHead = UI.SectionHeader(Lc, width)
   pf.openHead:SetText(L.FIRSTS_OPEN)
   pf.medals = UI.Pool(function() return buildMedal(Lc, pf.medalW) end)
+  pf.dotRing = UI.DotRing(Lc, MEDAL_RING + 10 + DOT, DOTS, DOT)
+  pf.dotRing:Hide()
   -- (Hidden with the page: the newest medal glints again when it opens.)
   local watch = CreateFrame("Frame", nil, Lc)
   watch:SetScript("OnHide", function() pf.glinted = nil end)
@@ -285,6 +290,10 @@ local function build(pf)
   pf.rscroll = UI.Scroll(pf.right)
   pf.rscroll:SetAllPoints()
   local R = pf.rscroll.child
+  -- A page that ends early ends in a sketch (the style guide; the check of 29 Nov 2026, shots 36, 58-61, 120 and 270:
+  -- the Summary left the right page bare, and a new fellowship's few lines the left).
+  pf.lArt = UI.PageArt(pf.lscroll, "Since")
+  pf.art = UI.PageArt(pf.rscroll, "Companions")
   -- The right page is the tallies (SPEC §8): who has fallen most, run most dungeons, turned in most quests. How clears
   -- are counted, and that the Leader's changes to them are written here, are behind the "?" by its title (U203, the
   -- owner, 14 Nov 2026: two headings and a line between them).
@@ -300,22 +309,18 @@ local function build(pf)
     d:SetSize(width, 42)
     d.what = UI.Text(d, 13, "ink")
     d.what:SetPoint("TOPLEFT", 4, -2)
-    -- The podium: three places side by side under the label.
+    -- The podium: up to three places under the label, one a line, tied Adventurers sharing one (#23, check of
+    -- 26 Nov 2026: side by side, a place had room for one name, and a tie dropped the others).
     d.places = {}
-    local pw = math.floor((width - 4) / 3)
     for k = 1, 3 do
       local pl = CreateFrame("Frame", nil, d)
-      pl:SetSize(pw, 20)
-      pl:SetPoint("TOPLEFT", 4 + (k - 1) * pw, -20)
+      pl:SetSize(width - 4, 20)
       pl.rank = UI.Round(pl, "ARTWORK", 16)
-      pl.rank:SetPoint("LEFT")
-      pl.rank:SetColorTexture(ns.Hex(PODIUM[k]))
+      pl.rank:SetPoint("TOPLEFT", 0, -2)
       pl.n = UI.Text(pl, 10, "000000", "title", "CENTER")
       pl.n:SetPoint("CENTER", pl.rank)
-      pl.n:SetText(k)
-      pl.name = UI.Text(pl, 13, "ink", "title")
-      pl.name:SetPoint("LEFT", pl.rank, "RIGHT", 5, 0)
-      pl.name:SetWidth(pw - 24)
+      pl.name = UI.WrapText(pl, 13, "ink", width - 28, "title")
+      pl.name:SetPoint("TOPLEFT", pl.rank, "TOPRIGHT", 5, -1)
       d.places[k] = pl
     end
     d:EnableMouse(true)
@@ -323,7 +328,16 @@ local function build(pf)
       if not d.all then return end
       GameTooltip:SetOwner(d, "ANCHOR_LEFT")
       GameTooltip:SetText(d.what:GetText(), 1, 1, 1)
-      for i, x in ipairs(d.all) do GameTooltip:AddLine(L.TALLY_RANK:format(i, ns.Short(x.name), x.n), 0.85, 0.8, 0.7) end
+      for _, x in ipairs(d.all) do
+        GameTooltip:AddLine(L.TALLY_RANK:format(x.rank, ns.Short(x.name), x.n), 0.85, 0.8, 0.7)
+        -- Most wins by the fire: each game's wins under the name (U353).
+        local per = {}
+        for _, g in ipairs(x.per and ns.Fireside.GAMES or {}) do
+          local n = tonumber(x.per[g])
+          if n and n > 0 then per[#per + 1] = L.TALLY_GAME:format(L["FS_G_" .. g:upper()], n) end
+        end
+        if #per > 0 then GameTooltip:AddLine("   " .. table.concat(per, ", "), 0.65, 0.6, 0.5, true) end
+      end
       GameTooltip:Show()
     end)
     d:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -339,10 +353,16 @@ local function refresh(pf, ctx)
   -- Opened at a filter (the session recap's toast: "chronicle#session").
   if ns.Window.tab then pf.filter = ns.Window.tab; ns.Window.tab = nil end
   local s = UI.Stack(pf.lscroll.child)
-  pf.choice:Refresh()
-  s:Place(pf.choice, pf.choice:GetHeight(), 10)
+  -- (Nothing written yet: no filter over nothing, U306; the empty state says what comes.)
+  local all = entries(f, "all")
+  local any = #all > 0 or pf.filter ~= "all"
+  pf.choice:SetShown(any)
+  if any then
+    pf.choice:Refresh()
+    s:Place(pf.choice, pf.choice:GetHeight(), 10)
+  end
   local gallery = pf.filter == "first"
-  local list = gallery and {} or ns.ChronicleGroups(entries(f, pf.filter), pf.open)
+  local list = gallery and {} or ns.ChronicleGroups(pf.filter == "all" and all or entries(f, pf.filter), pf.open)
   local shown = 0
   pf.days:Start()
   for i, entry in ipairs(list) do
@@ -388,6 +408,8 @@ local function refresh(pf, ctx)
       nil, nil, "EmptyHistory"), 4)
   end
   pf.lscroll:SetContentHeight(s.y + 8)
+  -- (Not under the empty state: it has its own picture.)
+  pf.lArt:Fit((#list == 0 and not gallery) and math.huge or s.y)
 
   local r = UI.Stack(pf.rscroll.child)
   pf.head:SetHelp(L.HIST_HOW .. "\n" .. L.HIST_RULE:format(f.rules.minHeroes) .. "\n\n" .. L.HIST_NOTE)
@@ -403,21 +425,42 @@ local function refresh(pf, ctx)
       if not row then break end
       row.what:SetText(L["TALLY_" .. t.kind:upper()])
       row.all = t.all
-      for k, pl in ipairs(row.places) do
-        local x = t.top[k]
-        pl:SetShown(x ~= nil)
-        if x then
-          local m = f.members[x.name]
+      -- A place for each rank on the podium, its names in class colours: "Brannic, Corwin and Elyra (1)".
+      local y, k, at = 20, 0, 1
+      while t.top[at] do
+        local x, names = t.top[at], {}
+        while t.top[at] and t.top[at].rank == x.rank do
+          local m = f.members[t.top[at].name]
           local hex = ns.ClassHex(m and m.class, light)
-          local name = ns.Short(x.name)
-          pl.name:SetText(L.TALLY_LINE:format(hex and ("|cff" .. hex .. name .. "|r") or name, x.n))
+          local name = ns.Short(t.top[at].name)
+          names[#names + 1] = hex and ("|cff" .. hex .. name .. "|r") or name
+          at = at + 1
         end
+        k = k + 1
+        local pl = row.places[k]
+        -- (Has fallen most: no medal, a fall is no prize; the check of 29 Nov 2026, shot 120: a gold 1 read as one.)
+        local medal = t.kind ~= "falls"
+        pl.rank:SetShown(medal); pl.n:SetShown(medal)
+        pl.rank:SetColorTexture(ns.Hex(PODIUM[x.rank]))
+        pl.n:SetText(x.rank)
+        pl.name:ClearAllPoints(); pl.name:SetPoint("TOPLEFT", medal and 21 or 0, -3) -- (beside the medal, else at its place)
+        pl.name:SetText(L.TALLY_LINE:format(#names < 2 and names[1]
+          or L.NAMES_AND:format(table.concat(names, ", ", 1, #names - 1), names[#names]), x.n))
+        local h = math.max(20, math.ceil(pl.name:GetStringHeight()) + 4)
+        pl:SetHeight(h)
+        pl:ClearAllPoints()
+        pl:SetPoint("TOPLEFT", 4, -y)
+        pl:Show()
+        y = y + h
       end
-      r:Place(row, 42, 4)
+      for j = k + 1, #row.places do row.places[j]:Hide() end
+      row:SetHeight(y)
+      r:Place(row, y, 4)
     end
   end
   pf.tRows:HideFrom(#tallies + 1)
   pf.rscroll:SetContentHeight(r.y + 8)
+  pf.art:Fit(r.y)
 end
 
 ns.Pages:Register({ id = "chronicle", label = L.NAV_CHRONICLE, build = build, refresh = refresh,

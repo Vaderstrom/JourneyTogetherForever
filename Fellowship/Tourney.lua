@@ -116,6 +116,9 @@ function Tn:Apply(f, op, by, now)
   if a == "sign" then
     -- (Away as every copy knows it: signing up shows they are here, whatever another copy last heard.)
     if t.phase ~= "signup" or now >= t.signupEnd or ns.Journey:Away(f, by, {}) then return false end
+    -- Over the cap can't sign up (U320): decided by the maker's own copy alone (F.making), which refuses it before it
+    -- is sent. Each other copy takes it: its own chapter, rules and levels may be a step behind (One truth, Fellowship.lua).
+    if op.on and F.making and self:OverCap(f, ns.Hero:Level(f, by)) then return false end
     t.signed[by] = op.on and now or nil
     return true
   elseif a == "duel" then
@@ -164,6 +167,15 @@ end
 ---------------------------------------------------------------------------
 function Tn:Start() return F:Do({ k = "tourney", a = "start" }) end
 function Tn:SignUp(yes) return F:Do({ k = "tourney", a = "sign", on = yes and true or false }) end
+
+-- The rule Over the cap can't sign up (U320, the owner, 26 Nov 2026): the most the current chapter allows (its cap
+-- and the play style's allowance, as the book's Over the cap) when lvl is above it, else nil.
+function Tn:OverCap(f, lvl)
+  local J = ns.Journey
+  local ch = f.rules.tCap and J:Current(f)
+  local most = ch and J:CapLevel(f, ch)
+  if most and lvl > most then return most end
+end
 
 -- Online minutes this round, as known here (mine counted here, the others' from TON).
 function Tn:OnlineMinutes(f)

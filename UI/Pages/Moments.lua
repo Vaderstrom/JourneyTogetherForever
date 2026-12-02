@@ -21,8 +21,9 @@ local function setArt(tex, f, m, w, h)
   P:SetChapterArt(tex, m.k ~= "end" and P:ArtOf(f, m.ch) or nil, w, h, 0.4)
 end
 
--- A tile: the picture in a gold edge, the title and a line over a dark fade at its foot (as UI.PictureTile, smaller
--- words for the left page's two columns).
+-- A tile: the picture in a gold edge, the title and a line outlined straight on it at its foot (as UI.PictureTile's
+-- and the Dungeons page's; the owner's pick on the check of 29 Nov 2026 19:18, note 1: "Outlined words"), smaller words
+-- for the left page's two columns.
 local function tile(parent, w, h, titleSize, onClick)
   local t = CreateFrame("Button", nil, parent)
   t:SetSize(w, h)
@@ -31,14 +32,9 @@ local function tile(parent, w, h, titleSize, onClick)
   t.bg:SetAllPoints(); t.bg:SetColorTexture(0.1, 0.07, 0.04, 1)
   t.pic = t:CreateTexture(nil, "ARTWORK")
   t.pic:SetPoint("TOPLEFT", 2, -2); t.pic:SetPoint("BOTTOMRIGHT", -2, 2)
-  local fade = t:CreateTexture(nil, "ARTWORK", nil, 2)
-  fade:SetPoint("BOTTOMLEFT", 2, 2); fade:SetPoint("BOTTOMRIGHT", -2, 2); fade:SetHeight(math.floor(h * 0.75))
-  UI.SetGradient(fade, "VERTICAL", { 0.05, 0.03, 0.01, 0.94 }, { 0.05, 0.03, 0.01, 0 })
-  t.text = UI.Text(t, titleSize > 16 and 13 or 11, "chipText", "body")
-  t.text:SetShadowOffset(1, -1); t.text:SetShadowColor(0, 0, 0, 1)
+  t.text = UI.Outlined(UI.Text(t, titleSize > 16 and 13 or 11, "chipText", "body"), "white")
   t.text:SetPoint("BOTTOMLEFT", 10, 8); t.text:SetWidth(w - 20); t.text:SetJustifyH("LEFT")
-  t.title = UI.WrapText(t, titleSize, "goldText", w - 20, "title")
-  t.title:SetShadowOffset(1, -1); t.title:SetShadowColor(0, 0, 0, 1)
+  t.title = UI.Outlined(UI.WrapText(t, titleSize, "titleGold", w - 20, "title"))
   t.title:SetPoint("BOTTOMLEFT", t.text, "TOPLEFT", 0, 3)
   t.border = UI.Box(t, 2, nil, nil, "gold", 0.85)
   t.border:SetAllPoints()

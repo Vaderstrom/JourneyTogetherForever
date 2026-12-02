@@ -1,15 +1,21 @@
 # Journey Together Forever
 
-Level together. Chapter by chapter.
+**Level to 60 with your friends. Nobody runs ahead, nobody falls behind.**
 
-A World of Warcraft addon for a group of friends who want to level from 1 to 60 together, without anyone running ahead
-or falling behind. You create a **fellowship**, invite your Adventurers, and walk the road to 60 as a book of
-**chapters**. Each chapter has a level floor, a level cap and the dungeons you clear as a group. When the chapter is
-done, the next one opens for everyone.
+A World of Warcraft addon for leveling together: your friends, your party, a duo or a whole group of one faction.
+You create a **fellowship**, invite your group in one click, and walk the road to 60 as a book of **chapters**. Each
+chapter has a level floor, a level cap and the dungeons you clear as a group. When the chapter is done, the next one
+opens for everyone.
 
 Built for **WoW Forever**.
 
-![The Overview: where we stand, Focus now, Since last time and Coming up](.github/screenshots/overview.jpg)
+![The tracker under the game's quest tracker: the chapter, your next step and who is online](.github/screenshots/tracker.jpg)
+
+![The Chapter page: the stage track, the dungeons and who has cleared what](.github/screenshots/chapter.jpg)
+
+![A big banner: Chapter IV unlocked](.github/screenshots/chapter-unlocked.jpg)
+
+<!-- U284: the owner's 30-second clip from the game goes here, once it is recorded. -->
 
 **At a glance**
 - **Chapters, not a race**: the road to 60 in chapters, each with a floor, a cap and dungeons you clear together.
@@ -21,6 +27,10 @@ Built for **WoW Forever**.
   the fellowship is founded.
 - **Your story, kept**: a Chronicle of every run, Firsts as a cabinet of medals, and Moments with who was there.
 - **A group photo**: the whole fellowship in 3D on the whole screen, with poses and backdrops.
+- **Around the campfire**: who in the fellowship can craft what, the camp you can build together, and nine games by
+  the fire, also with players near your campfire who are not in the fellowship.
+- **A book, or part of the game**: an open leather book of its own, or its pages inside the game's own map, Social,
+  Professions and calendar windows.
 - **Your fellowship, your way**: your own journey, a rulebook anyone can propose changes to, Gatherings, a Guild
   Master tournament and posts to your Discord.
 - **Or on your own**: follow the journey alone, with your own journey and challenges, until you find a fellowship.
@@ -30,14 +40,15 @@ Built for **WoW Forever**.
   - [Play together](#play-together): [where we stand](#where-we-stand), [chapters and dungeons](#chapters-and-dungeons),
     [the dungeon pages](#the-dungeon-pages), [nobody left behind](#nobody-left-behind), [Adventurers](#the-adventurers), [quests](#quests-and-attunements),
     [Gatherings](#gatherings), [raids](#the-endgame-and-raids)
+  - [Around the campfire](#around-the-campfire): [crafting](#crafting), [camps](#camps), [games by the fire](#by-the-fire)
   - [Challenge modes](#challenge-modes)
   - [Lead the fellowship](#lead-the-fellowship): [creating a fellowship](#create-a-fellowship),
     [the journey](#shape-the-journey), [the Leader's tools](#the-leaders-tools), [rules and votes](#the-rulebook-and-votes),
     [tournament](#guild-master-tournament)
   - [Memories](#memories): [Chronicle and Moments](#chronicle-moments-and-history), [group photo](#group-photo),
     [Discord](#discord)
-  - [On your screen](#on-your-screen): [toasts and tracker](#toasts-the-tracker-and-the-picture-moment),
-    [look and settings](#look-and-settings)
+  - [On your screen](#on-your-screen): [a book or part of the game](#a-book-or-part-of-the-game),
+    [toasts and tracker](#toasts-the-tracker-and-the-picture-moment), [look and settings](#look-and-settings)
 - [Commands](#commands) · [Playing at different times](#playing-at-different-times) · [Status](#status) ·
   [Install](#install) · [License and credits](#license-and-credits)
 
@@ -79,17 +90,25 @@ The **Overview** answers "what now?" at a glance, all of it in view without scro
 - **Since last time**: who levelled and the Chronicle's newest lines since you last looked.
 - **Coming up**: the next dungeon to get ready for, the next two Gatherings and the next chapter.
 
+![The Overview: where we stand, Focus now, Since last time and Coming up](.github/screenshots/overview.jpg)
+
+**Since you were away**: when you log in after 8 hours or more away, a herald's scroll from your fellowship unrolls
+over the world: how long you were away, then what changed (the journey, Adventurers, dungeons, Gatherings). **Open
+the book** takes you to the Overview. It waits until you are out of a fight or a dungeon.
+
+![Since you were away: the herald's scroll](.github/screenshots/since.jpg)
+
 #### Chapters and dungeons
 - A **stage track** for the chapter: Everyone at the floor, Run the dungeons, Milestones, Complete. The right page's
   **Below the floor** says who is below it and how far.
 - **Your To do**, in the order you act: reach the floor ("about 10 hours at your pace"), then every dungeon as a row with its picture, role, levels
   and what you need for it ("2 quests to pick up", "Ready: your quests are in your log"), with **Find group** (it
   invites the Adventurers online who still need it, a tank and a healer first) or **Get ready**. The mandatory ones
-  come first, lowest levels first; the first one not cleared says **Recommended next**, and a cleared one stays,
-  ticked. Then the chapter's Required
+  come first, lowest levels first; the first one not cleared says **Recommended next** and has the page's one red
+  button, and a cleared one stays, ticked. Then the chapter's Required
   **milestones**, with **Tick off** for the Leader. Then one line for the prequest chains of later chapters'
   dungeons you can start now ("2 chains for later dungeons open now"): point at it to see them, and a click opens them
-  under Start early on the Quests page. Then **If you like**: the next chapter's dungeons that may be run now (From the next
+  under For later dungeons on the Quests page. Then **If you like**: the next chapter's dungeons that may be run now (From the next
   chapter) and the Optional milestones. A click on a row opens [the dungeon's page](#the-dungeon-pages).
 - **All chapters**: the whole journey (later chapters can stay hidden until reached).
 - The **level track**, where the Adventurers stand (below the floor, ready, at the cap, over the cap, away) and the room
@@ -100,14 +119,16 @@ The **Overview** answers "what now?" at a glance, all of it in view without scro
 - A **clears table** (Adventurer by dungeon). The Leader can mark a clear or undo one; undoing a clear an earlier
   chapter needs reopens that chapter, and the question says so first.
 
-![The Chapter page: the stage track, the dungeons and who has cleared what](.github/screenshots/chapter.jpg)
-
 #### The dungeon pages
 Every dungeon and raid has a page of its own, and it is the one place for getting ready. Open it from a dungeon row
 on the Chapter page, the Overview, the **Dungeons** page, Journey Admin or a raid card; **‹ Back** returns to where
 you were. The **Dungeons** page in the sidebar shows every dungeon of the journey chapter by chapter, later chapters
 too, with a gold check on the ones your fellowship has cleared (Settings can show only the ones open to the
 fellowship).
+
+![The Dungeons page: every dungeon of the journey, chapter by chapter](.github/screenshots/dungeons.jpg)
+
+A dungeon's page has two tabs, **The dungeon** and **Quests**.
 - Its picture, a short story, its bosses with how many Adventurers were there and who cleared it.
 - **The room**: where to stop questing so its quests still fit by the cap level, which is left for the dungeons' mobs.
   **Show everyone** gives each Adventurer's line.
@@ -121,21 +142,27 @@ fellowship).
   at the entrance ("Pata shares 2 quests at the entrance"). Inside the dungeon, a toast asks you to share a quest
   someone in your group still lacks.
 - Its quests for your side, in the order you act: **1. Prequest chains** (the chain before a dungeon quest, folded to the
-  step you are on), **2. Pick up before you go** and **3. Starts inside**, each with where you stand, where it starts, and its level
-  with the level it opens at ("Not yet · Scout Riell, Westfall · Level 17, open from 14"). Two quests after the same
+  step you are on), **2. Pick up before you go** and **3. Starts inside**, each with where it starts, where you stand
+  when there is something to say (in your log, ready to hand in, done), and the level only while it is not open to
+  you yet ("Scout Riell, Westfall · Opens at level 14"). The next step has a gold dot. Two quests after the same
   chain share one row.
   Every dungeon's quests, where they start and the chains before them are built in, the same for everyone in the
   fellowship. A toast tells you when a dungeon's
-  first quest opens to you. **Show on map** opens a map of the zone in the book, under the quest, with a gold ring where
-  it starts, a numbered ring for each step of its chain (the next one glows) and the faces of the Adventurers on it;
-  each step has its own button too. Click a ring to set a waypoint and follow it, or open the game's map.
+  first quest opens to you. A click on a quest opens its card with the map of its zone right under its name: a gold
+  cross where it starts and where you hand it in, a numbered mark for each step of its chain (the next one glows) and
+  the faces of the Adventurers on it. Click a mark to set a waypoint and follow it, or open the game's map.
 
-![The Deadmines' page: the story, the bosses, Who is ready, and Destruction in Deadmines' nine prequest steps](.github/screenshots/dungeon-page.jpg)
+![The Deadmines' page: the story, the bosses and Who is ready](.github/screenshots/dungeon-page.jpg)
+
+![A dungeon's Quests tab: the quest's card with the map of its zone in the book](.github/screenshots/dungeon-quests.jpg)
 
 #### Nobody left behind
 - **Help runs**: a group with someone below the floor counts as a fellowship run.
 - **Catching up**: someone who joins far below the current floor does not hold the fellowship back; they count
   like everyone once they reach the floor.
+- **Quests on hold**: once the room for the dungeon quests says to stop, keep questing and hand in later. The To do
+  counts your finished quests ("6 quests on hold: 1.3 levels"), and says in red when to hold no more; when the next
+  chapter opens, a banner says how many to hand in now.
 - **You pull ahead**: a toast when you are two or more levels above an Adventurer, and a **cap warning** in chat
   before you reach the cap (at a share of the last level you choose).
 - Going over the cap is written to the Chronicle.
@@ -146,6 +173,8 @@ fellowship).
   counts for the floor, the votes, the firsts, the tournament or the challenges. Invite them as one, or become one
   yourself; the Leader can also make a member one. Back to Adventurer at or below the chapter's cap.
 
+![The Chapter page with a newcomer catching up](.github/screenshots/catching-up.jpg)
+
 #### The Adventurers
 - Every Adventurer with role, class, level, XP and rested XP, and a **presence mark** like the game's friends list:
   Online, AFK, Offline ("Seen 3 hours ago") or Away. A ring shows someone the game says is online whose addon does
@@ -153,13 +182,18 @@ fellowship).
 - **3D heads**: yours always; another Adventurer's once they have been near you: in your group, your target or focus,
   under your mouse, or with their nameplate showing (the game only draws players it has seen). Before that, their
   class crest and when they were last near you.
-- **Inspect**: their gear around the character in 3D, item level, XP, this chapter's dungeons, roles, Whisper and
-  Invite to group. Someone who is not near you shows a card with their class, role, item level and their gear as a
-  list in its quality colours.
+- **Inspect** (a click on a card, or Show gear in its menu): who they are in 3D (or their class crest when not near),
+  XP, this chapter's dungeons, roles, Whisper and Invite to group; on the right page their gear as the game's
+  character window lays it out, with the average item level and each item's own tooltip, as of their last login for
+  someone offline. Settings → Sharing → Share my gear turns yours off.
 - **Invite Adventurers**: everyone can invite, here on the Adventurers page; the name box fills in names as you type, like the game's mail: friends,
-  Battle.net friends, guild members, your group and the people you played with lately.
-  Someone without the addon? **Share it** gives you the addon's page to whisper them. The invitation reaches them
+  Battle.net friends, guild members, your group and the people you played with lately. In a party or raid, **Invite
+  your group** invites everyone in it who is not in the fellowship yet, in one click (also on the last step of
+  founding one). Someone without the addon? **Share it** gives you the addon's page to whisper them. The invitation reaches them
   as a toast with **Accept** and **Decline**.
+- **Open to group up**: tick it on your card, on the tracker's online line or with `/jtf company`, and the Adventurers
+  online who are not in a group get a banner with **Invite**, and a mark by your name. It stays on until you join a
+  group, untick it, or two hours pass.
 - **Roles** and a secondary role, **I'm away**, and the fellowship's make-up (tanks, healers, damage).
 - **Old addon**: everyone sees who runs an older version, and you get one reminder per session when it is you.
 - **Your characters**: every character on your account with its fellowship, "as of" when you last played it.
@@ -167,6 +201,10 @@ fellowship).
   character's place** in the fellowship with the same rank and roles.
 
 ![The Adventurers page](.github/screenshots/adventurers.jpg)
+
+![Open to group up: your card ticked, and the mark by an Adventurer's name](.github/screenshots/open-to-group.jpg)
+
+![An Adventurer's page: who they are, and their gear as the game's character window lays it out](.github/screenshots/gear.jpg)
 
 #### Quests and attunements
 The **Quests** page has three tabs:
@@ -176,9 +214,10 @@ The **Quests** page has three tabs:
   how far apart you are), then **Ask to group up**, Invite to group or the game's **Share quest**, a map of its zone
   with everyone on it, and where everyone stands.
 - **Dungeon quests**: your dungeon quest log. **First** lists this chapter's chains and quests, to finish first, and
-  **Start early** the later chapters' you have started or can start at your level, in the order of the journey. In
-  each dungeon the ones you have started come first, each as on its dungeon's page: where it starts, and every step of
-  its chain.
+  **For later dungeons** the later chapters' you have started or can start at your level, then those that open within 5
+  levels, their level in red, in the order of the journey: one
+  line per dungeon ("Blackfathom Deeps · Chapter IV · 4 quests open to you"), a click opens its quests. In each dungeon
+  the ones you have started come first, each as on its dungeon's page: where it starts, and every step of its chain.
 - **Attunements and keys** up to 60 (Onyxia, Upper Blackrock Spire, Scholomance,
   Blackrock Depths, Stratholme, Dire Maul and more): a grid of who has done what, and each one's steps.
 
@@ -200,7 +239,7 @@ tracker show the next one.
 
 **When most of you play**: a day without a Gathering says when most of the fellowship plays ("3 of you play around
 20:00"), and Schedule starts at that hour, on the dungeon to run next. Each account shares only the hours of the
-week it played in the last two weeks; Settings → Gatherings → Share when I play turns it off.
+week it played in the last two weeks; Settings → Sharing → Share when I play turns it off.
 
 ![Gatherings](.github/screenshots/gatherings.jpg)
 
@@ -212,6 +251,43 @@ Adventurers have killed it, and **Find group** for the raid. A raid not open yet
 **Raids** in the sidebar from the start.
 
 ![The Endgame: raids](.github/screenshots/raids.jpg)
+
+### Around the campfire
+
+#### Crafting
+The **Crafting** page, under Fellowship, is a list and a card. Search a name, or shift-click an item, to see who in
+the fellowship can make it; **I need** lists the open asks, each with who can make it or who is on it; and every
+Adventurer's professions with their skill, and the professions nobody has yet. A row's card says who can make it,
+who is short of the skill ("needs 150 (5 to go)") or still needs the recipe and where it comes from, and what it
+takes with how many you have. Ask for up to 10 items: whoever can make one gets one chat line (a raw material goes to
+the miners, herbalists and skinners too). A crafter marks an ask **On it**, and it clears when it is made.
+
+![Crafting: who can make what, the open asks and everyone's professions](.github/screenshots/crafting.jpg)
+
+#### Camps
+**Our camp**, on the Crafting page, says which campfire the fellowship can light, which camp features each of you
+can bring, what nobody can, and where the bigger ones' blueprints drop. Light a campfire and the Adventurers online
+in your group or zone get one banner with **Show on map**. A Gathering for a dungeon says what to bring to camp
+first, and new journeys get camp milestones. The first time the whole fellowship sits at one campfire is a moment for
+the Chronicle, with the group photo.
+
+![Our camp: the fire, what each of you can bring, and what nobody can](.github/screenshots/camp.jpg)
+
+#### By the fire
+When another Adventurer sits at your campfire, a banner asks you to sit by the fire (or press **Campfire games**
+over the chat). The interface fades but the chat, the camera comes close and sways at the fire, and the world is the
+scene: at the screen's foot a slim bar with the nine games and a plate for each player at the fire. Pick a game and
+a panel just its size rises from the bar.
+- **1v1**: Dice duel, Deathroll, Sword, Shield, Spell, Tic-tac-toe and Four in a row, challenged like a duel.
+- **Open to everyone at the fire**: the Lore quiz, Liar's dice, Twenty-one and the Murloc race, for 2 to 6.
+- Everyone at the fire can watch a game. Wins go to the Chronicle's Summary, and the fellowship's first win is a
+  moment.
+- **Players outside the fellowship** who have the addon and sit near your fire play with you as guests; their wins,
+  and yours against them, do not count. Settings can turn it off.
+- Sitting or lying already (in your sleeping bag, say)? You stay as you are. Moving, a fight or **Leave the games**
+  ends it; drag the world to turn the camera, and drag the bar by its handle to move it.
+
+![By the fire: Liar's dice over the world, the bar with the games and the players at the fire](.github/screenshots/campfire.jpg)
 
 ### Challenge modes
 When creating the fellowship, the Leader can take on challenges. They combine, and can't be added later, so a run is
@@ -323,6 +399,8 @@ The **Chronicle** has three tabs:
 
 ![Moments](.github/screenshots/moments.jpg)
 
+![The Chronicle: every run, whether it counted, and the session recaps](.github/screenshots/chronicle.jpg)
+
 #### Group photo
 The interface hides and the whole fellowship stands together in 3D on the whole screen, everyone at their true
 size, up to six in a row and as many rows as needed. Choose a **pose** for everyone or one person (Cheer, Salute,
@@ -345,6 +423,24 @@ log out; the app reads it from your saved data and posts nothing you have not ch
 
 ### On your screen
 
+#### A book, or part of the game
+The first time on each character, you choose where Journey Together lives:
+- **The Journey Together Book Addon**: its own book. **Window: Book** (the start for new players) is an open leather
+  book, its pages turned by ribbons, and the book and the tracker are one: closing the book sends its cover to the
+  tracker, and opening it swings the cover open again. **Window: Frame** keeps the pages in a frame.
+- **With game UI integration**: its pages inside the game's own windows. The world map gets four tabs of the game's
+  kind, **Map, Chapter, Dungeons and Quests**, with a crest on each of the chapter's dungeon entrances; the Social
+  window an **Adventurers** tab; the Professions window a **Crafting** tab, and a recipe's details who in the
+  fellowship makes or needs it; the game's calendar shows the Gatherings. Right-click a player to invite them to the
+  fellowship, the Esc menu has a Journey Together button, and the game's Settings → AddOns has the same settings as
+  the book's.
+
+Settings → In the game → Where it lives changes it, with a tick for each place.
+
+![The world map's Chapter tab: the book's page inside the game's map window](.github/screenshots/game-map.jpg)
+
+![The Social window's Adventurers tab](.github/screenshots/game-social.jpg)
+
 #### Toasts, the tracker and the picture moment
 - **Toasts**: a banner when a chapter unlocks, everyone reaches the floor, a dungeon is cleared, an Adventurer
   reaches the floor or the cap or goes over it, new rules, a Gathering soon, an attunement opens, and more. Big
@@ -363,10 +459,6 @@ log out; the app reads it from your saved data and posts nothing you have not ch
   what needs their attention. Its count is only what waits for your answer; a notice that asks none is listed after
   them, dimmed, with a button to where it is handled.
 
-![A big banner: Chapter IV unlocked](.github/screenshots/chapter-unlocked.jpg)
-
-![The tracker under the game's quest tracker](.github/screenshots/tracker.jpg)
-
 #### Look and settings
 - The book: a leather book whose pages are the game's own spell book paper (the one-sheet pages keep the parchment),
   with art for every page, in the game's own look (its fonts, buttons
@@ -380,6 +472,8 @@ log out; the app reads it from your saved data and posts nothing you have not ch
   your chapter, your level against the floor and the cap, the Inbox and the next Gathering. A **key**, Shift+J unless the game uses it already, opens the book at the page you
   choose (Options → Keybindings → Journey Together Forever). Button collectors can gather the minimap button, and the addon is in the game's addon compartment.
 - **What's New**: once after an update, a page over the book with the update's news. `/jtf news` shows it again.
+
+![Settings: folding sections for the book, the game, the tracker and every banner](.github/screenshots/settings.jpg)
 
 ![What's New, once after each update](.github/screenshots/whats-new.jpg)
 

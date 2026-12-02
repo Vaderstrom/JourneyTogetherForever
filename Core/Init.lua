@@ -42,18 +42,20 @@ end
 -- One handler, its errors logged. (The game's xpcall passes arguments on: no table or function is made per event.
 -- The ponytail audit of 6 Nov 2026: every addon message of every addon in a raid made both, twice.)
 local XARGS = select(2, xpcall(function(a) return a end, function() end, true)) == true
-local function run(fn, event, ...)
+-- fn(...), its error logged under kind and shown by the game; outside the game (no error handler) raised.
+function ns.Guard(kind, fn, ...)
   local ok, e
-  if XARGS then ok, e = xpcall(fn, trace, event, ...)
+  if XARGS then ok, e = xpcall(fn, trace, ...)
   else
     local n, args = select("#", ...), { ... }
-    ok, e = xpcall(function() fn(event, unpack(args, 1, n)) end, trace)
+    ok, e = xpcall(function() fn(unpack(args, 1, n)) end, trace)
   end
   if not ok then
-    ns:LogError(event, e.msg, e.stack)
+    ns:LogError(kind, e.msg, e.stack)
     if geterrorhandler then geterrorhandler()(e.msg) else error(e.msg, 0) end
   end
 end
+local function run(fn, event, ...) ns.Guard(event, fn, event, ...) end
 
 frame:SetScript("OnEvent", function(_, event, ...)
   if ns.off then
@@ -159,7 +161,7 @@ ns:RegisterEvent("ADDON_LOADED", function(_, name)
   -- This copy's version (from the TOC; the packager fills it in), shared with the other Heroes.
   local meta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
   ns.VERSION = meta and meta(ADDON, "Version") or nil
-  ns.Settings:Init(ns.char)
+  ns.Settings:Init(ns.char, ns.db)
   ns:Fire("DB_READY")
 end)
 

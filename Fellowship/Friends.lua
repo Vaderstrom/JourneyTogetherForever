@@ -90,7 +90,8 @@ function Fr:GameNames(text)
   if not ok or type(results) ~= "table" then return {} end
   local out = {}
   for _, r in ipairs(results) do
-    local name = type(r) == "table" and r.name or r
+    local name = r
+    if type(r) == "table" then name = r.name end -- (no `or`: it would test the name for truth before its secret test)
     if type(name) == "string" and not (issecretvalue and issecretvalue(name)) and name ~= "" then
       local group = type(r) == "table" and AUTOCOMPLETE_PRIORITY_IN_GROUP ~= nil and r.priority == AUTOCOMPLETE_PRIORITY_IN_GROUP
       out[#out + 1] = { name = name, source = group and "group" or "recent" }
@@ -226,3 +227,29 @@ for _, event in ipairs({ "FRIENDLIST_UPDATE", "BN_FRIEND_INFO_CHANGED", "GUILD_R
   "PLAYER_FLAGS_CHANGED", "UNIT_CONNECTION" }) do
   ns:RegisterEvent(event, changed)
 end
+
+-- The guild roster's levels (U319, Hero:RosterLevel): every Adventurer of your fellowship in your guild, offline too.
+-- Not for the tour's sample. The roster is asked for once after login (the game may send it by itself too), then as
+-- the presence marks ask (Fr:Status).
+function Fr:GuildLevels()
+  local f = ns.Fellowship:Current()
+  if not f or f.sample or f.solo or not (IsInGuild and IsInGuild() and GetNumGuildMembers) then return end
+  local me, any = ns.Me(), false
+  for i = 1, GetNumGuildMembers() or 0 do
+    local name, _, _, level = GetGuildRosterInfo(i)
+    name, level = plain(name), plain(level)
+    if type(name) == "string" and name ~= "" then
+      local full = ns.FullName(name)
+      if full ~= me and ns.Hero:RosterLevel(f, full, level) then any = true end
+    end
+  end
+  if any then ns:Fire("HEROES") end
+end
+-- (Once for a burst: the event comes at each guild member's login and logout, and when anything asks for the roster.)
+local rosterSoon
+ns:RegisterEvent("GUILD_ROSTER_UPDATE", function()
+  if rosterSoon then return end
+  rosterSoon = true
+  C_Timer.After(2, function() rosterSoon = nil; Fr:GuildLevels() end)
+end)
+ns:On("LOGIN", function() C_Timer.After(10, function() Fr:Request() end) end)

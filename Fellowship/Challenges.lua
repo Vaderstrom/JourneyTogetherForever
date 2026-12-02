@@ -82,7 +82,7 @@ C.WHAT = { trade = "fellowfound", mail = "fellowfound", mailto = "fellowfound", 
 
 local function str(v) return type(v) == "string" and v ~= "" and #v <= 64 and v or nil end
 -- A value the game may hide from addons (12.0's secret values): never compared, joined or kept.
-local function plain(v) return v ~= nil and not (issecretvalue and issecretvalue(v)) end
+local function plain(v) return not (issecretvalue and issecretvalue(v)) and v ~= nil end
 local function nameOk(v) return plain(v) and type(v) == "string" and v ~= "" and #v <= 64 end
 C.plain, C.nameOk = plain, nameOk
 -- U41: who lit a candle on a Fallen's memorial, { [name] = time }; at most CANDLES_MAX (more than a fellowship holds).
@@ -367,7 +367,9 @@ function C:ApplyBreak(f, by, op, t)
   place(f.broken, e)
   while #f.broken > self.BROKEN_MAX do table.remove(f.broken, 1) end
   if fresh(f, t) then
-    ns:Toast("challenge", by == ns.Me() and L.T_BROKE_YOU or L.T_BROKE, self:BreakText(e), "chronicle", self:ToastOf(key))
+    -- (Gear nobody made opens Crafting, where the fellowship finds who can make a piece for it: U276.)
+    local page = op.what == "craft" and not f.solo and "crafting" or "chronicle"
+    ns:Toast("challenge", by == ns.Me() and L.T_BROKE_YOU or L.T_BROKE, self:BreakText(e), page, self:ToastOf(key))
   end
   ns:Fire("CHALLENGES")
   return true
@@ -687,10 +689,12 @@ end
 
 -- The Fallen's card (the Adventurers page): "Duskwood · 2 Nov 2026 · fighting Hogger". (The level is the card's big
 -- number: on the line too, it pushed the foe past the card's edge; check of 1 Nov 2026 after 1133f90.)
-function C:FallenLine(e)
+-- short: 1 leaves out the zone, 2 the day too (a card too narrow for the whole line: the foe stays; the whole line is
+-- its tooltip; a long zone cut the foe in the check of 28 Nov 2026 16:32).
+function C:FallenLine(e, short)
   local parts = {}
-  if e.zone then parts[#parts + 1] = e.zone end
-  parts[#parts + 1] = day(e.t)
+  if e.zone and not short then parts[#parts + 1] = e.zone end
+  if (short or 0) < 2 then parts[#parts + 1] = day(e.t) end
   if e.foe then parts[#parts + 1] = (e.foeP and L.FALLEN_FOE_PLAYER or L.FALLEN_FOE):format(e.foe) end
   return table.concat(parts, "  ·  ")
 end

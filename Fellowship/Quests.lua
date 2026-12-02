@@ -665,7 +665,7 @@ function Q:Face(f, name, zone, faded)
   local Hr, me = ns.Hero, ns.Me()
   local h = f.heroes and f.heroes[name]
   local online = name == me or Hr:Online(f, name)
-  local at = h and type(h.zone) == "string" and h.zone ~= "" and not secret(h.zone) and h.zone or nil
+  local at = h and type(h.zone) == "string" and not secret(h.zone) and h.zone ~= "" and h.zone or nil
   local tip
   if faded then tip = L.FACE_COULD:format(ns.Short(name))
   elseif name == me then tip = L.YOU_LABEL
@@ -698,7 +698,7 @@ local CONTINENT = 2 -- Enum.UIMapType.Continent
 Q.continentMaps = {}
 function Q:Whereabouts()
   local here, near = {}, {}
-  local function add(set, name) if type(name) == "string" and name ~= "" and not secret(name) then set[name:lower()] = true end end
+  local function add(set, name) if type(name) == "string" and not secret(name) and name ~= "" then set[name:lower()] = true end end
   add(here, GetRealZoneText and GetRealZoneText()); add(here, GetZoneText and GetZoneText())
   add(here, GetSubZoneText and GetSubZoneText())
   local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
@@ -741,9 +741,11 @@ function Q:ThereNow(f, x)
   return out
 end
 
-local function nameList(list)
+-- most: at most that many names, then "and 7 more".
+local function nameList(list, most)
   local out = {}
   for i, n in ipairs(list) do out[i] = ns.Short(n) end
+  if most and #out > most then return L.NAMES_MORE:format(table.concat(out, ", ", 1, most), #out - most) end
   if #out <= 2 then return table.concat(out, L.AND) end
   return table.concat(out, ", ", 1, #out - 1) .. L.AND .. out[#out]
 end
@@ -754,7 +756,9 @@ Q.NameList = nameList
 -- { name, have, goal }), steps (a chain's track: { n, id, title, you, done, on = { names on that step, you first },
 -- could = { who could join you, on step 1 } }) }. Each fact once (U189): no "same part as you", no Other Adventurers
 -- for a chain, no What you can do list.
-Q.ANSWER_MAX = 5
+-- Who could join you is named with at most JOINERS_MAX names (a fellowship's ten made the answer four lines: the owner,
+-- 27 Nov 2026, "very cluttered"); the faces and the Together tab's rows show them all.
+Q.ANSWER_MAX, Q.JOINERS_MAX = 5, 3
 function Q:Detail(x)
   local me = ns.Me()
   local d = { title = x.name, mine = x.mine, chain = x.chain, tips = {}, rows = {}, steps = {} }
@@ -791,7 +795,7 @@ function Q:Detail(x)
         elseif gap < -1 then tips[#tips + 1] = L.Q_ANS_AHEAD_N:format(who, -gap, mine + 1, v) end
       end
       if #joiners > 0 then
-        tips[#tips + 1] = (mine == 0 and L.Q_ANS_START_WITH or L.Q_ANS_START_CATCH):format(nameList(joiners), x.steps[1])
+        tips[#tips + 1] = (mine == 0 and L.Q_ANS_START_WITH or L.Q_ANS_START_CATCH):format(nameList(joiners, Q.JOINERS_MAX), x.steps[1])
       end
     end
   else
@@ -815,7 +819,8 @@ function Q:Detail(x)
       for _, name in ipairs(fin) do tips[#tips + 1] = L.Q_ANS_Q_DONE_HELP:format(ns.Short(name), x.goal - my) end
     end
     if #joiners > 0 then
-      tips[#tips + 1] = x.zone ~= "" and L.Q_ANS_BRING:format(nameList(joiners), x.zone) or L.Q_ANS_BRING_HERE:format(nameList(joiners))
+      local who = nameList(joiners, Q.JOINERS_MAX)
+      tips[#tips + 1] = x.zone ~= "" and L.Q_ANS_BRING:format(who, x.zone) or L.Q_ANS_BRING_HERE:format(who)
     end
   end
   for i = #tips, self.ANSWER_MAX + 1, -1 do tips[i] = nil end
@@ -844,26 +849,42 @@ end
 
 -- The in-book map of a quest or chain (U267): the zone of my next step (step 1's when I am not on it) and its places
 -- as QuestLists:Marks entries: in my log, where the game marks it on the map; else where it is picked up (a dungeon
--- quest's from our data, any quest's giver while Questie runs). { map, marks, target ({ st, map }), who (the
--- Adventurers on it, you too) }, or nil without a map for the zone.
+-- quest's from our data, any quest's giver while Questie runs). A step nobody here has had in their log has no zone
+-- yet: the map of where it is picked up, else of the nearest step with a zone, before it first (the check of 30 Nov
+-- 2026 14:01, shot 87: no map at all). { map, marks, target ({ st, map }), who (the Adventurers on it, you too) }, or
+-- nil without a map.
 function Q:MapPlan(x)
-  local QL, me = ns.QuestLists, ns.Me()
-  local id, name, zone
+  local QL, me, zones = ns.QuestLists, ns.Me(), db().questZones
+  local id, name, zone, k
   if x.chain then
-    local k = math.min((x.at[me] or 0) + 1, #x.ids)
-    id, name, zone = x.ids[k], x.steps[k], db().questZones[x.ids[k]] or x.zone
+    k = math.min((x.at[me] or 0) + 1, #x.ids)
+    id, name, zone = x.ids[k], x.steps[k], zones[x.ids[k]]
   else
     id, name, zone = Q.QuestID(x), x.name, x.zone
   end
-  local map = type(zone) == "string" and zone ~= "" and QL:MapOf({ zone = zone }) or nil
   -- A subzone the log files it under (Shadowglen has no map of its own; the check of 19 Nov 2026): the map you are
   -- on, while you are there.
-  if not map and self:Nearness(zone) == "here" and C_Map and C_Map.GetBestMapForUnit then
-    map = C_Map.GetBestMapForUnit("player")
+  local function mapOf(z)
+    local m = type(z) == "string" and z ~= "" and QL:MapOf({ zone = z }) or nil
+    if not m and self:Nearness(z) == "here" and C_Map and C_Map.GetBestMapForUnit then m = C_Map.GetBestMapForUnit("player") end
+    return m
   end
-  if not map then return nil end
+  local map = mapOf(zone)
   local marks, item = {}, { name = name, status = "log" }
   local inLog = id and C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(id) ~= nil
+  local st, at
+  if id and not inLog then
+    st = QL:Start(id)
+    st = st and st.x and st.y and st or self:QuestiePlace(id)
+    at = st and (st.map or QL:MapOf(st))
+  end
+  map = map or at
+  for d = 1, not map and x.chain and #x.ids or 0 do
+    local z = zones[x.ids[k - d]] or zones[x.ids[k + d]]
+    map = mapOf(z)
+    if map then zone = z break end
+  end
+  if not map then return nil end
   if inLog and C_QuestLog.GetQuestsOnMap then
     local ok, list = pcall(C_QuestLog.GetQuestsOnMap, map)
     for _, q in ipairs(ok and type(list) == "table" and list or NONE) do
@@ -872,11 +893,8 @@ function Q:MapPlan(x)
         marks[1] = { st = { x = q.x * 100, y = q.y * 100, zone = zone }, map = map, items = { item }, next = true }
       end
     end
-  elseif id then
-    local st = QL:Start(id)
-    st = st and st.x and st.y and st or self:QuestiePlace(id)
-    local at = st and (st.map or QL:MapOf(st))
-    if at then marks[1] = { st = st, map = at, items = { item }, next = true } end
+  elseif at then
+    marks[1] = { st = st, map = at, items = { item }, next = true }
   end
   marks.focus = #marks > 0 and 1 or nil
   local who = {}
@@ -934,7 +952,13 @@ Comm:On("GRPQ", function(sender, d)
   local f = type(d) == "table" and F:Get(d.fid)
   if not f or f ~= F:Current() or not f.members[sender] or type(d.q) ~= "string" then return end
   Q.asks[sender] = { q = d.q, t = time() }
-  ns:Toast(nil, L.GROUP_ASKED, L.GROUP_ASKED_TEXT:format(ns.Short(sender), d.q))
+  -- Part of the game (U279): an ask on the book's banner with Yes and No, as the other asks (§10.7); in the book the
+  -- asks wait on the Quests page.
+  local asked = Q.asks[sender]
+  local popup = ns.GameWays and ns.GameWays:Popup(nil, L.GROUP_ASKED, L.GROUP_ASKED_TEXT:format(ns.Short(sender), d.q), "quests",
+    { icon = ns.ICONS.bn_group, actions = { { L.YES, function() Q:Answer(sender, true) end }, { L.NO, function() Q:Answer(sender, false) end } },
+      still = function() return Q.asks[sender] == asked end })
+  if not popup then ns:Toast(nil, L.GROUP_ASKED, L.GROUP_ASKED_TEXT:format(ns.Short(sender), d.q)) end
   ns:Print(L.GROUP_ASKED_TEXT:format(ns.Short(sender), d.q), true)
   ns:Fire("HEROES")
 end)
@@ -1002,10 +1026,13 @@ end
 ---------------------------------------------------------------------------
 -- Game events: learn chain links, send my quests when they change
 ---------------------------------------------------------------------------
+-- (Each tested for a secret before any other use: an `or` between them would test the first for truth.)
 local function npcGUID()
-  local g = UnitGUID("npc") or UnitGUID("questnpc")
-  if g == nil or secret(g) then return nil end
-  return g
+  for _, unit in ipairs({ "npc", "questnpc" }) do
+    local g = UnitGUID(unit)
+    if secret(g) then return nil end
+    if g ~= nil then return g end
+  end
 end
 
 ns:RegisterEvent("QUEST_TURNED_IN", function(_, questID)

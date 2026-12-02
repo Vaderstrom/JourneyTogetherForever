@@ -1,10 +1,9 @@
 -- Show on map (the owner, 14 Nov 2026): the world map opens with our own marks: where a quest starts and where each of
 -- its chain's steps starts, numbered as the book numbers them (steps done faded, the next one glowing), or a dungeon's
 -- entrance. A click on a mark sets the game's waypoint there and follows it ("Click the cross"); the marks stay until
--- the map closes, the one followed ringed; a right-click takes them away. Each mark is our medallion's ring centred
--- on the spot, the map seen through its middle (the owner, 16 Nov 2026: "Use a better marking symbol where the middle
--- is visible. Just centering you to the location."; it was the fellowship's crest, 14 Nov: "make it unique to our
--- addon", not another addon's cross; the gold dot in the middle went too, U238).
+-- the map closes, the one followed ringed; a right-click takes them away. Each mark is a cross in our gold on a dark
+-- disc, its crossing on the spot (the owner, 22 Nov 2026: "I think a cross in our style makes more sense"; it was our
+-- medallion's ring, 16 Nov, and the fellowship's crest before, 14 Nov); our medallion's ring glows around the next.
 -- The book steps aside while the map is open (it draws above the map) and comes back when the map closes.
 -- The marks are our own frames on the map's canvas, placed by the spot's share of the canvas and kept the same size
 -- when the map zooms; each shows only while the map shows its zone. The map's own code is only read (its map and
@@ -15,8 +14,9 @@ local UI = ns.UI
 local MM = { marks = {} }
 ns.MapMark = MM
 
-local SIZE = 36
+local SIZE = 48 -- (36 read small in the windowed map, which scales the marks with it: the check of 29 Nov 2026, shot 76)
 local RING = ns.MEDIA .. "MedallionRing"
+local GOLD = { 1, 0.85, 0.35 }
 
 -- Our medallion's ring (Media, shipped with the addon; open in the middle) at size, tinted.
 local function medallion(m, layer, size, r, g, b, a)
@@ -25,6 +25,28 @@ local function medallion(m, layer, size, r, g, b, a)
   t:SetTexture(RING)
   t:SetVertexColor(r, g, b, a)
   return t
+end
+
+-- The mark: a dark disc (readable on any map), and a cross of two bars in an outline, crossing at the spot. Drawn,
+-- not a file: sharp at any size. m.cross:SetColor(r, g, b) tints the cross. (The book's small map too, UI/BookMap.lua.)
+function MM.Cross(m, size)
+  local disc = m:CreateTexture(nil, "BORDER", nil, 1)
+  disc:SetSize(size * 0.78, size * 0.78); disc:SetPoint("CENTER")
+  disc:SetTexture(ns.CIRCLE_MASK); disc:SetVertexColor(0, 0, 0, 0.62)
+  local bars = {}
+  for i, angle in ipairs({ 45, -45 }) do
+    local o = m:CreateTexture(nil, "ARTWORK", nil, 1)
+    o:SetTexture(ns.WHITE); o:SetVertexColor(0, 0, 0, 0.9)
+    o:SetSize(size * 0.62, math.max(4, size / 7)); o:SetPoint("CENTER"); o:SetRotation(math.rad(angle))
+    local t = m:CreateTexture(nil, "ARTWORK", nil, 2)
+    t:SetTexture(ns.WHITE)
+    t:SetSize(size * 0.62 - 2, math.max(2, size / 7 - 2)); t:SetPoint("CENTER"); t:SetRotation(math.rad(angle))
+    bars[i] = t
+  end
+  local cross = { disc = disc, bars = bars }
+  function cross:SetColor(r, g, b) for _, t in ipairs(self.bars) do t:SetVertexColor(r, g, b, 1) end end
+  cross:SetColor(GOLD[1], GOLD[2], GOLD[3])
+  return cross
 end
 
 -- (The map's methods called through pcall without a new function each time: the marks ask every frame they show.)
@@ -57,6 +79,8 @@ local function tip(m)
     if it.k then
       local icon = (ns.QuestLists.STATUS[it.status] or ns.QuestLists.STATUS.no)[1]
       GameTooltip:AddLine(("|T%s:12:12|t %s"):format(icon, L.DQ_STEP:format(it.k, it.name)), 1, 1, 1)
+    elseif it.hand then
+      GameTooltip:AddLine(L.DQ_HAND_MARK:format(it.name), 1, 1, 1) -- (where the Dungeon page's card is handed in)
     end
   end
   GameTooltip:AddLine(ns.QuestLists.PlaceLine(at.st), 1, 1, 1)
@@ -73,7 +97,9 @@ local function hooks()
     MM:Clear()
     if MM.book then
       MM.book = nil
-      if not ns.Window:IsOpen() then ns.Window.frame:Show() end
+      -- Closed with ESC: everything closes, so the book stays closed (the owner, 26 Nov 2026; shown here, the same ESC
+      -- closed it again at once, a flash). What ends with the book's close waits for the next one or the logout.
+      if not ns.Window:IsOpen() and not (IsKeyDown and IsKeyDown("ESCAPE")) then ns.Window.frame:Show() end
     end
   end)
 end
@@ -94,11 +120,10 @@ local function build(c)
   a:SetTarget(m.halo); a:SetFromAlpha(1); a:SetToAlpha(0.25); a:SetDuration(1.1)
   -- The one followed: a light ring around it.
   m.ring = medallion(m, "BORDER", SIZE + 8, 1, 0.97, 0.85, 0.95)
-  -- (Nothing in its middle: the spot itself shows, U238.)
-  m.mark = medallion(m, "ARTWORK", SIZE, 1, 1, 1, 1)
+  m.cross = MM.Cross(m, SIZE)
   -- The steps' numbers under the mark.
-  m.num = UI.Text(m, 14, nil, "title")
-  m.num:SetFont(m.num:GetFont(), 14, "OUTLINE") -- (readable on any map)
+  m.num = UI.Text(m, 15, nil, "title")
+  m.num:SetFont(m.num:GetFont(), 15, "OUTLINE") -- (readable on any map)
   m.num:SetTextColor(1, 1, 1)
   m.num:SetPoint("TOP", m, "BOTTOM", 0, 4)
   m:SetScript("OnClick", function(self, button)
@@ -112,14 +137,15 @@ local function build(c)
   -- (The map zoomed or was resized: placed again. Only while it shows.)
   m:SetScript("OnUpdate", function(self)
     local cv = canvas()
-    if cv and (zoom() ~= self.z or cv:GetWidth() ~= self.w) then MM:Place() end
+    if cv and (zoom() ~= self.z or cv:GetWidth() ~= self.w) then MM:Place(true) end
   end)
   m:Hide()
   return m
 end
 
--- Each mark on its spot while the map shows its zone, the same size at any zoom (its scale undoes the canvas's).
-function MM:Place()
+-- Each mark on its spot while the map shows its zone, the same size at any zoom (its scale undoes the canvas's), over
+-- the pins there as the entrance flags are (GW.OverPins; zoomed: only the zoom changed, the pins keep their strata).
+function MM:Place(zoomed)
   local c, list = canvas(), self.list
   if not c then return end
   local map, z, reduce = shownMap(), zoom(), ns.Settings:Get("reduce")
@@ -144,6 +170,7 @@ function MM:Place()
       end
     end
   end
+  if not zoomed and list then ns.GameWindows.OverPins(c, self.marks, 9000) end
 end
 
 -- A mark's numbers: its steps' (the quest's own start has none), a run of three or more as "1-5" ("1,2,3,4,5" ran

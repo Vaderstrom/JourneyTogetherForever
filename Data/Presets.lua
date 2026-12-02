@@ -5,7 +5,7 @@ local L = ns.L
 -- Classic chapters: name, floor, cap.
 ns.CLASSIC = {
   { "Heroes Awaken", 15, 21 }, { "The Wailing and the Wolf", 21, 25 }, { "Chains and Tides", 25, 29 }, { "Of Titans and Wizards", 29, 33 },
-  { "Gnomes To The Monastery", 33, 37 }, { "Tides & The Scarlet Crusade", 37, 41 }, { "Into the Riverglades", 41, 45 }, { "Sand and Titans", 45, 48 },
+  { "Gnomes to the Monastery", 33, 37 }, { "Tides & the Scarlet Crusade", 37, 41 }, { "Into the Riverglades", 41, 45 }, { "Sand and Titans", 45, 48 },
   { "The Crystal Caves", 48, 50 }, { "Isle of Chains", 50, 52 }, { "Echoes of Hakkar", 52, 54 }, { "Into the Mountain", 54, 56 },
   { "Heart of the Mountain", 56, 58 }, { "Trials of the Champions", 58, 60 },
 }
@@ -48,7 +48,7 @@ ns.PRESETS = {
 }
 
 -- Is the dungeon in a preset for this faction's fellowships ("Alliance", "Horde"; anything else: both)? Ragefire
--- Chasm only for the Horde, Hall of Thanes only for the Alliance (ns.DUNGEON_FACTION; the owner, 6 Nov 2026).
+-- Chasm only for the Horde, Hall of Thanes and The Stockade only for the Alliance (ns.DUNGEON_FACTION).
 function ns.ForFaction(key, faction)
   local only = ns.DUNGEON_FACTION[ns.BaseKey(key)]
   if not only or (faction ~= "Alliance" and faction ~= "Horde") then return true end
@@ -69,8 +69,9 @@ end
 -- chapter of their level, in every preset but Start from scratch. The quest IDs are from Wowhead's WoW Forever pages
 -- and the Warcraft Wiki; the library's later levels are a guess from Wowhead (to confirm in game).
 -- WoW Forever's goals the chapters lack (by id, or by quest: one added by hand from Pick from your quests; the release
--- review of 17 Nov 2026), each with the number of the chapter of its level: { { g, i } }.
-function ns.ForeverGoalsMissing(chapters)
+-- review of 17 Nov 2026), each with the number of the chapter of its level, or of its dungeon where the journey places
+-- it (place: the journey's; a camp item's blueprint): { { g, i } }.
+function ns.ForeverGoalsMissing(chapters, place)
   local have, quests, out = {}, {}, {}
   for _, c in ipairs(chapters) do
     for _, m in ipairs(c.milestones or {}) do
@@ -79,27 +80,49 @@ function ns.ForeverGoalsMissing(chapters)
     end
   end
   for _, g in ipairs(ns.FOREVER_GOALS) do
-    if not have[g.id] and not quests[g.quest] then
-      for i, c in ipairs(chapters) do
-        if g.level >= c.floor and g.level < c.cap then out[#out + 1] = { g = g, i = i }; break end
+    if not have[g.id] and not (g.quest and quests[g.quest]) then
+      local at = g.dungeon and place and place[g.dungeon]
+      if at and chapters[at.ch] then
+        out[#out + 1] = { g = g, i = at.ch }
+      else
+        for i, c in ipairs(chapters) do
+          if g.level >= c.floor and g.level < c.cap then out[#out + 1] = { g = g, i = i }; break end
+        end
       end
     end
   end
   return out
 end
 -- Adds them, Optional, and returns them: a new journey, and Journey Admin's Add WoW Forever's goals for one made
--- before them (the owner, 17 Nov 2026).
-function ns.AddForeverGoals(chapters, faction)
-  local list = ns.ForeverGoalsMissing(chapters)
-  for _, x in ipairs(list) do
-    local g, c = x.g, chapters[x.i]
-    c.milestones = c.milestones or {}
-    c.milestones[#c.milestones + 1] = { id = g.id, kind = "quest", value = g.quest, name = ns.ForeverGoalName(g, faction), req = false }
+-- before them (the owner, 17 Nov 2026). pick (Journey Admin's list; the owner after the check of 27 Nov 2026: "select
+-- which ones and where they should be placed in what chapter"): { [goal id] = chapter number }, only those, each in its
+-- chapter; nil: all, each in the chapter of its level. A chapter with the most milestones (Rules/Milestones.lua) takes
+-- no more: its goal stays in the list.
+function ns.AddForeverGoals(chapters, faction, pick, place)
+  local out, most = {}, ns.Milestones and ns.Milestones.MAX or 10
+  for _, x in ipairs(ns.ForeverGoalsMissing(chapters, place)) do
+    local g = x.g
+    if pick then x.i = pick[g.id] end
+    local c = x.i and chapters[x.i]
+    if c and #(c.milestones or {}) < most then
+      c.milestones = c.milestones or {}
+      -- (A camp goal without a quest is a tick the Leader's addon makes when it is done: Fellowship/Camp.lua.)
+      c.milestones[#c.milestones + 1] = { id = g.id, kind = g.quest and "quest" or "tick", value = g.quest,
+        name = ns.ForeverGoalName(g, faction), req = false }
+      out[#out + 1] = x
+    end
   end
-  return list
+  return out
 end
--- A goal's milestone name for a faction (the bag's note is in Westfall or in the Barrens).
+-- A goal's milestone name for a faction (the bag's note is in Westfall or in the Barrens). A camp item's: its name,
+-- profession and skill, and where it is found.
 function ns.ForeverGoalName(g, faction)
+  local x = g.camp and ns.CAMP_BY_KEY[g.camp]
+  if x and x.dungeon then
+    local d = ns.Dungeon(x.dungeon)
+    local prof = ns.PROF_BY_LINE[x.line or ns.PROF_LINE.COOK]
+    return L.MS_CAMP_ITEM:format(L["CAMP_" .. x.key:upper()], L[prof[2]], x.skill or ns.CAMP_SKILL[x.tier], d and d[2] or x.dungeon)
+  end
   return L[type(g.name) == "table" and (g.name[faction] or g.name.Alliance) or g.name]
 end
 ns.FOREVER_GOALS = {
@@ -108,7 +131,28 @@ ns.FOREVER_GOALS = {
   { id = "flib", quest = 78150, level = 22, name = "MS_F_LIB" }, -- Friend of the Library
   { id = "flib2", quest = 79536, level = 35, name = "MS_F_LIB2" }, -- Greater Friend of the Library
   { id = "flib3", quest = 82208, level = 46, name = "MS_F_LIB2" }, -- Greater Friend of the Library (the third)
+  -- Camping (U332, the owner, 27 Nov 2026: the camp items "should be part of the milestones. And where you find them").
+  { id = "fcamp1", quest = 96606, level = 5, name = "MS_CAMP_FIRST" }, -- The Great Outdoors: sit at a Basic Campfire
+  { id = "fcampb", level = 10, name = "MS_CAMP_BRING", camp = "bring" },
+  { id = "fcampf", level = 16, name = "MS_CAMP_FULL", camp = "moment" },
 }
+-- The bigger campfires and every feature with a blueprint, each in the chapter of its dungeon (Data/Camp.lua; the Iron
+-- Oven's item is not known, so its tick is by hand).
+ns.CAMP_GOAL_BY_ID = {}
+for _, x in ipairs(ns.CAMP_FIRES) do
+  if x.dungeon then table.insert(ns.FOREVER_GOALS, { id = "fc" .. x.key, level = 60, camp = x.key, dungeon = x.dungeon }) end
+end
+for _, x in ipairs(ns.CAMP_FEATURES) do
+  if x.dungeon then table.insert(ns.FOREVER_GOALS, { id = "fc" .. x.key, level = 60, camp = x.key, dungeon = x.dungeon }) end
+end
+for _, g in ipairs(ns.FOREVER_GOALS) do
+  if g.camp then
+    ns.CAMP_GOAL_BY_ID[g.id] = g
+    -- (Its level, where the journey does not place its dungeon: the dungeon's best.)
+    local d = g.dungeon and ns.Dungeon(g.dungeon)
+    if d then g.level = math.floor((d[3] + d[4]) / 2) end
+  end
+end
 
 function ns.BuildJourney(key, faction)
   local P = ns.PRESETS[key] and key or "forever"
@@ -137,7 +181,6 @@ function ns.BuildJourney(key, faction)
     end
     chapters[i + off] = { name = name, floor = b[1], cap = b[2], color = ns.PALETTE[color], art = art }
   end
-  if P ~= "scratch" then ns.AddForeverGoals(chapters, faction) end
   local place = {}
   for _, d in ipairs(ns.DUNGEONS) do
     local k, min, max, ch, role = d[1], d[3], d[4], d[5], d[6]
@@ -167,5 +210,6 @@ function ns.BuildJourney(key, faction)
     for _, p in pairs(place) do if p.role == "m" then hasMust[p.ch] = true end end
     for _, p in pairs(place) do if not hasMust[p.ch] then p.role = "m" end end
   end
+  if P ~= "scratch" then ns.AddForeverGoals(chapters, faction, nil, place) end
   return { chapters = chapters, place = place }
 end

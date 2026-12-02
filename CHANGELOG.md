@@ -1,5 +1,337 @@
 # Changelog
 
+## 3.0.0 (2 December 2026)
+What's New shows once after this update: the book, by the fire, and in the game's windows.
+
+New files: a full game restart is needed (a /reload is not enough).
+
+### New
+- Window: Book (Settings, The book; also in the setup guide's Look step): the book's window as an open leather book. Its pages are worn ribbons that come out from between the pages close over the cover's edge, each icon on a disc in its ribbon's dye, its word after it, all as long as the longest word needs. The header's buttons, Close and Full screen are ribbons hanging inside the book from its top edge. Over the pages, inside the leather, the same header as Window: Frame: the chapter's picture, your crest, the fellowship's name and the chapter in its box, set into the leather in a slim brass rim with the leather's soft shadow on it. Following another character's fellowship, its dark ribbon sits on the leather's top edge. The book is well worn: scuffed leather, tarnished brass, a painted block of page edges round the pages and stains on the pages' corners. A ribbon turns the pages with a leaf over the spine, and the folded corners at the foot turn to the page before or after. The leather takes the theme's colour. Everyone starts with it. If you played before, the book opens once with a page that says so, with Keep the book and Back to the frame; you can change it any time in Settings.
+- With Window: Book, the book and the tracker are one book: while the book is open the tracker waits in it, and closing the book sends its closed cover to the tracker, which shows again as you left it. Opening the book, however you open it, grows the cover out of the tracker and swings it open. With the tracker under the game's quest tracker, turned off or hidden, and with game UI integration, the book opens and closes where it lies. Reduce effects turns the moves off.
+- Following your main's fellowship from an alt: its Gatherings page is there, and you can answer Gatherings and plan runs as your main. Nothing toasts for it; you go to the page yourself. While you play the alt, your play times still count toward the Gatherings' best times, and a mate who missed news while your main was away gets the newest copy from your alt.
+- By the fire: drag the board to move it, and its top right corner to make it bigger or smaller. Both are kept for the next time.
+- The picture banner after a final boss is a dark slip like the toasts, with Take a picture as its one red button. With Window: Book, the group photo is a picture pasted into the Chronicle: a parchment border, brass corners and the caption in ink under it.
+- A toast that is also a moment for the Chronicle (a first clear, a first, the first camp, the last cap) is the moment's own slip, sealed in red wax with the banner's emblem, as the letter. A click opens it in the Chronicle's Moments.
+- The toasts are dark slips, the same with Window: Book and Window: Frame: black paper in a dark leather edge with brass corners, the title in gold and the words light. The big moments keep their gold banner.
+- With Window: Book, the tracker on its own panel is see-through over the world, its lines in light words on a dark ground, and its title is on a closed book lying on its side: the cover's leather as a spine with brass ends, the crest and the chapter in gold. Folded, it is a small closed book with the banner on its cover and the chapter's number under it, with nothing under it: a click opens the book, the red ribbon under it unfolds the lines. It stays where you put it: opened, its lines grow toward the middle of the screen, up from the lower half and to the left from the right half.
+- Open to group up: tick it on your own card on the Adventurers page, on the tracker's online line, or with /jtf company, and the fellowship sees you would like to group. Adventurers who are online and not in a group get a banner with Invite, and a small mark by your name on the tracker and your card; a click on it invites you. It stays on until you join a group, untick it, or two hours pass.
+- Quests on hold: once the room for the dungeon quests says to stop, keep questing and hand in later. Your finished quests stay in your log, and the Chapter page's To do counts them ("6 quests on hold: 1.3 levels", each quest on hover), with "Hold no more" in red when they would fill the next chapter. When the next chapter is unlocked, a banner says how many to hand in now and how many to keep.
+- Crafting: a new page under Fellowship, a list and a card. On the left: a search (a name, or a shift-clicked item) that says who can make it; I need, the open asks as short rows, each with who can make it or who is on it; every Adventurer's professions with their skill, and the professions nobody has yet. A click on a row opens its card on the right: who can make it, who is short of the skill ("needs 150 (5 to go)") or does not know the recipe yet and where it comes from, what it takes with how many you have, and On it: a crafter marks an ask On it, the one who asked gets one chat line, and it clears when it is made, taken back or after 7 days. Ask for up to 10 items; whoever can make one gets one chat line, and a raw material (ore, herbs, leather) goes to the miners, herbalists and skinners too. The one who made it, or the one who asked, marks it Made; the one who asked can Remove it. Recipes are shared when you open your profession window and when you learn one. With Fellowship-crafted, the page starts with Your gear: what you wear in each crafted slot, and who can make a piece for it.
+- Camps: Our camp on the Crafting page says which campfire the fellowship can light, which camp features each of you can bring, what nobody can, and where the bigger ones' blueprints drop. Light a campfire and the Adventurers online in your group or your zone get one banner with Show on map (Settings: Company and campfires). A Gathering for a dungeon says what to bring to camp first. The first time the whole fellowship sits at one campfire is a Chronicle moment with the group photo. New journeys get camp milestones: the first campfire, everyone able to bring a feature, a full camp together, the bigger campfires and each camp item, in the chapter of the dungeon where its blueprint drops (Journey Admin's Add WoW Forever's milestones adds them to a journey made before).
+- By the fire: when another Adventurer sits at your campfire, a banner asks you to sit by the fire. The interface fades except the chat (other addons' bars fade with it; a window you open, such as your bags with B, shows as always), and the camera comes close and sways slowly at the fire (Camera: still holds it; drag the world to turn it yourself, and Camera sways again). The world is the scene: at the screen's foot only a slim dark bar lit by the fire, the nine games as buttons along its top, and a small plate for each Adventurer at the fire along its foot, with their face (their live 3D head in a round frame where the game knows them) and their campfire wins ("3 wins"). Pick a game and a panel just its size rises from the bar with its rule and options; a game plays in a panel its own size, its words light and large enough to read and its board drawn in chalk, the bar folded under it, and folds back after the result. Drag the handle on its top edge, the bar or the panel to move it. Challenge someone at the fire, or Anyone, like a duel (Accept or Decline, 30 seconds); everyone else at the fire watches, also one who sits down mid-game. Nine games: Deathroll (start from 2 to 1000), Dice duel and Sword, Shield, Spell (best of three), Tic-tac-toe, Four in a row, Liar's dice, Twenty-one, the Murloc race, and the Lore quiz: the first round in a zone is about that zone, and every round after it takes 10 of 100 questions about Warcraft I to III, none twice until you have seen them all; open to everyone at the fire, with Read about its subject in Lore Forever once the answer shows; alone too, for your score. In the games, the players' faces are their live 3D heads in a round frame where the game knows them. Every throw is the game's own /roll, every move is animated and reaches the others at once, the win is written on the mat, the winner cheers ("+1 win by the fire") and can ask for a Rematch. Leave the games or Esc closes them and you stay sitting; a fight or walking away ends them; when the game asks something (an invitation, a duel, a ready check), the interface comes back and the game goes on. Each Adventurer's card counts their campfire wins. Settings → By the fire: whether it asks with a banner, opens by itself or doesn't ask, Fade the interface, the camera (swaying, still, or not moved) and Play with players outside the fellowship.
+- By the fire: while you sit at a campfire and are not in the games, a Campfire games button over the chat opens them with one click, also after Not now.
+- By the fire: players outside the fellowship who have the addon and sit near your campfire, grouped or not, play with you as guests: they challenge, join the open games and watch. Their plate says Guest. Wins against them, and theirs, do not count. Players on your ignore list are left out. Settings → By the fire → Play with players outside the fellowship (on); turn it off and nobody outside the fellowship is told where you sit.
+- By the fire: Liar's dice, Twenty-one and the Murloc race are for 2 to 6, open to everyone at the fire (Join or Not now, 15 seconds). Liar's dice: five dice each in secret, bids that rise until someone calls Liar!, ones count as any number, and the last with dice wins. Twenty-one: one deck, every card face up, Hit or Stand; the closest to 21 wins, and a tie means both win. The Murloc race: the game's /roll 1-6 moves your murloc along 30 squares with shortcuts and traps. A turn lasts 45 seconds, then that player is out and the game goes on; who starts goes round. Four in a row is a 1v1, seven columns six high.
+- Chronicle: the Summary has Most wins by the fire, with each game's wins on hover, and Moments keeps the fellowship's first win by the fire, a Deathroll won from 1000, and every Adventurer's 10th, 20th, 30th... win.
+- Journey Together Book Addon with game UI integration: a new choice, asked once on each character: with game UI integration or the Journey Together Book Addon alone. With game UI integration, Journey Together lives in the game's own windows; without it, it stays in the book, as before (Skip keeps the book too). Settings → In the game → Where it lives changes it, with a tick for each place.
+- With game UI integration: the world map gets four tabs of the game's own kind under its edge: Map, Chapter, Dungeons and Quests. Chapter, Dungeons and Quests are the book's own pages inside the map window, sized to fit it, and a dungeon opens its own page there, with Back. On Quests, a quest's map turns the window to its zone on the map, with Back to the quest. Show on map there turns the window to its map with the marks, and Back to the quest brings the page back. A link to another page opens the book at it. Map gives the game's map back, and the map always opens on it. On the map, a small crest marks the entrance of each of the chapter's dungeons.
+- With game UI integration: the Social window gets an Adventurers tab among its own: one of its side tabs, with the fellowship's crest, where the window keeps its tabs down its side, else after its tabs at the foot. While it is open the window's title says Adventurers. Inside the window, on the book's paper, the fellowship's banner, Open to group up, and the book's own Adventurer cards in one column as wide as the window: online first, each with their class, level, role and XP, and where they are when you point at them. The ⋯ on a card opens the game's menu with Whisper, Ask to group up and the Leader's tools, and Invite Adventurers at its foot asks for a name in the game's own box. The Chronicle and the Rules stay in the book.
+- With game UI integration: the Professions window gets a Crafting tab with the Crafting page, and a recipe's details a Journey Together part: who else in the fellowship makes it, and who needs it; for a recipe you have not learned yet, the skill you still need.
+- With game UI integration: a new Gathering (with its dungeon's picture, who is coming and Coming, Maybe, Can't come), a rule vote, an invitation and Ask to group up come as the book's own banner, once each, one at a time, and wait up to 10 minutes. The game's calendar shows each Gathering on its day; a click on it opens the day at the calendar's edge, where the game opens its events, with Coming / Maybe / Can't come and Schedule, and a day's right-click has Schedule in the game's own menu.
+- With game UI integration: right-click a player for Invite to the fellowship, or for an Adventurer Show in the Adventurers tab and Ask to group up; your own portrait has Open to group up. A player's tooltip names their rank in your fellowship. The Esc menu gets a Journey Together button inside it, above Log Out, drawn and lettered as the game's own, and the game's Settings → AddOns the same settings as the book's Settings page, in the same groups and order, with its buttons and the list of commands. A setting changed in one shows in the other at once.
+- Invite your group: in a party or raid, one click on the Adventurers page invites everyone in it who is not in the fellowship yet. When you create a fellowship while in a group, the last step has the same box, ticked, so your group is invited as soon as it is made. Everyone whose addon does not answer is named in one window with the addon's page, Whisper the link and Tell your group.
+- Since you were away: a herald's scroll, a parchment between wooden rods with gold knobs, your fellowship's crest and name at its head, and the news since you last looked in short parts (The journey, Adventurers, Dungeons, Gatherings). It pops up by itself at login when you have been away 8 hours or more, without opening the book; Open the book takes you to the Overview. It never shows in a fight or a dungeon: it waits until you are out. It replaces the banner that stayed a minute.
+- Your Adventurers' gear: click a card on the Adventurers page, or pick Show gear in its menu or in the Social window's, to see their gear on the right page laid out like the game's character window. Each item's icon is in its quality colour, the average item level is at the top, and someone offline shows 'as of' their last login. Point at an item for the game's own tooltip of that very item.
+- Adventurers: an Adventurer in your guild shows the level the game's guild roster gives, also while they are offline, when it is higher than the last one their addon sent. Their XP bar comes back with their addon's next word.
+- Guild Master Tournament: a new rule, Over the cap can't sign up (on). An Adventurer above the current chapter's cap finds Sign up greyed and faded with a lock before it, and a line in red with a lock that says why. The Leader can turn it off in the rules.
+- Settings: Share my gear (on), under Sharing. Turn it off and the fellowship no longer sees what you wear.
+
+### Changed
+- Each Adventurer's card holds only what is needed: their face, name, class, level and XP bar, Old addon, and where they stand. Online is the green dot alone. The roles, the campfire wins and the XP's words are in the card's tooltip, and a broken challenge is a small red mark by the name.
+- Pages on one sheet (the Overview, Dungeons, a dungeon's page, Settings, Journey Admin) and our panes in the game's windows are on the same paper as the book's two pages: the spell book's page, with its grain and old edges, instead of a darker, plainer cut of it.
+- With Window: Book, the leather is darker and the ribbons' reds, greens and blues brighter.
+- The boxes over the book have a new look. Each lies on the Inbox's old loose page, laid wide where the box is wide, dark ink on light paper, with its title in gold on a band of your fellowship's banner colour, gold-edged, and a round ✕ at its end. This covers sharing the addon, Report a bug, Something does not match, Schedule a Gathering, Journey Admin's boxes and the questions. A question has your fellowship's crest on its band, and its action is the red button, as Restore and Undo clear. While you view another character's fellowship, the bands and the crest are that fellowship's. A dark veil lies over the book behind every box, so only the box is read.
+- The tracker on its own panel is narrower, nearer a page's shape.
+- Your Adventurers and the Inbox open on an old loose page with a red bookmark, only as tall as what they hold. While a side sheet is open, the cards of the page under it are hidden, not cut.
+- Journey Admin: each chapter in the list is a light card, as the Chapter page's rows are.
+- Inspect: your character shows whole, from head to feet, in the middle of the stage.
+- Following your main's fellowship from an alt: when it opens a chapter, a small toast tells you, for information only. It no longer asks whether to switch back.
+- The Dungeon page has two tabs: The dungeon (its picture, story, bosses and who is ready) and Quests. On Quests, the dungeon's quests are on the left, a chain's steps a line each under it, and on the right the card of the quest or step you pick: its status, the zone's map with the marks, its objective, where it starts, where you hand it in, its rewards and who has it. Where the book has no map of the zone, Show on map opens the game's map. It opens at your next step. Who is ready's rows open Quests with that Adventurer's status.
+- The Dungeon quests tab and the Overview's Dungeon quests list each quest as a short row; a click opens its card on its Dungeon page.
+- Show on map marks each place with a large gold cross, on the world map and on the book's map, and marks where you hand the quest in too.
+- One name for each thing, the same everywhere: Create a fellowship (Create or join on your own), Rules as the page's title, Guild Master Tournament, Where we stand, On track for the level group between the floor and the cap, Runs that count, Milestones, For later dungeons, Quests together, Banners for the pop-ups at the top of the screen (Settings: Banners, Banner position), "Chapter 4 unlocked", Clears, Hold your hand-ins, Setup guide, Level together, the Chronicle's Summary and Your Adventurers for your characters. The Overview's small button says Dungeon quests, the tab it opens.
+- Quest rows say only what is different: no more "Not yet", the level only while a quest is not open to you ("Opens at level 24"), and the next quest of each dungeon has a gold dot. On the Dungeon page, the Dungeon quests tab and the Overview's Your dungeon quests.
+- For later dungeons is folded: one line per later dungeon ("Blackfathom Deeps · Chapter IV · 4 quests open to you"), and a click shows its quests.
+- For later dungeons also lists the quests that open within 5 levels of yours, after those open to you, with "Opens at level 26" in red, such as the Stockades' chain in the Wetlands. "Opens at level" is red on the Dungeon page too.
+- The Chapter page has one red button, on the Recommended next row; the other dungeons' buttons are dark.
+- The setup guide has four steps: the first asks where Journey Together lives.
+- Settings: one set of settings for every character on your account. Where the book and the tracker stand, the folded sections and where Journey Together lives stay each character's own; at the first login after the update, the settings of the character you log in on become the account's.
+- Settings: a new group, In the game, holds Where it lives and In the game's quest log and map. Under the game's quest tracker moved to Tracker on the screen, with the tracker's other settings. The book, In the game and Help and commands take turns: opening one folds the others.
+- Settings: Hold your hand-ins is now with the other dungeon banners, under Dungeons and raids.
+- Settings: the Gatherings section is now called Sharing, with Share when I play and Share my gear.
+- The room for the dungeon quests: at the stop point it now says "Keep questing, hand in later" instead of telling you to stop questing, on the Overview, the Dungeon page, the tracker and the two banners.
+- Fellowship-crafted: the banner about gear nobody in the fellowship made now opens the Crafting page.
+- The inserts on the book's pages use the book's own paper, no brighter than its pages.
+- With game UI integration: the Social window's Adventurers tab and the calendar's Gatherings are drawn in the game's dark look, the book's cards with light words and the names in the game's gold, in every theme.
+- One type scale: every text is one of five sizes (small print, words, part headings, page titles, big moments), and nothing is smaller than the small print.
+- Buttons: one red button per card or page, for its main action, and dark buttons for the rest. Decline by the fire, Stand in Twenty-one, Start in the tournament and Close, Skip and Back to the frame are dark buttons now. Choices such as a Gathering's Coming, Maybe and Can't come show their words at full strength, so they no longer look switched off.
+- The quests' Show all and History fold open and closed with their mark, as the other folds do.
+- Inspect: the 3D stage has the thin gold line of the book's other pictures.
+- With Window: Book, a page turns only when you go to another ribbon, and the turn is one quick page.
+- By the fire: with Fade the interface on, your buffs and debuffs stay on the screen, so you can see when they end.
+- By the fire: the games are two columns of ribbons side by side, like the book's pages: the 1v1 games at the left, the games open to everyone at the fire beside them. Each ribbon shows the game's picture and name, in the book's own ribbon style: the 1v1 games are red, the games open to everyone at the fire are green, and the one you pick is pulled out. Beside them, one card holds the picked game: its name on a ribbon, its rule, Start at and Challenge where it has them, and one red button. While you wait for an answer, the card shows who you asked, with a ring that drains as their time to answer runs out.
+- By the fire: every game shows its name, and its round, on a ribbon at the top. Each player has a light card with their face. A gold ring round a player's face shows whose turn it is, and it drains as the turn's time runs out, staying drained until the turn moves on; it replaces the bar and its seconds. Results are written in plain words. In Liar's dice, Bid is the red button and Liar! is dark.
+- By the fire: in the Lore quiz, the time for each question is a ring round a flame at the end of the question.
+- Banners have one title line where the small line over it only said the title again: over "Hold your hand-ins now", a clear, an invitation, a reminder, Company and the campfire.
+- Gatherings: the answers are Coming, Maybe and Can't come, the same words as the lists of who is coming, on the page, in the Inbox and on the banner. "Cancel" is now Cancel the Gathering, on its own line under who is coming.
+- Gatherings: each upcoming Gathering is a light card, like the book's other rows.
+- Guild Master Tournament: the bracket fills the right page, its rounds joined by lines, a class icon on every card.
+- The picture banner after a final boss: its second button says Picture without interface.
+- Settings: pointing at a banner's line shows it with your own Adventurers' names (not the Fallen or Friends of the fellowship).
+- Settings: Help and commands lists one command to a line.
+- Where it lives: each choice's words are right under its own button, on the sheet and in the setup guide, without its name again.
+- Inspect: online is shown once, as the mark by the name; pointing at it says what it means.
+- The Dungeons page lays each chapter's dungeons across the whole page, their names in gold on a dark band.
+- A chain's steps that share a name are told apart: "The True Masters (part 2)".
+- Show everyone on a dungeon's page says it plainly, "Brannic and Pata: hand in until level 22, 60% into it", one line for the same answer.
+- "Hold no more quests: they would fill Chapter III to its cap." says what to stop on its own.
+- Focus now names who Invite to group asks where its words do not name them already, and leaves the button out when they are all in your group.
+- A page that ends early ends in one of the book's ink sketches: Settings, a dungeon's page (also in the map window), the Chronicle, the Rules page's votes, a raid's page, the Quests page's Dungeon quests and Attunements tabs, the Adventurers page under a few cards, and a Fallen Adventurer's journey.
+- Journey Admin: Add WoW Forever's milestones opens a list of the missing ones. Untick those you don't want and pick each one's chapter; it starts at the chapter of its level.
+- The picture after a final boss waits until the whole group has been out of combat for a few seconds, so it never covers the screen while adds are still up. A new fight puts it away until the next calm.
+- The tracker is shorter: who is online, the next Gathering, your next duel and the inbox are one row of small icons with a number, a time or a name. Point at one for its whole line; a click goes where the line went. Your Open to group up tick stands by the online count.
+- Adventurers: the Leader's three dots on a card open the game's own menu, under a Journey Together heading.
+- Adventurers: the roles under the banner say DPS, as the role pickers and the cards do.
+- Adventurers: the Leader's fellowship editor calls the banner swatches Colour, as Create a fellowship does.
+- Gatherings: a day on the week is its own Schedule button. Click a free day to schedule a Gathering there, or a day with one to open it; the seven Schedule buttons are gone. The week ahead is on the left page under Schedule, with the upcoming Gatherings under it, so the chosen Gathering has the right page to itself and nothing runs off it; the campfire picture sits under How it works.
+- A long list shows only whole lines: a line its top or foot would cut through waits until it is scrolled to, and nothing is laid over the words any more (a copy of the page with its ornaments covered the last lines). A line waiting there cannot be clicked, and a row taller than the list always shows. The thin bar beside it says there is more.
+- A page's picture sits right under what the page says, with no empty band between.
+- Each thing is said once: no Your Adventurers button on Welcome (its right page is that list); the Join page says once how to get an invitation, and the Inbox no longer shows a second Accept and Decline for the invitation the Join page shows; the picture of a chapter with no dungeons no longer repeats the level from the To do; Quests says once that there is nothing; the Chronicle shows its filters once something is written.
+- The Overview: the two faint labels in the corners of its picture are gone, and Dungeon quests is a small button.
+- Your gear: an empty slot shows the game's grey empty-slot picture instead of red.
+- Journey Admin: the hint under Add a milestone's quest box runs across the form in two lines, not in a narrow column.
+- Journey Admin: Export is a line in Whole journey under Import, with WoW Forever's milestones after it.
+- A new Horde fellowship's journey leaves out The Stockade, as it leaves out Hall of Thanes: the entrance is in Stormwind. A Leader can still add it in Journey Admin, and journeys already made keep it.
+- To do: the new Leader's first steps, in the To do and in Focus now, end without a full stop, like the other To do lines.
+- Create a fellowship: an empty name shows the name the fellowship will get, as the banner beside it does.
+- Chronicle: on the Summary's podium, Adventurers tied for a place share it, one place a line, so nobody tied drops off the first three places.
+- Tracker: it says "0 of 2 cleared" after the status, and puts it on its own line where the status line would not fit one.
+- Inspect: who they are (their model, or their class crest when not near), XP, Whisper, Invite to group, This chapter and roles are on the left page; their gear has the right page.
+- Rules: the Guild Master Tournament's switch is now called 'Hold the tournament'.
+- No words on the parchment's printed art any more. On the left page the title sits under the band of runes, and the page starts under the corner arcs. The lists end above the right page's flourish and the left page's torn foot, and the Overview's cards above the sheet's. On a one-sheet page, the words keep clear of the printed rules at its sides.
+- Create a fellowship, Join and the setup guide have the book's own title. "‹ Welcome" is at the foot of the left page.
+- The Adventurers page: the fellowship's banner stands in the middle at the top, with its name and count under it.
+- The Chapter page: the chapter's number sits between its arrows, and its head stays put while the To do scrolls.
+- The Clears table names its dungeons at the top of each column, in the short name players use where the name is too long for it (Scholo, Strat, LBRS). The key under it is gone, and the hint is on each mark's tooltip.
+- While a chapter waits for the floor, its dungeons show Get ready (the first one red), so you can prepare meanwhile.
+- Pictures with words on them have a dark band behind the words: the play styles, the journeys, Welcome's ways in, the setup guide's themes, Moments, and Coming up and Since last time on the Overview.
+- The level track's stop point is always written under the line, never over the Adventurers' levels. Every face is in a gold ring, and a level below the floor is in red.
+- The Chronicle's filter and its rows' tag say "By the Leader". A raid boss says "Defeated by 2 of 4 Adventurers".
+- What's New looks exactly as in the last release again.
+- Viewing another character's fellowship shows a dark ribbon on the book: whose fellowship you are viewing, how fresh it is, and Back to your own. Pointing at it says what you may do there: answer its Gatherings and plan runs as that character, the rest being read only.
+- By the fire: every game is laid out the same way: its name on the ribbon at the top, then one line that says what just happened and whose turn it is, then the board, with its buttons at the foot. The small labels that sat on light patches are gone.
+- By the fire: a challenge shows the challenger's face in a gold ring that drains as your time to answer runs out, as the challenger's own card does. The bar is gone.
+- By the fire, Liar's dice: everyone's dice sit on their cards, face down, with yours face up. When someone calls Liar!, all the dice turn face up and the ones and the bid's number are gold. You only ever see one hand of yours.
+- By the fire, Tic-tac-toe: the O's are drawn in red chalk.
+- By the fire: Sword, Shield, Spell's cards say what they beat in the rule's own words: stops, blocks, breaks.
+
+- The rules say Floor allowance and Cap allowance everywhere. "Prequests" is now "quest chains" in banners, reminders and Who is ready.
+- Viewing another character's fellowship: the ribbon says "Viewing as Altara" and how fresh it is.
+- Journey Admin: a dungeon that opens a chapter early says "Mandatory, opens a chapter early".
+- The Chronicle's Summary says "Falls" for who has fallen.
+- The left page's title sits in the middle of the printed band at the page's top, its words in light gold and white with the game's dark outline, as words on pictures are, so they read on the page's printed art. The Chapter page's and the Adventurers page's heads too. On the one-sheet pages and the right page the title stays in ink.
+- On the Quests page, a quest's map comes first under its name: a click on a quest shows where it is, with Open the game's map and Set waypoint, without scrolling.
+- With Window: Book the header runs the whole width of the pages.
+- The title ribbon on boxes and side sheets shows both its notched ends inside the box.
+- An open side sheet dims the page under it instead of hiding parts of it.
+- By the fire, the board is a dark mat lit by the fire, wide and low on the screen with the fire and who sits there in sight above it: the spell book's paper blackened inside leather and brass corners, with embers rising off its foot. The players and the game's choices sit straight on it, with no light cards. Every word is cream or gold and reads on it, the titles without small capitals, and the board starts larger. A board you moved or sized starts in the new place once.
+- The calendar's Gatherings page is as tall as the game's calendar. More than it holds scrolls inside it.
+- The Adventurers page's cards are slimmer: name, class and level on one line, the XP bar under them with Old addon and where they stand at its right, so five or more fit in a window.
+- Journey Admin and Create: every chapter's number is dark on a light strip under the ruler, so XIII and XIV read too; the gold marks stay on the ruler.
+- Words on pictures (the Welcome tiles, How a journey works, the Overview's cards, the play style and journey tiles, the Dungeons and Moments pages) are white with the game's outline, with no dark band behind them.
+- Coming, Yes, Accept and Join are dark buttons with gold words, in the Inbox, on the banner and on the Join page; red is kept for what costs something.
+- A dungeon's page lists more than four bosses in two columns.
+- Journey Admin and Create's own journey: the journey editor is smaller, so more of the chapters, their dungeons and the right page's tabs fit without scrolling.
+- By the fire: lying or sitting already (asleep, in your sleeping bag, sitting), the games no longer sit you down; you play as you are.
+- The README and the CurseForge page show 3.0: every picture in Window: Book, and new ones for the Dungeons page, a dungeon's quests, catching up, Open to group up, an Adventurer's gear, Since you were away, the Chronicle, Settings, Crafting, Our camp, the games by the fire and the game's own map and Social windows.
+
+### Removed
+- Settings, By the fire: Board size. The board's top right corner sizes it now.
+- The map buttons on every quest row and every step of a chain: each quest's card has one Show on map.
+- Settings: Full screen is no longer a setting; the button in the book's header switches it.
+
+### Fixed
+- A dungeon page's Show everyone no longer lists the Fallen or Friends of the fellowship, whom no cap holds.
+- A Gathering no longer lists a Fallen Adventurer under No answer yet.
+- By the fire: a game no longer stalls when a watcher's move arrives before a player's, and a word with a wrong time no longer keeps someone at your fire after they left.
+- Adventurers: a state passed on by another Adventurer whose clock runs slow no longer makes someone you just heard look last seen earlier.
+- An invitation with a broken leader name no longer breaks the Join page.
+- A chapter's stages on the Chapter page show every word whole: "Run the dungeons" was cut.
+- Your own card no longer shows an empty grey box while your face loads: your class crest stands in.
+- Rules: a long rule at a list's foot no longer shows half cut under "More below".
+- Settings: Banners opens one group at a time, so each fits its page.
+- Journey Admin: Whole journey's last button no longer sits under "More below".
+- The Deadmines' page showed three of its eight bosses. Settings: Dungeons and raids no longer says "dungeons" twice on its folded line.
+- The plus and minus that fold the book's sections were tiny red squares. They are now the game's own plus and minus, in the page's ink.
+- The export box no longer shows its last line cut in half.
+- Lists no longer show a scroll bar when everything fits. A list with more under its foot says "More below" (on the Adventurers page, "2 more below", between Leave and Group photo), so nobody is silently missing. The Adventurers page shows four cards in a window.
+- A card cut at a list's edge no longer leaves its 3D face floating, and faces are framed on the head again.
+- No half-cut line at a list's foot in the rulebook, no heading or rule label left alone over cut buttons in the rules form, no sliver of a raid's card at the Raids list's foot. Another Adventurer's page opens at its top.
+- "Friend of the fellowship" is teal again, on a small teal plate; AFK is in the readable amber; "Leader" is larger. A Fallen's page: Whisper beside "Their journey".
+- A side sheet (Inbox, Your Adventurers, Dungeon quests, Where it lives) hides only what lies under it: the Overview's banner, Since last time and Focus stay, and How to join stays beside it on the Join page.
+- Behind a box over the book the whole screen dims, the ribbons and header too. What's New no longer shows the page's title peeking out above it. A question box shows its title on its band, such as "Undo clear?". The side sheets have the boxes' title band with a gold title and a round ✕.
+- A dungeon's large picture on the Chapter page shows beside its row, inside the book.
+- With Window: Book in full screen, the book reaches the top of the screen. In Frame, the Inbox count no longer touches the full-screen button.
+- Every "‹ Back" link is larger and in dark ink. Where it lives: the long choice fits on one line.
+- By the fire, the camera comes in close instead of into first person, and goes back to where it was when you get up (a pet's name no longer fills the screen after). The group photo's camera goes back the same way.
+- By the fire, the minimap's arrow and blips no longer float in the dark, and your buffs fade too when they sit beside the hide.
+- By the fire: Tic-tac-toe's X's and O's are plain, large letters; Liar's dice has bigger dice, and the die a call costs has a red ring; Twenty-one has bigger cards; the murlocs stand in the lower half of their square, so its number shows.
+- The settled chapter banner keeps its gold frame below the top of the screen. "Everyone is ready for ..." ends with a full stop; the session recap says "you 20 to 22".
+- The tracker shows a long chapter name in a smaller size instead of cutting it, and its row of icons fits on one line more often.
+- Show on map's marks and the entrance flags stay above other map addons' pins. The book's map: its gold edge ends where the map's picture ends.
+- The Social window's Adventurers tab puts the fellowship's banner beside the round portrait, so the list starts right under the title.
+- A fellowship you found or join at a higher level no longer says you went over the cap with the level you came with. Since last time and Since you were away no longer list level firsts you already had when you joined. Moments no longer shows milestones done before the fellowship existed.
+- The Chapter page's Clears table shows only the chapter's own dungeons. While a chapter waits for the floor, its dungeons' pictures turn grey.
+- The Quests page: the Together tab's count matches its list, and For later dungeons counts the quests open to you. Gatherings: Upcoming says how many there are.
+- Journey Admin: the chapter numbers on the ruler are no longer hidden under the gold marks, and Remove is readable.
+- Viewing another character's fellowship: the ribbon no longer cuts its line.
+- Pages that ran past their foot fit again: the Setup guide's third step (shorter lines on the tracker and the banners), the challenge banners on Create with all they ask, the Overview's Coming up in a window (as many Gatherings as fit, the rest on All Gatherings), Whole journey in Journey Admin and Settings with the tracker open. A Fallen's memorial stone no longer covers its words.
+- The book's paper is the game's spellbook paper exactly, and every parchment in the book and in the game's windows has that one colour. Every text on it reads: each theme's ink is near-black, and names in class colours, greens, ambers and gold are darkened until they read on the paper. Dimmed cards and rows dim their pictures, not their words.
+- With Window: Book, the leather cover keeps the grain of its picture along every side, instead of one piece stretched into pale streaks. It is darker, and no loose strips of it hang below its corners or beside a toast, the folded tracker or the picture banner any more; no thin line of the world shows between it and the pages' top.
+- Titles on dark ground are in the game's own gold: the toasts' and the picture banner's, the book's name on its ribbon, a box's title, the Adventurers' names in the Social window and the day in the calendar (a pale cream before).
+- By the fire: the name tags sit inside the hide, not over its torn edge, on dark bands with gold words in the chapter names' font.
+- The tracker's first line ("Help Corwin to the floor") reads in every theme: in the game's bright colours, on every tracker's dark ground.
+- "To the floor" and "Old addon" are in one amber that reads on the parchment, in every theme: on the cards, the Chapter page's standings and your old addon's note.
+- The new look's page: Keep the book and Back to the frame sit under its words, one width (the words ran under the button).
+- The group photo with Window: Book: the hint over the controls is in ink on the photo's paper border.
+- By the fire: every game in the middle of a larger board, clear of its torn edges. The camera looks where you look and sways slowly from side to side, instead of circling you: sit facing the fire.
+- In the game's windows: the Professions pane's lines are a size bigger and darker, with no bare scroll buttons; the end of our part of a quest's text scrolls clear of the Rewards box.
+- The group photo: each name on a dark plate, readable over a bright floor.
+- A Gathering banner at a dungeon shows the dungeon's picture again.
+- Banners: every small banner is the same dark slip, as wide as its words; Company, the campfire and By the fire's banners lost their wooden plank. The session recap is a slip, no longer the big banner.
+- Following another character's fellowship in the book: the cover itself turns silver-blue, instead of a blue band over the top.
+- By the fire: each game sits centred on the hide, its words at their sizes in a clear font.
+- Game UI integration: the Professions window's Crafting tab is laid out as the window's own Recipes tab, in the game's look at every size: on the left the game's search box and a list in the game's own category bars with plain rows, only the one you picked lit (I need, each profession with who has it and their skill, and the asks it makes), and on the right the card of what you click: who can make it, what it takes, On it and its buttons, or an Adventurer's professions and the asks they can make.
+- By the fire: the game names in the list of games no longer run together or get cut, Sword, Shield, Spell's cards keep their lines apart, and the name tags' words fit. Twenty-one shows its picture.
+- The Quests page shows a map also for a chain's step that nobody in the fellowship has had in their quest log yet: where it is picked up, else the zone of the nearest step. It showed no map.
+- The map on the Quests page and on a dungeon's quest card shows the parts of the zone you have explored, as the game's map does. WoW Forever's maps were blank parchment in the middle there.
+- Pages on one sheet (Settings, the Overview, Dungeons and others) lie on the same paper and in the same tone as the open book's pages, in the book and in the game's windows, no longer a lighter one.
+- Chapter page: a milestone's line ("Optional · The whole fellowship at ...") is no longer cut off. It wraps, clear of Tick off, and its card grows to hold it.
+- A moment's page: Open in the Chronicle is a dark button under the words, so a long moment no longer runs into it, and its wax seal has a gold rim so it shows on the dark slip.
+- By the fire: the campfire board's glow is a soft light again, not a solid white strip.
+- The game's quest log: our marks on a quest's title (the crest of a shared quest, the journey's mark) sit after its last word, also when the title takes two lines. Where that line is full they sit under the game's quest icon, never on it or on the title's words.
+- With game UI integration: the Adventurers tab in the Social window starts under the window's round icon in its top left corner, wherever the game draws it, instead of covering its lower half.
+- By the fire: with Fade the interface on, action buttons that another addon keeps lit (Glowing Bars, for one) fade too, and stay faded while you sit.
+- Your own 3D face on your Adventurers card is no longer an empty grey square after you sit by the fire.
+- The tracker on its own panel, placed low on the screen, grows upward as lines come, instead of down behind the game's bag bar.
+- Window: Book: the spine between the two pages is closed, so the world behind no longer shows through as a thin line.
+- The game's quest log: the Journey Together section shows only on a quest that is in your log, not on a step of a shared chain you have already handed in.
+- The book stays as quick over a long session: History no longer adds a little work to every theme change each time it opens, a dropdown makes its list only when it first opens (Add WoW Forever's milestones left 34 of them on the book), and the Chronicle's firsts share one ring of progress dots.
+- The game's quest log: a quest's Journey Together section is short and can be scrolled to. Who could join you is named once, in the answer under the others (at most three names, then "and 7 more"), not on a line each, and the quest's text now scrolls down to the section's end, above the Rewards box.
+- A chapter unlocking keeps its big banner: a smaller banner that comes meanwhile, such as "Hand in your quests" set off by the same unlock, now waits and shows after it instead of replacing it at once.
+- Dungeon page and tracker: a quest's Hand in names the zone only, as Starts at does ("Wiley the Black, Redridge Mountains"), and Stormwind is Stormwind City in both.
+- Journey Admin: the Bosses button no longer hangs past the edge of its dungeon's card.
+- Journey Admin: in Add a milestone, Pick from your quests no longer opens as an empty box.
+- Journey Admin: the ruler's enlarged chapter no longer hides its neighbours' numbers, and a last chapter of one level (60-60) gets a part of the ruler of its own.
+- Tracker: under the game's quest tracker, it no longer lies on the quest tracker's header after a login or a /reload.
+- Tracker: a dungeon quest whose objectives are done says where to hand it in ("Hand in: The Defias Brotherhood · Gryan Stoutmantle, Westfall") instead of "finish it in The Deadmines"; a chain's step the same. In the dungeon quest log its row says "Hand it in". It stays on the tracker until you hand it in, also once the dungeon is cleared. Two quests that follow the same chain no longer show its step twice in For the journey.
+- Settings: the challenge banner's line ("A fall, a broken rule, the Ring") no longer runs into the next column.
+- Dungeon quests: a quest with nothing more to say than its name no longer breaks its row on the Dungeon page.
+- Dungeon quests follow the newest game data: starting places, levels and quest steps corrected (The Great Masquerade, Korsa's quests in Azshara, the Purple Ones in Riverglades and others), the Rogue quest The Talisman of Kazdor and the Paladin quest Materials of Significance show their chains, Nostro's Compendium and Agamaggan's Blood (Razorfen Downs) left the lists, Stratholme's entrance is marked in the right place, and some chains gained or lost steps, such as Ogtinc's in Azshara for the Sunken Temple.
+- An error in one part of the addon no longer stops the parts after it.
+- Gatherings: a day card on the week ahead has room for three lines, so a long Gathering name is no longer cut after two. A day with more than one Gathering shows the first and how many more (+1, +2).
+- World map: Quests in the crest's menu opens the book at the shared quest again, also in a busy game (it stopped with an error there).
+- World map: Show on map's marks are drawn over other map pins, as the entrance flags are.
+- World map: a book you opened again over Show on map's map and closed stays closed when the map closes. Closing the map with ESC closes the book too, where it opened and closed again at once.
+- A long fellowship name gets smaller until it fits in the book's header, where it was cut off.
+- Journey Admin: a dungeon that may be run a chapter early says "Also in the chapter before" on its own chapter, where "From the next chapter" read the wrong way round.
+- With game UI integration: after the world map showed the book's Chapter or Dungeons page and closed, the book's text was drawn about a tenth smaller (on smaller screens it could be larger) until a /reload. The pages now come back to the book at their own size.
+- With game UI integration: the map window's Chapter, Dungeons and dungeon pages were empty, the window's dark ground drawn over them. The book's pages show there again.
+- With game UI integration: the Adventurers tab no longer covers the Social window's round portrait at its top left; it starts under it, as the game's own tabs do.
+- With game UI integration: in the Social window, with the Adventurers tab picked, the game's chosen side tab goes dark and ours lights up.
+- With game UI integration: the fellowship's crest on a dungeon entrance stays over another map addon's pins and their level labels.
+- With game UI integration: the Journey Together answer in the game's quest details no longer runs onto the parchment's torn edge.
+- With game UI integration: Quests together in the game's quest list looks like the game's zone headings: their bar, their text, and the fold button at the right.
+- With game UI integration: on the calendar's Gatherings page a long day scrolls, and its text stays clear of the paper's torn edge.
+- Sidebar: on your own, Create or join has its own icon instead of the same one as Rules above it.
+- Chapter page: on your own, a chapter without dungeons no longer shows an empty Your To do heading.
+- Chapter page: a newcomer catching up no longer stretches the level track; their grey line still names them.
+- Create a fellowship: the challenges' note names only the rules you chose that are held at the door. One class only alone no longer mentions No healers.
+- Create a fellowship: the play style's key lists only the kinds its strip shows, and the levels below the floor are easier to read.
+- Create a fellowship: Start from scratch no longer sends you to Journey Admin while you are still creating the fellowship.
+- Setup guide: Warn before the cap now says what it does without pointing at a slider that is not there.
+- Your Adventurers: "Click a character in another fellowship" shows only when there is one to click.
+- Your Adventurers: the line beside a long name ("Level 1 Druid · playing now") stays on its card.
+- Inbox and Your Adventurers: they lie over the right page with nothing of it peeking out beside them.
+- Adventurers: the line under the banner ends with the cards; a long one leaves out the faction.
+- Adventurers: the cards' "to the floor" counts the XP into the level, as the Chapter page does (2.6, not 3).
+- Adventurers: near the end of the level under the floor or the cap, an Adventurer no longer reads "0 levels to the floor" (or to the cap) while still below it; the cards, the Chapter page and the tracker say 0.1 until they reach it.
+- Inspect: the Adventurer's name, the page's heading, was its faintest text (a class colour, and grey for the Fallen), and an old addon version was a pale orange. Both now read clearly on the page.
+- Inspect: your own page no longer says 'Gear shared by' yourself.
+- Inspect: the class and role were shown twice, and an empty item level sat above 'No gear shared yet.'. Each is now said once.
+- The group photo: the Adventurer you pick turns gold, as it should (never in the picture itself).
+- Moments: the line under the tabs no longer repeats the page's subtitle.
+- Share window: when someone does not answer, it says they may not have Journey Together Forever yet, instead of repeating its title.
+- Update toast: it says the same as the Adventurers page, in the same order, and tells you to restart the game after updating.
+- Hold your hand-ins now: the toast now says "The dungeon quests" instead of "Their quests".
+- The tour: it frames the tracker again, counts its welcome card ("1 of 8"), and its last step points at the ?, which now shows there; Skip the tour is readable on its dark card.
+- Header: while you follow another fellowship, the Inbox badge counts your own Inbox.
+- The conflict report: selected text stays readable while you copy it.
+- Since last time: no line ends with a full stop, and new levels are a list ("New levels: Corwin 17, Brannic 20 and Elyra 19"), so a separator is never left at a line's end.
+- The Forever journey: its chapters are named "Gnomes to the Monastery" and "Tides & the Scarlet Crusade" (new fellowships; a fellowship keeps the names it was made with).
+- Where we stand: the level sits under the group's count.
+- Dungeon page: a quest card no longer says "Step 1 of 1" for a chain of one quest, or "Opens at" a chain step's own quest level.
+- Overview: the Dungeon quests panel shows For later dungeons' lines whole (the count alone where the line would be cut).
+- Raids: the countdown counts calendar days, so a card's 'Opens in' matches its date around midnight, and it says 'Opens today' on the day.
+- Raids: once the journey is done and no raid is open yet, the help line says each raid opens on the day on its card.
+- Raids: the chosen raid's card is marked.
+- Raids: Hyjal Summit's card shows the game's Hyjal loading screen instead of a small stretched picture.
+- Tournament: the hand-over's /gleader names the champion without the realm.
+- Tournament: lines still undecided no longer show a winner's gold band.
+- Tournament: a double elimination of four fits its page, and the Grand final is named once.
+- Tournament: in groups, 'Top 2 advance' shows once beside each group until it is played, then 'Advances' marks the two who went through.
+- Rules: a fellowship you watch read-only no longer shows 'Change a rule'.
+- Crafting: the page has its ? help like the other pages.
+- Crafting: while the game is still loading item names, a search that finds nothing says so instead of 'Nobody in the fellowship can make an item with that name.'
+- By the fire, Twenty-one: "Brannic's turn." no longer covers Hit and Stand; the board grows to fit even if you have not opened the book yet. Your own row says "stand", not "stands". Stand is greyed when it is not your turn, and so are Liar's dice's buttons. A greyed button's words turn grey, as the game greys its own.
+- By the fire: the Lore quiz has no stray light bar beside the question.
+- By the fire: the grip that sizes the board is on the board's corner, not outside it.
+- A sketch no longer stands on the page's printed border at its foot.
+- The chosen tab is marked again (Journey Admin's tabs, the Chronicle's filters).
+- Red states on the paper show again: Opens at level behind a lock; Broken by, Hold no more and the tracker's Hand in quests until behind a red cross.
+- The red on the Overview's banner reads better.
+- Chronicle: on the Summary, Has fallen most has no medal.
+- Rules: the Ring's road has a line you can see.
+- Nothing peeks out at the corner of a side page laid over the book.
+- Open to group up's banner no longer shows dark leather bars along its edges.
+- Adventurers: a card no longer says Old addon and Addon not heard at once.
+- Inspect: no empty gear slots under "No gear shared yet."
+- Where it lives: the long choice's button is no longer cut off on the sheet.
+- With game UI integration: the Social window's status button no longer peeks out beside the Adventurers tab's header.
+- The game's quest log: the journey mark on a shared quest no longer covers the objective under it.
+- World map: the crest's menu opens by the crest.
+- With Window: Book, the cover keeps the banner in its ring while it swings open.
+- Under the game's quest tracker: the tracker ends above the bag buttons and leaves out the lines that do not fit until there is room, from the bottom up, so it no longer slides up over the game's last quest. The chapter's status and your own line with its bar are the last to go. With no room even for its header, it steps aside until there is room, as the game's own sections do. A bar placed above the tracker takes none of its room. It has no brown edges.
+- A list's last line no longer shows half cut, and a heading no longer stays alone at a list's foot. A hidden card no longer leaves its portrait behind.
+- Red words on the paper always have their mark: the over-the-cap warning, a failed vote, an open vote, the trial note, and "Over the cap" and "At the cap" on the Adventurers' cards and Inspect.
+- The Overview no longer says "Everyone is at the cap" while someone is over it.
+- History no longer says "since -, now".
+- The Dungeons page marks the current chapter.
+- On the Dungeon page, Who is ready shows each Adventurer's ring, also when nothing is lit, and one tick for each Adventurer who is ready.
+- On the Attunements tab, steps still to come look different from the step you are on, and under a step you have done it says who is still on it.
+- The picture that shows when you point at a dungeon row no longer covers the chapter's name.
+- The Dungeon page's "‹ Back" and the fold marks are easier to see.
+- The loose page's fold and the notch torn into its edge no longer run through words.
+- A long box title is no longer cut, and the last dropdown in Add WoW Forever's milestones no longer shows cut in half.
+- A selected export string no longer reads grey on grey, and a long one scrolls.
+- By the fire: the game names in the list use the book's ribbon font, Start at and Challenge no longer look like buttons, and a name tag no longer cuts what an Adventurer is doing.
+- By the fire: the dice's numbers are dark and sit beside the dice, inside their row.
+- By the fire: you sit on the left in Tic-tac-toe and Four in a row also when you were challenged.
+- By the fire: Stand and Liar! look greyed when it is not your turn.
+- By the fire: the Lore quiz no longer shows the right answer above the question.
+- By the fire: a Deathroll's win says "from 1000 down to 1 in 7 rolls".
+- Clearer words on banners: "Still below the floor: Corwin", the raids banner, the campfire's "Room for 5 camp features", "You have done the prequests".
+- Your own card no longer says "Old addon" under the line at the top that already says it.
+- Inspect: "Gear as of ..." is under the item level, not on the page's printed foot; "Leader" and "Friend of the fellowship" stand beside the name and read; a page with no gear shared ends in a sketch.
+- A proposed rule change reads "Brannic proposes a change. Away after: 7 days (now 14 days)".
+- Journey Admin: the ruler's chapter numbers read on every colour and are never squeezed; the dungeons that fit the chapter are gold; the unpublished bar is gold; the boss picker's title names the dungeon first; the hint says which dungeons are required.
+- Focus now's button says "Get started" instead of "Open it".
+- Viewing another character's fellowship: Focus now no longer gives its Leader's first steps as yours.
+- Settings: the banner groups' headings, the counts and Back are readable.
+- Window: Frame's Close and full-screen buttons are no longer under the gold corner.
+- In full screen with Window: Book, the seal on the cover's corner is no longer cut by the screen's top.
+- With game UI integration: no dimmed strip or grey corner above our pages in the game's windows; the calendar's page shows every Gathering of the day and Schedule; Back to the quest is a dark button clear of the map's own buttons; the quest log's fold mark is the game's minus; our part of a recipe no longer covers Track Recipe.
+
 ## 2.1.0 (20 November 2026)
 What's New shows once after this update: quests together, the quest's map, and the game's quest log.
 

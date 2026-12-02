@@ -69,7 +69,9 @@ end
 function F:MyInfo()
   local _, class = UnitClass("player")
   local guild, _, rankIndex = GetGuildInfo("player")
-  return { class = class, level = UnitLevel("player"), guild = guild, gm = guild ~= nil and rankIndex == 0 or nil }
+  -- (/jtf debug level: the pretend level, as Hero:MyState sends it; the tour founds its fellowship at level 1.)
+  local level = (ns.Dev and ns.Dev.myLevel) or UnitLevel("player")
+  return { class = class, level = level, guild = guild, gm = guild ~= nil and rankIndex == 0 or nil }
 end
 
 -- The fellowship's own story (the History page, UI/Pages/History.lua): f.chronicle = { { text, time, k, who } },
@@ -299,6 +301,9 @@ function F:Create(o)
     invites = {}, inviteFrom = {}, inviteFriend = {}, rules = R.Clean(o.rules), journey = (o.journey and ns.Journey.Clean(o.journey)) or ns.BuildJourney(o.preset),
     chronicle = {}, heroes = {}, runs = {}, kills = {}, undone = {}, history = {}, ticks = {}, seen = {}, updated = now,
     challenges = ns.Challenges.Clean(o.challenges),
+    -- The level each Adventurer came in with is no news: never "over the cap" (Progress:OverCap; the check of 29 Nov
+    -- 2026, 19:18: a fellowship founded at level 25 blamed its founder at once).
+    capLogged = { [me] = tonumber(info.level) },
   }
   if o.solo then
     -- (Invitations stay: accepting one replaces it.)
@@ -325,6 +330,13 @@ end
 ---------------------------------------------------------------------------
 -- The maker's addon works the value out and writes it into the change (F.making); a change from an older addon
 -- without it is worked out here.
+-- A newcomer's level (joining, or another character taking a place) is where their over-the-cap lines start: what they
+-- brought in happened before the fellowship had them (Progress:OverCap).
+local function cameAt(f, n, lvl)
+  f.capLogged = f.capLogged or {}
+  f.capLogged[n] = math.max(f.capLogged[n] or 0, tonumber(lvl) or 0)
+end
+
 local function claim(op, key, fn)
   if op[key] ~= nil then return op[key] end
   local v = fn()
@@ -391,11 +403,16 @@ function F:ApplyChange(f, op, by, t)
     if not ns.Challenges:Allows(f, op.class, op.role, nil, friend) then return false end
     f.invites[n], f.inviteFrom[n], f.inviteFriend[n] = nil, nil, nil
     f.members[n] = { role = op.role, joined = t, class = op.class, level = tonumber(op.level), guild = op.guild, gm = op.gm, friend = friend }
+    cameAt(f, n, op.level)
     -- (A Friend never counts, so never catches up either.)
     if not friend and claim(op, "c", function() return ns.Journey:Newcomer(f, op.level) end) then f.members[n].catching = true end
-    -- "X was invited" is folded into "X joined the fellowship".
+    -- "X was invited" is folded into "X joined the fellowship" (by its kind and who: another version of the addon may
+    -- word its text otherwise; an old line without them by its text).
     local invited = L.CHR_INVITED:format(ns.Short(n))
-    for i = #f.chronicle, 1, -1 do if f.chronicle[i].text == invited then table.remove(f.chronicle, i) end end
+    for i = #f.chronicle, 1, -1 do
+      local e = f.chronicle[i]
+      if (e.k == "invited" and e.who == n) or e.text == invited then table.remove(f.chronicle, i) end
+    end
     self:Log(f, (friend and L.CHR_JOINED_FRIEND or L.CHR_JOINED):format(ns.Short(n)), t, "joined", n)
   elseif k == "leave" then
     if not P.Can(f, by, "leave") then return false end
@@ -485,6 +502,7 @@ function F:ApplyChange(f, op, by, t)
     local m = f.members[by]
     if not ns.Challenges:Allows(f, op.class, m.role, m.second, m.friend) then return false end
     f.members[n] = { role = m.role, second = m.second, joined = m.joined, class = op.class, level = tonumber(op.level), friend = m.friend }
+    cameAt(f, n, op.level)
     if claim(op, "c", function() return ns.Journey:Newcomer(f, op.level) end) then f.members[n].catching = true end
     f.members[by] = nil
     if f.leader == by then newLeader(f, n, tonumber(op.st) or t) end
@@ -601,6 +619,21 @@ function F:Do(op)
   return true
 end
 
+-- An alt following its Companion's fellowship answers its Gatherings and plans runs as that Companion (the owner after
+-- the check of 28 Nov 2026: "Gatherings and runs from an alt ... sync to that account of its adventurers"): made as
+-- them, like a place taken (F:FinishTake); Sync.lua takes it from a character their addon listed as theirs. The
+-- Gatherings' ops only; nothing else changes from a followed fellowship.
+F.ALT_OPS = { gather = true }
+function F:DoAs(op)
+  local W = ns.Watch
+  local f = W and W.active and not W.demo and W.fid and self:Get(W.fid)
+  local main = f and W.as
+  if not (main and f.members[main] and not f.members[ns.Self()] and F.ALT_OPS[op.k]) then return false end
+  if not self:MakeAs(f, main, op) then return false end
+  self:Changed()
+  return true
+end
+
 ---------------------------------------------------------------------------
 -- Actions used by the pages
 ---------------------------------------------------------------------------
@@ -638,6 +671,36 @@ function F:Invite(text, friend)
   if not self:Do({ k = "invite", name = name, friend = friend and true or nil }) then return nil end
   ns.Sync:SendInvite(f, name)
   return "sent"
+end
+
+-- Invite your group (U283, SPEC §4.9): the members of your party or raid to invite, by name: not you, not in the
+-- fellowship nor invited yet (f may be nil: Create's Review, before the fellowship is made), on your faction, never a
+-- name the game keeps secret (ns.UnitFull).
+function F:GroupInvitees(f)
+  local out = {}
+  if not (IsInGroup and IsInGroup()) then return out end
+  local raid, n, me, side = IsInRaid and IsInRaid(), GetNumGroupMembers and GetNumGroupMembers() or 0, ns.Me(), UnitFactionGroup("player")
+  for i = 1, raid and n or n - 1 do
+    local unit = (raid and "raid" or "party") .. i
+    local name = ns.UnitFull(unit)
+    if name and name ~= me and not (f and (f.members[name] or f.invites[name])) and ns.Plain(UnitFactionGroup(unit)) == side then
+      out[#out + 1] = name
+    end
+  end
+  table.sort(out)
+  return out
+end
+
+-- Invites each of them as an invite by name does (F:Invite); returns how many were sent. Stops at "busy" (a fight, a
+-- dungeon: F:Invite has said so once).
+function F:InviteGroup()
+  local sent = 0
+  for _, name in ipairs(self:GroupInvitees(self:Current())) do
+    local r = self:Invite(name)
+    if r == "busy" then break end
+    if r == "sent" then sent = sent + 1 end
+  end
+  return sent
 end
 
 function F:CancelInvite(name)
@@ -857,14 +920,15 @@ function F:TakePlace(main)
 end
 
 -- The newest copy is here: the change is made as main (Sync.lua accepts it from an alt main's addon listed).
-function F:FinishTake(main, fid)
-  local f, me, t = self:Get(fid), ns.Me(), time()
-  if not f or f.disbanded or not f.members[main] or f.members[me] then return false end
-  local _, class = UnitClass("player")
-  local op = { k = "swap", name = me, from = main, class = class, level = UnitLevel("player") }
+-- A change made as main by another character of main's account (this one, not in f): applied with main's rights,
+-- noted as this addon's, sent to every Adventurer but main. Sync.lua takes it from a character main's addon listed
+-- as theirs. (A place taken, F:FinishTake; Gatherings from an alt, F:DoAs.)
+function F:MakeAs(f, main, op)
+  local me, t = ns.Me(), time()
+  local r = P.Rank(f, main) == "leader" and "leader" or nil
+  -- (Who hears it, before it applies: a place taken puts this character in the fellowship.)
   local others = {}
   for name in pairs(f.members) do if name ~= main then others[#others + 1] = name end end
-  local r = P.Rank(f, main) == "leader" and "leader" or nil
   -- (Claims are written only into this addon's own change, also when applying it fails with an error.)
   self.making = true
   local fine, ok = pcall(self.Apply, self, f, op, main, t, r)
@@ -874,6 +938,15 @@ function F:FinishTake(main, fid)
   f.v = f.v + 1
   local n = ns.Sync:Note(f, me, nil, main, op, t, r)
   ns.Sync:SendOp(f, others, op, t, me, n, main, r)
+  return true
+end
+
+function F:FinishTake(main, fid)
+  local f, me = self:Get(fid), ns.Me()
+  if not f or f.disbanded or not f.members[main] or f.members[me] then return false end
+  local _, class = UnitClass("player")
+  local op = { k = "swap", name = me, from = main, class = class, level = UnitLevel("player") }
+  if not self:MakeAs(f, main, op) then return false end
   ns.char.fellowshipId, ns.char.solo = f.id, nil
   local c = ns.db.characters[main]
   if c then c.fellowshipId = nil end

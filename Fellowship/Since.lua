@@ -1,4 +1,5 @@
--- Since last time (the Overview, SPEC §4.4): what changed in the fellowship since you last opened the book.
+-- Since last time (the Overview, SPEC §4.4; Since you were away at login, UI/News.lua): what changed in the fellowship
+-- since you last opened the book.
 -- A snapshot (time, chapter, every Adventurer's level, the lines of the last week) is kept per character in
 -- ns.char.since. It is taken when the book closes (or the game logs out) after the Overview showed Since last time; so a
 -- session without looking keeps the older snapshot and nothing is missed.
@@ -11,33 +12,47 @@ local F, J, Hr = ns.Fellowship, ns.Journey, ns.Hero
 local S = { MAX_EVENTS = 8, LATE = 7 * 86400 }
 -- The challenges' lines it shows, as Recent history did: the falls and the shared lives (SPEC §4.8).
 local FALLS = { fallen = true, life = true, candle = true }
+-- The part of Since you were away each line goes in (UI/News.lua): the Chronicle's lines by their History group, a few
+-- by their kind.
+local PART = { members = "heroes", rules = "journey", journey = "journey", events = "gatherings", marked = "dungeons",
+  undid = "dungeons", friendon = "heroes", friendoff = "heroes", founded = "journey", tstart = "journey", tcancel = "journey",
+  champion = "heroes" }
 ns.Since = S
 
 -- The Chronicle's lines: the fellowship's log, counted runs, firsts, falls and shared lives, and the pictures taken on
--- this account, each { key, time, text, icon, run }. A run is known by its dungeon and when it was: its text grows as
--- names come in, its time moves earlier when a report from earlier in the run arrives late, and a copy from another
--- Adventurer (SNAP) brings its own id; so it is the same run within Clears.SAME_RUN, as Clears merges them. A first
--- by its holder (an earlier time arriving late is the same first).
+-- this account, each { key, time, text, icon, run, part, who }. A run is known by its dungeon and when it was: its text
+-- grows as names come in, its time moves earlier when a report from earlier in the run arrives late, and a copy from
+-- another Adventurer (SNAP) brings its own id; so it is the same run within Clears.SAME_RUN, as Clears merges them. A
+-- first by its holder (an earlier time arriving late is the same first).
 local function lines(f)
   local list = {}
-  local function add(key, t, text, icon, run)
+  local function add(key, t, text, icon, run, part, who)
     t = tonumber(t)
-    if t then list[#list + 1] = { key = key, time = t, text = text, icon = icon, run = run } end
+    if t then list[#list + 1] = { key = key, time = t, text = text, icon = icon, run = run, part = part, who = who } end
   end
   local function k(...) return table.concat({ ... }, ":") end
   -- Each line with its kind's icon, as on the History page (the same icon on every line said nothing; 9 Nov 2026).
-  for _, e in ipairs(f.chronicle or {}) do add(k("c", tostring(e.time), tostring(e.text)), e.time, e.text, F.LOG_ICON[e.k]) end
-  for _, e in ipairs(f.history or {}) do
-    if e.type == "run" and e.ok then add(k("r", tostring(e.key)), e.time, ns.Clears:Text(e), "hist_run", true) end
+  for _, e in ipairs(f.chronicle or {}) do
+    add(k("c", tostring(e.time), tostring(e.text)), e.time, e.text, F.LOG_ICON[e.k], nil,
+      PART[e.k] or PART[F.LOG_GROUP[e.k]] or "journey", e.who)
   end
+  for _, e in ipairs(f.history or {}) do
+    if e.type == "run" and e.ok then add(k("r", tostring(e.key)), e.time, ns.Clears:Text(e), "hist_run", true, "dungeons") end
+  end
+  -- (Not a level brought in when joining: nothing happened then, as for its toast and Moment, U62; the check of 29 Nov
+  -- 2026, 19:18: "first to reach level 10" at once for a founder at 25.)
   for _, e in ipairs(ns.Firsts:Entries(f)) do
-    add(k("f", tostring(e.key), tostring(e.who)), e.time, e.text, "hist_first")
+    if not ns.Firsts:BroughtIn(f, { key = e.key, name = e.who, time = e.time }) then
+      add(k("f", tostring(e.key), tostring(e.who)), e.time, e.text, "hist_first", nil, "heroes", e.who)
+    end
   end
   for _, e in ipairs(ns.Challenges:Entries(f)) do
-    if FALLS[e.icon] then add(k("x", e.icon, tostring(e.who), tostring(e.time)), e.time, e.text, ns.Clears.ICON[e.icon]) end
+    if FALLS[e.icon] then
+      add(k("x", e.icon, tostring(e.who), tostring(e.time)), e.time, e.text, ns.Clears.ICON[e.icon], nil, "heroes", e.who)
+    end
   end
   for _, p in ipairs(ns.Moments:Pictures(f)) do
-    add(k("p", tostring(p.by), tostring(p.time)), p.time, ns.Moments.PictureText(p), "bn_group")
+    add(k("p", tostring(p.by), tostring(p.time)), p.time, ns.Moments.PictureText(p), "bn_group", nil, "dungeons", p.by)
   end
   return list
 end
@@ -101,6 +116,33 @@ function S:Digest(f)
   return d
 end
 
+-- The digest's lines as the Overview's Since last time and Since you were away show them: the chapter, who levelled
+-- (on one line, U169), then the Chronicle's; each { icon, text, part = its part on Since you were away, lead = the
+-- words it starts with that the page sets apart: who, or what comes before a colon, rest = the words after them }. None
+-- ends with a full stop, as most of the Chronicle's do not (#28 of the check of 26 Nov 2026), and several names make a
+-- list ("Corwin 17, Brannic 20 and Elyra 19") that never leaves a separator at a line's end (#29).
+function S:Lines(d)
+  local out = {}
+  local function add(icon, text, part, who)
+    text = tostring(text):gsub("([^%.])%.$", "%1")
+    local name = who and ns.Short(who)
+    local lead = name and name ~= "" and text:sub(1, #name) == name and name or text:match("^(.-:) ")
+    out[#out + 1] = { icon, text, part = part, lead = lead, rest = lead and (text:sub(#lead + 1):gsub("^%s+", "")) }
+  end
+  if not d then return out end
+  if d.chapter then add("hist_chapter", d.chapter, "journey") end
+  local lv = d.levels
+  if #lv == 1 then
+    add("since_level", L.SINCE_REACHED:format(ns.Short(lv[1].name), lv[1].to), "heroes", lv[1].name)
+  elseif #lv > 1 then
+    local parts = {}
+    for i, x in ipairs(lv) do parts[i] = L.SINCE_LEVEL_ONE:format(ns.Short(x.name), x.to) end
+    add("since_level", L.SINCE_LEVELS:format(ns.Clears.AndList(parts)), "heroes")
+  end
+  for _, e in ipairs(d.events) do add(e.icon or "chronicle", e.text, e.part, e.who) end
+  return out
+end
+
 ns:On("LOGIN", function()
   local f = F:Current()
   -- First time in this fellowship on this character: start counting from now.
@@ -114,4 +156,4 @@ function S:Shown(f) if f == F:Current() and not ns.News.Dev() then self.shown = 
 function S:Closed()
   if self.shown and not ns.News.Dev() then self.shown = nil; self:Mark() end
 end
-ns:RegisterEvent("PLAYER_LOGOUT", function() S:Closed() end)
+ns:RegisterEvent("PLAYER_LOGOUT", function() ns.News:Closed(); S:Closed() end) -- (as the book's close, UI/Window.lua)

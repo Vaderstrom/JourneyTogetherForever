@@ -11,12 +11,17 @@ local PIC_H = 96
 local SOON_H = 200 -- U63: a raid not open yet, its picture large on the right page
 
 -- "Opens in 33 days  ·  9 December" (U63); nil when it is open or has no date. short: the card's ribbon, "Opens in 33
--- days" (U89: the date once, on the right page).
+-- days" (U89: the date once, on the right page). Days on this PC's calendar, as the date is shown: from 26 November
+-- to 9 December is 13 (the check of 26 Nov 2026, #86: 13.4 days rounded up said 14 beside the 9th). One clock: the
+-- day it opens is a fixed moment, read as this PC's date, as ns.IsOpen reads it.
 local function countdown(key, f, short)
   local at = ns.Opens(key)
   if not at or ns.IsOpen(key, f) then return nil end
-  local days = math.max(1, math.ceil((at - time()) / 86400))
-  if short then return days == 1 and L.RAID_OPENS_TOMORROW or L.RAID_OPENS_IN:format(days) end
+  local a, b = date("*t", time()), date("*t", at)
+  local days = math.floor((time({ year = b.year, month = b.month, day = b.day, hour = 12 })
+    - time({ year = a.year, month = a.month, day = a.day, hour = 12 })) / 86400 + 0.5) -- (noon to noon: a DST day is 23 or 25 hours)
+  if short then return days <= 0 and L.RAID_OPENS_TODAY or days == 1 and L.RAID_OPENS_TOMORROW or L.RAID_OPENS_IN:format(days) end
+  if days <= 0 then return L.RAID_COUNTDOWN_0:format(ns.OpensText(key)) end
   if days == 1 then return L.RAID_COUNTDOWN_1:format(ns.OpensText(key)) end
   return L.RAID_COUNTDOWN:format(days, ns.OpensText(key))
 end
@@ -32,6 +37,26 @@ end
 -- "40-player raid".
 local function size(r) return L.RAID_SIZE:format(r[4]) end
 
+-- A raid's card in words (the book's card and the quest log's Raids tab, U278): { open, done, state (the ribbon),
+-- info (who is attuned, and your bosses once it is open) }.
+function ns.RaidLines(f, r, me)
+  local J, key = ns.Journey, r[1]
+  local counted, who, cleared = J:Counted(f), J:ClearedBy(f, key), 0
+  for _, name in ipairs(counted) do if who[name] then cleared = cleared + 1 end end -- (of the counted only: no Friends)
+  -- Not open yet (a date Blizzard announced, or the journey not complete: Settings → Raids page: Show all, U165):
+  -- the date or "After the journey" instead of progress, and no Find group.
+  local open = E:Open(f) and ns.IsOpen(key, f)
+  local st = E:AttuneStatus(f, r)
+  local att = not r[5] and L.RAID_NO_ATTUNE
+    or (#st.attuned > 0 and L.RAID_ATTUNED:format(names(st.attuned, me)) or L.RAID_NOBODY_ATTUNED)
+  local n, of = ns.Clears:Progress(f, key, me)
+  return { open = open, done = J:Cleared(f, key),
+    state = open and L.RAID_CLEARED_BY:format(cleared, #counted)
+      or countdown(key, f, true) or (not E:Open(f) and L.SUB_RAIDS) or L.RAID_OPENS:format(ns.OpensText(key)),
+    -- (Not open yet: the ribbon says when; the right page has the date.)
+    info = open and (att .. "\n" .. (of == 1 and L.RAID_YOU_BOSS or L.RAID_YOU_BOSSES):format(n, of)) or att }
+end
+
 local function build(pf)
   local W = ns.Window
   local width = W.PAGE_W - 8
@@ -41,6 +66,7 @@ local function build(pf)
   pf.help = UI.WrapText(Lc, 12, "ink2", width)
   pf.cards = UI.Pool(function()
     local c = UI.Card(Lc)
+    c.whole = true -- (one row at a list's edge, picture and all: UI.Whole)
     c:SetWidth(width)
     c.pic = CreateFrame("Button", nil, c)
     c.pic:SetHeight(PIC_H); c.pic:SetPoint("TOPLEFT", 4, -4); c.pic:SetPoint("TOPRIGHT", -4, -4)
@@ -67,8 +93,6 @@ local function build(pf)
     c.state = UI.Text(c.pic, 12, "goldText", "body", "RIGHT")
     c.state:SetPoint("TOPRIGHT", -8, -6)
     c.state:SetShadowOffset(1, -1); c.state:SetShadowColor(0, 0, 0, 1)
-    c.sel = UI.Solid(c, "BORDER", "accent", 1)
-    c.sel:SetPoint("TOPLEFT", c.pic, "BOTTOMLEFT", 0, 0); c.sel:SetPoint("TOPRIGHT", c.pic, "BOTTOMRIGHT", 0, 0); c.sel:SetHeight(2)
     c.info = UI.WrapText(c, 12, "ink2", width - 24)
     c.info:SetPoint("TOPLEFT", 12, -(PIC_H + 10))
     c.group = UI.TextButton(c, L.FIND_GROUP, function()
@@ -87,6 +111,8 @@ local function build(pf)
   pf.rscroll = UI.Scroll(pf.right)
   pf.rscroll:SetAllPoints()
   local R = pf.rscroll.child
+  -- The chosen raid's page ends in a sketch where it ends early (the style guide; the check of 29 Nov 2026, shot 157).
+  pf.art = UI.PageArt(pf.rscroll, "Attune")
   pf.head = UI.Heading(R, width, "", nil, 20)
   -- U63: a raid not open yet, its picture large with the countdown on it.
   pf.soon = CreateFrame("Frame", nil, R)
@@ -124,11 +150,14 @@ local function refresh(pf, ctx)
   local f = ctx.f
   if not f then return end
   local width = ns.Window.PAGE_W - 8
-  local me, J = ctx.me, ns.Journey
-  local counted = J:Counted(f)
+  local me = ctx.me
   local s = UI.Stack(pf.lscroll.child)
-  -- (Shown before the journey is complete with Settings → Raids page: Show all, U165: it says when they open.)
-  pf.help:SetText((ns.Endgame:Open(f) and L.RAIDS_HELP or L.RAIDS_HELP_EARLY):format(f.rules.minHeroes))
+  -- (Shown before the journey is complete with Settings → Raids page: Show all, U165: it says when they open. Done,
+  -- with no raid open yet: each opens on its day (the check of 26 Nov 2026, #87: "open now" over locked cards).)
+  local any = false
+  for _, r in ipairs(ns.RAIDS) do any = any or ns.IsOpen(r[1], f) end
+  local help = not ns.Endgame:Open(f) and L.RAIDS_HELP_EARLY or any and L.RAIDS_HELP or L.RAIDS_HELP_SOON
+  pf.help:SetText(help:format(f.rules.minHeroes))
   s:Place(pf.help, pf.help:GetStringHeight(), 10)
   -- The chosen raid, kept while the book is used (pf.sel is cleared each time a page opens).
   pf.raid = pf.raid or ns.RAIDS[1][1]
@@ -144,23 +173,12 @@ local function refresh(pf, ctx)
     local ok, default = ns.SetDungeonArt(c.pic.tex, key, width - 8 - 2 * UI.PIC_INSET, PIC_H - 2 * UI.PIC_INSET)
     if default then ns.Pages:SetChapterArt(c.pic.tex, nil, width - 8 - 2 * UI.PIC_INSET, PIC_H - 2 * UI.PIC_INSET, 0.5); ok = true end
     c.pic.tex:SetShown(ok)
-    local cleared = 0
-    local who = J:ClearedBy(f, key)
-    for _, name in ipairs(counted) do if who[name] then cleared = cleared + 1 end end -- (of the counted only: no Friends)
-    local done = J:Cleared(f, key)
-    -- Not open yet (a date Blizzard announced, or the journey not complete: Settings → Raids page: Show all, U165):
-    -- the date or "After the journey" instead of progress, and no Find group.
-    local open = E:Open(f) and ns.IsOpen(key, f)
-    c.mark:SetMark(not open and "locked" or (done and "cleared" or "open"))
-    c.state:SetText(open and L.RAID_CLEARED_BY:format(cleared, #counted)
-      or countdown(key, f, true) or (not E:Open(f) and L.SUB_RAIDS) or L.RAID_OPENS:format(ns.OpensText(key)))
-    c.sel:SetShown(key == pf.raid)
-    local st = E:AttuneStatus(f, r)
-    local att = not r[5] and L.RAID_NO_ATTUNE
-      or (#st.attuned > 0 and L.RAID_ATTUNED:format(names(st.attuned, me)) or L.RAID_NOBODY_ATTUNED)
-    local n, of = ns.Clears:Progress(f, key, me)
-    -- (Not open yet: the ribbon says when; the right page has the date.)
-    c.info:SetText(open and (att .. "\n" .. (of == 1 and L.RAID_YOU_BOSS or L.RAID_YOU_BOSSES):format(n, of)) or att)
+    local rl = ns.RaidLines(f, r, me)
+    local open = rl.open
+    c.mark:SetMark(not open and "locked" or (rl.done and "cleared" or "open"))
+    c.state:SetText(rl.state)
+    c:SetSelected(key == pf.raid) -- (the book's chosen card: #88, a thin line under the picture went unseen)
+    c.info:SetText(rl.info)
     local h = PIC_H + 10 + c.info:GetStringHeight() + 8
     c.group:ClearAllPoints(); c.group:SetPoint("TOPLEFT", 12, -h)
     -- Watching an alt's fellowship (Fellowship/Watch.lua): no Find group, it would form your own.
@@ -203,7 +221,7 @@ local function refresh(pf, ctx)
     local row = pf.bosses:Get(i)
     if not row then break end
     row.name:SetText(b.name)
-    row.n:SetText((b.of == 1 and L.HIST_CLEARED_BY_1 or L.RAID_BOSS_HEROES):format(b.have, b.of))
+    row.n:SetText((b.of == 1 and L.RAID_BOSS_HEROES_1 or L.RAID_BOSS_HEROES):format(b.have, b.of))
     row.mark:SetMark(b.of > 0 and b.have >= b.of and "cleared" or "open")
     r:Place(row, 22, 2)
   end
@@ -212,6 +230,7 @@ local function refresh(pf, ctx)
   pf.noBosses:SetShown(#list == 0)
   if #list == 0 then r:Place(pf.noBosses, pf.noBosses:GetStringHeight(), 4) end
   pf.rscroll:SetContentHeight(r.y + 8)
+  pf.art:Fit(r.y)
 end
 
 ns.Pages:Register({ id = "raids", label = L.NAV_RAIDS, build = build, refresh = refresh,

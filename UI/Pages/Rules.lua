@@ -42,9 +42,10 @@ local function statusText(f, v)
   local yes, no, need = V:Counts(f, v)
   if st == "passed" or st == "passing" then return L.V_ST_PASSED, "3E7A3A" end
   if st == "done" then return L.V_ST_DONE, "ink2" end
-  if st == "failed" then return L.V_ST_FAILED:format(yes, no), "B0321E" end
+  if st == "failed" then return UI.Warn(L.V_ST_FAILED:format(yes, no)), "B0321E" end -- (after its mark, Q2)
   return L.V_ST_OPEN:format(yes, no, need, ns.TimeLeft(v.ends - time())), "ink2"
 end
+ns.VoteText, ns.VoteStatus = voteText, statusText -- (the Fellowship tab's Rules, UI/GameViews.lua)
 
 local function voteRows(parent, width)
   return UI.Pool(function()
@@ -99,6 +100,11 @@ end
 local BLOCK_ICON, BLOCK_IN = 26, 38
 local ROAD_STEP, ROAD_ICON, ROAD_ROW = 74, 26, 50
 local BROKEN = "B0321E"
+-- The Ring's road's line: the journey's gold, darkened (lifted on the Night theme) until it reads on the paper.
+local function roadGold()
+  local r, g, b = ns.Hex(Theme.ACCENT.journey)
+  return Theme:Readable(r, g, b, 1, true)
+end
 local function chalBlock(parent, width)
   local b = CreateFrame("Frame", nil, parent)
   b:SetWidth(width)
@@ -120,8 +126,9 @@ local function chalBlock(parent, width)
   b.steps = UI.Pool(function()
     local st = CreateFrame("Frame", nil, b)
     st:SetSize(ROAD_STEP, ROAD_ROW)
-    st.line = UI.Solid(st, "BACKGROUND", "gold", 0.8)
-    st.line:SetHeight(2)
+    -- (In roadGold, painted by Road: the light gold was lost on the paper, the check of 29 Nov 2026, shot 128.)
+    st.line = st:CreateTexture(nil, "BACKGROUND")
+    st.line:SetHeight(3)
     st.line:SetPoint("RIGHT", st, "TOP", -ROAD_ICON / 2 - 2, -ROAD_ICON / 2 - 2)
     st.line:SetWidth(ROAD_STEP - ROAD_ICON - 4)
     st.crest = UI.ClassCrest(st, ROAD_ICON + 4)
@@ -152,6 +159,7 @@ local function chalBlock(parent, width)
       st.name:SetText(ns.Short(one.name))
       st.ring:SetShown(one.bearer == true)
       st.line:SetShown(col > 0)
+      st.line:SetColorTexture(roadGold())
       st.bearer = one.bearer
       st:Show()
     end
@@ -166,7 +174,8 @@ local function chalBlock(parent, width)
     local h = 2 + self.name:GetStringHeight() + 3 + self.rule:GetStringHeight()
     self.broken:SetShown(it.broken ~= nil)
     if it.broken then
-      self.broken:SetText(it.broken)
+      -- (Behind the red cross: the red alone read as ink on the paper, the check of 29 Nov 2026, shot 127.)
+      self.broken:SetText(UI.Warn(it.broken))
       self.broken:ClearAllPoints(); self.broken:SetPoint("TOPLEFT", BLOCK_IN, -(h + 5))
       h = h + 5 + self.broken:GetStringHeight()
     end
@@ -263,7 +272,9 @@ local function buildBook(pf)
   -- The words of the whole article, as one paragraph (the self-test looks in it).
   function pf.chal:Text() return self.book and self.book.text or "" end
 
-  -- Right: change a rule.
+  -- Right: change a rule. Its page ends in a sketch where it ends early, as it mostly does (the style guide; the check
+  -- of 29 Nov 2026, shots 41, 132 and 252: Open votes left it bare).
+  pf.art = UI.PageArt(pf.rscroll, "Quest")
   pf.cHead = UI.Heading(Rc, width, L.CHANGE_RULE, "")
   pf.openHead = UI.SectionHeader(Rc, width)
   pf.openHead:SetText(L.OPEN_VOTES)
@@ -291,7 +302,6 @@ local function buildBook(pf)
   end, "primary", 13)
   pf.now = UI.Text(Rc, 12, "ink2")
   pf.pNote = UI.WrapText(Rc, 12, "B0321E", width)
-  pf.pNote:SetText(L.PROPOSE_OPEN)
   -- A Friend of the fellowship: why they cannot propose.
   pf.friendText = UI.WrapText(Rc, 12, "ink2", width)
   pf.friendText:SetText(L.PROPOSE_FRIEND)
@@ -387,11 +397,17 @@ local function refreshBook(pf, ctx)
     pf.vRows:HideFrom(1)
     placeChalOff(pf.offRows, f, t, ctx)
     pf.rscroll:SetContentHeight(t.y + 8)
+    pf.art:Fit(t.y)
     return
   end
   local need = math.floor(#ns.Journey:Counted(f) / 2) + 1
-  pf.cHead:Set(L.CHANGE_RULE, need == 1 and L.CHANGE_HOW_1 or L.CHANGE_HOW:format(need))
-  t:Place(pf.cHead, pf.cHead:GetHeight(), 4)
+  -- Read only (another character's fellowship): no Change a rule and its "Propose a new value" either; the page starts
+  -- with the votes (the check of 26 Nov 2026: it invited what the viewer cannot do).
+  pf.cHead:SetShown(not follow)
+  if not follow then
+    pf.cHead:Set(L.CHANGE_RULE, need == 1 and L.CHANGE_HOW_1 or L.CHANGE_HOW:format(need))
+    t:Place(pf.cHead, pf.cHead:GetHeight(), 4)
+  end
   t:Place(pf.openHead, 29, 6)
   local open, done = {}, {}
   for _, v in ipairs(V:List(f)) do
@@ -448,6 +464,7 @@ local function refreshBook(pf, ctx)
     pf.propose:SetEnabled(not busy and pf.pval ~= nil)
     if busy then
       pf.pNote:Show()
+      pf.pNote:SetText(UI.Warn(L.PROPOSE_OPEN)) -- (red words on the paper after their mark: Q2 of the check of 29 Nov 2026)
       t:Place(pf.pNote, pf.pNote:GetStringHeight(), 4)
     end
   elseif head then
@@ -467,6 +484,7 @@ local function refreshBook(pf, ctx)
   end
   pf.vRows:HideFrom(n + 1)
   pf.rscroll:SetContentHeight(t.y + 8)
+  pf.art:Fit(t.y)
 end
 
 ---------------------------------------------------------------------------

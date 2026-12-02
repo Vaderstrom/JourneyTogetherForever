@@ -371,7 +371,10 @@ Comm:On("INV", function(sender, d)
   -- invite (made later, after the old one was cancelled) has its own day (code review of 1.0.0).
   local old, now = ns.char.invites[d.fid], time()
   local made = math.min(tonumber(d.t) or now, now)
-  ns.char.invites[d.fid] = { from = sender, name = d.name, leader = d.leader, color = d.color, emblem = d.emblem,
+  -- (From anyone: the leader, colour and emblem only as short strings; a table there broke the Join page. The release
+  -- review of 1 Dec 2026.)
+  local function short(v) return type(v) == "string" and #v <= 64 and v or nil end
+  ns.char.invites[d.fid] = { from = sender, name = d.name, leader = short(d.leader), color = short(d.color), emblem = short(d.emblem),
     heroes = tonumber(d.heroes) or 1, time = (not tonumber(d.t) and old and old.time) or made, friend = d.friend == true or nil,
     oneclass = type(d.oneclass) == "string" and d.oneclass:match("^%u+$") and #d.oneclass <= 16 and d.oneclass or nil,
     nohealers = d.nohealers == true or nil, who = who }
@@ -500,7 +503,10 @@ Comm:On("OP", function(sender, d)
   if op.k == "swap" and op.from ~= nil then
     if by ~= op.from or not f.members[op.from] or (sender ~= op.from and not ns.Watch.IsAlt(f, op.from, op.name)) then return end
   end
-  if not f.members[sender] and not (op.k == "swap" and op.name == sender and by == op.from) then return end
+  -- An alt answering Gatherings and planning runs as its Companion (F:DoAs; the owner after the check of 28 Nov 2026):
+  -- made as that Companion (by), by a character their addon listed as theirs; the Gatherings' ops only.
+  local alt = not f.members[sender] and F.ALT_OPS[op.k] and a == sender and by ~= sender and ns.Watch.IsAlt(f, by, sender)
+  if not f.members[sender] and not (op.k == "swap" and op.name == sender and by == op.from) and not alt then return end
   -- Already here (passed on by someone else too): nothing to do.
   if n and f.seen and (f.seen[a] or 0) >= n then return end
   local v = tonumber(d.v) or 0
@@ -540,7 +546,9 @@ end)
 Comm:On("SNAPQ", function(sender, d)
   if type(d) ~= "table" then return end
   local f = F:Get(d.fid)
-  if f and f.members[ns.Me()] and f.v >= (tonumber(d.v) or 0) then S:SendSnap(sender, f) end
+  -- (Also an alt following f, for its Companion's mates: Fellowship/Watch.lua.)
+  local mine = f and (f.members[ns.Me()] or (f.members[sender] and ns.Watch:As(f) ~= nil))
+  if mine and f.v >= (tonumber(d.v) or 0) then S:SendSnap(sender, f) end
 end)
 
 Comm:On("SNAP", function(sender, d)
@@ -553,6 +561,14 @@ Comm:On("SNAP", function(sender, d)
     if ours then ns.Rules.KeepNewer(d.f.rules, ours.rules) end
   end
   local snap = type(d) == "table" and F:Sanitize(d.f)
+  -- A copy from an alt standing in for its Companion (Fellowship/Watch.lua): taken as that Companion's, when our copy
+  -- lists the sender as theirs.
+  local ours = snap and F:Get(snap.id)
+  if snap and ours and not snap.members[sender] and ours.members[ns.Me()] then
+    for name in pairs(ours.members) do
+      if ns.Watch.IsAlt(ours, name, sender) and snap.members[name] then sender = name; break end
+    end
+  end
   if not snap or not snap.members[sender] and snap.leader ~= sender then return end
   local me, mine = ns.Me(), F:Get(snap.id)
   -- The copy of a fellowship this addon lost (Sync:Unknown): restored at once when this character knew it was in it,
@@ -603,12 +619,17 @@ end)
 Comm:On("SNAPM", function(sender, d)
   local f = type(d) == "table" and F:Get(d.fid)
   if not f or not f.members[sender] or not f.members[ns.Me()] then return end
-  local have, list = {}, {}
-  for _, e in ipairs(f.chronicle) do have[tostring(e.time) .. "|" .. tostring(e.text)] = true; list[#list + 1] = e end
+  -- (A line is the same event by its time, kind and who, not its text: another version of the addon may word it
+  -- otherwise. Old lines without a kind by their text. A Leader's two marks of the same
+  -- second share time, kind and who: they are counted, and only lines beyond the count we have are new.)
+  local function same(e) return e.k and e.who and (tostring(e.time) .. "|" .. e.k .. "|" .. e.who) or (tostring(e.time) .. "|" .. tostring(e.text)) end
+  local have, seen, list = {}, {}, {}
+  for _, e in ipairs(f.chronicle) do local k = same(e); have[k] = (have[k] or 0) + 1; list[#list + 1] = e end
   for _, e in ipairs(type(d.chronicle) == "table" and d.chronicle or {}) do
-    local key = type(e) == "table" and tonumber(e.time) and type(e.text) == "string" and (e.time .. "|" .. e.text)
-    if key and not have[key] then
-      have[key] = true
+    local key = type(e) == "table" and tonumber(e.time) and type(e.text) == "string"
+      and same({ time = tonumber(e.time), text = e.text, k = type(e.k) == "string" and e.k or nil, who = type(e.who) == "string" and e.who or nil })
+    if key then seen[key] = (seen[key] or 0) + 1 end
+    if key and seen[key] > (have[key] or 0) then
       list[#list + 1] = { text = e.text, time = tonumber(e.time), k = type(e.k) == "string" and e.k or nil, who = type(e.who) == "string" and e.who or nil }
     end
   end

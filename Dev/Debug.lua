@@ -15,6 +15,36 @@ function D.FakeChain()
     { id = -2, status = "done", lvl = 1, name = "Report to Gryan Stoutmantle", start = start },
     { id = -3, status = "no", lvl = 1, name = "The Defias Brotherhood", start = start } } } } }
 end
+-- The same chain, its last step in your log with its objectives done: to hand in (the tracker's Hand in line).
+function D.FakeHandIn()
+  local g = D.FakeChain()
+  local s = g.earlier[1].steps[2]
+  s.status, s.complete = "log", true
+  s.start = { by = "Gryan Stoutmantle", zone = "Westfall", hand = "Gryan Stoutmantle, Sentinel Hill, Westfall" }
+  return g
+end
+
+-- Since the check of 27 Nov 2026 the game opens a profession only for the player (C_TradeSkillUI.OpenTradeSkill from an
+-- addon: ADDON_ACTION_BLOCKED). The check's Professions step and pictures ask for one click on a secure button that
+-- casts the profession's spell, as its spellbook button does; prof nil hides it. Out of combat only (its attributes).
+D.ASK_SECS = 60
+function D:AskProfession(prof)
+  local b = self.profButton
+  if not prof then if b then ns.Combat:AfterCombat(function() b:Hide() end) end return end -- (a secure frame: hidden out of combat)
+  if InCombatLockdown() then return end
+  if not b then
+    b = CreateFrame("Button", nil, UIParent, "SecureActionButtonTemplate, UIPanelButtonTemplate")
+    b:SetSize(320, 40)
+    b:SetPoint("TOP", UIParent, "TOP", 0, -140)
+    b:SetFrameStrata("FULLSCREEN_DIALOG")
+    b:RegisterForClicks("AnyUp", "AnyDown")
+    b:SetAttribute("type", "spell")
+    self.profButton = b
+  end
+  b:SetAttribute("spell", prof.n)
+  b:SetText(L.CHECK_OPEN_PROF:format(prof.n))
+  b:Show()
+end
 
 D.TEST_LEADER = "Testleader"
 D.TEST_ID = "dev-test-fellowship"
@@ -148,18 +178,21 @@ function D:Hero(name, what, arg)
     ns.Comm:Inject(full, "GRPQ", { fid = f.id, q = q or "A quest" })
   elseif what == "quests" then
     -- The pretend Hero shares your quest log, with less progress on every other quest.
-    local log, n = {}, 0
+    local log, n, zone = {}, 0, nil
     for id, q in pairs(ns.Quests:MyLog()) do
       n = n + 1
+      if q.z ~= "" then zone = zone or q.z end
       local copy = {}
       for k, v in pairs(q) do copy[k] = v end
       if n % 2 == 0 then copy.h = math.max(0, q.h - 1) end
       log[id] = copy
     end
-    -- And one of their own that you could join (a made-up quest at your level).
+    -- And one of their own that you could join (a made-up quest at your level), under your quests' zone heading as a
+    -- real quest of the place would be (the game's quest log says Shadowglen where the zone is Teldrassil: one place
+    -- under two names, #53 of the check of 26 Nov 2026).
     local lvl = UnitLevel("player") or 1
     local brand = ns.Tour and ns.Tour.brand -- a README picture names it like a real quest
-    log[99900 + lvl] = { t = brand and brand.quest or L.DEV_JOIN_QUEST, z = GetZoneText and GetZoneText() or "", l = lvl, h = 1, g = 8, k = true, o = L.DEV_JOIN_OBJ }
+    log[99900 + lvl] = { t = brand and brand.quest or L.DEV_JOIN_QUEST, z = zone or (GetZoneText and GetZoneText()) or "", l = lvl, h = 1, g = 8, k = true, o = L.DEV_JOIN_OBJ }
     ns.Comm:Inject(full, "QUESTS", { fid = f.id, q = log, d = ns.Quests:MyDone(), ln = {}, t = time() })
   elseif what == "signup" then
     -- The pretend Hero signs up for the tournament (a real op from them).
@@ -398,6 +431,131 @@ function D:PerfMetrics()
   return out
 end
 
+-- The game's worst frame for this addon (ms) when it is worse than at the last call, else nil: the self-test's steps and
+-- the tour's shots note where the check's freezes were (the check of 22 Nov 2026 10:08: a 43.7-second one, place unknown).
+function D:PeakRose()
+  local m = self:PerfMetrics()
+  local p = m and m.PeakTime
+  if not p or p <= (self.peakSeen or 0) then return nil end
+  self.peakSeen = p
+  return math.floor(p + 0.5)
+end
+
+-- Long frames (the checks of 22 Nov 2026 17:52 and 19:43: one frame of ours held the game 23 and then 40 seconds, at
+-- the same two pictures both times, while none of it is slow in the harness): while /jtf check runs, each function of
+-- the addon's modules (ns.Window.Refresh, ns.MapMark.Show, ...; an event by its name) is timed, and a frame of LONG ms
+-- or more is kept, at most KEEP, with what of ours took the most in it (TOP names, each with its ms and calls; a call
+-- inside another counts in both; one that waits for a frame counts its wait too) and what the
+-- check was doing. tools/check-report.lua prints them. Off again at the check's end; the functions are put back.
+-- (The timing has its own small cost, inside the check's step times. Each check starts a fresh list.)
+-- A call counts as it starts, and the calls still running when a frame ends are kept with it (open): a script the
+-- game stops ("script ran too long", the check of 26 Nov 2026) never returns, and what it ran went with it. Each
+-- label keeps one entry, set back at its first call in a frame (no tables made and dropped every frame).
+D.TRACE = { LONG = 2000, KEEP = 20, TOP = 8, SKIP = { L = true, Dev = true, db = true, char = true } }
+local calls, open, since, depth, frame = {}, {}, {}, 0, 1
+
+-- label's entry in this frame: { ms, calls, frame }.
+local function entry(label)
+  local e = calls[label]
+  if not e then e = { 0, 0, frame }; calls[label] = e
+  elseif e[3] ~= frame then e[1], e[2], e[3] = 0, 0, frame end
+  return e
+end
+local function done(e, d, t0, ...)
+  if e[3] ~= frame then e[1], e[2], e[3] = 0, 1, frame end -- (begun in an earlier frame: its wait counts here)
+  e[1] = e[1] + debugprofilestop() - t0
+  open[d], depth = nil, d - 1
+  return ...
+end
+local function run(label, fn, ...)
+  if not D.tracing then return fn(...) end -- (a wrapper kept somewhere after the check)
+  local e = entry(label)
+  e[2] = e[2] + 1
+  local d, t0 = depth + 1, debugprofilestop()
+  open[d], since[d], depth = label, t0, d
+  return done(e, d, t0, fn(...))
+end
+-- fn(...) timed under label (the tour's own steps, which are no module's).
+function D.Time(label, fn, ...) return run(label, fn, ...) end
+-- What the check is at, for the long frames' report: the self-test's step, the tour's shot.
+function D:TraceNote(what) self.traceWhat = what end
+
+-- A frame that took ms: kept when long, and the next frame's times start from nothing.
+function D:TraceFrame(ms)
+  if ms >= self.TRACE.LONG and ns.db then
+    -- (Still running as the frame ended: a script the game stopped, or one waiting for a frame. Its time so far counts.)
+    local still, now = {}, debugprofilestop()
+    for i = 1, depth do
+      if open[i] then
+        local e = calls[open[i]]
+        e[1] = e[1] + now - since[i]
+        still[#still + 1] = open[i]
+      end
+    end
+    local list = {}
+    for label, e in pairs(calls) do if e[3] == frame then list[#list + 1] = { label, e[1], e[2] } end end
+    table.sort(list, function(a, b) return a[2] > b[2] end)
+    local top = {}
+    for i = 1, math.min(self.TRACE.TOP, #list) do top[i] = { list[i][1], math.floor(list[i][2] + 0.5), list[i][3] } end
+    ns.db.perf = type(ns.db.perf) == "table" and ns.db.perf or {}
+    local long = ns.db.perf.long or {}
+    ns.db.perf.long = long
+    if #long < self.TRACE.KEEP then
+      long[#long + 1] = { ms = math.floor(ms + 0.5), what = self.traceWhat, t = time(), top = top,
+        open = #still > 0 and table.concat(still, " > ") or nil }
+    end
+  end
+  frame, depth = frame + 1, 0
+  wipe(open)
+end
+
+function D:Trace(on)
+  if on and not self.tracing then
+    if InCombatLockdown() then return false end -- (no frame made in combat)
+    self.tracing, self.wrapped = true, {}
+    if type(ns.db and ns.db.perf) == "table" then ns.db.perf.long = nil end -- (a second check before a reload)
+    local seen = {}
+    local function wrap(key, mod)
+      -- (Not a frame of ours, whose methods are the game's.)
+      local okType, widget = pcall(function() return mod.GetObjectType ~= nil end)
+      if seen[mod] or not okType or widget then return end
+      seen[mod] = true
+      for name, fn in pairs(mod) do
+        if type(name) == "string" and type(fn) == "function" then
+          local label = not (mod == ns and name == "Guard") and key .. "." .. name or nil -- (an event: by its name)
+          local w = label and function(...) return run(label, fn, ...) end
+            or function(kind, ...) return run("on " .. tostring(kind), fn, kind, ...) end
+          mod[name] = w
+          self.wrapped[#self.wrapped + 1] = { mod, name, fn, w }
+        end
+      end
+    end
+    wrap("ns", ns)
+    for key, mod in pairs(ns) do
+      if type(key) == "string" and type(mod) == "table" and not self.TRACE.SKIP[key] then wrap(key, mod) end
+    end
+    self.watch = self.watch or CreateFrame("Frame")
+    local last = debugprofilestop()
+    wipe(calls); wipe(open); depth = 0
+    self.watch:SetScript("OnUpdate", function()
+      local now = debugprofilestop()
+      D:TraceFrame(now - last)
+      last = now
+    end)
+    return true
+  elseif not on and self.tracing then
+    self.tracing = nil
+    if self.watch then self.watch:SetScript("OnUpdate", nil) end
+    -- (Each put back where it is still ours: a stand-in set meanwhile, as the tour's, stays.)
+    for i = #self.wrapped, 1, -1 do
+      local w = self.wrapped[i]
+      if w[1][w[2]] == w[4] then w[1][w[2]] = w[3] end
+    end
+    self.wrapped, self.traceWhat = nil, nil
+    wipe(calls); wipe(open); depth = 0
+  end
+end
+
 function D:Perf()
   local m = self:PerfMetrics()
   ns.db.perf = type(ns.db.perf) == "table" and ns.db.perf or {}
@@ -415,7 +573,11 @@ function D:Perf()
   end
 end
 
-ns:On("LOGIN", function() if ns.db then ns.db.perf = { jobs = {} } end end)
+-- (The long frames stay for the report: the check's last reload saves them, and this login comes after it; the
+-- check of 26 Nov 2026 lost them here. The next check starts its own list, D:Trace.)
+ns:On("LOGIN", function()
+  if ns.db then ns.db.perf = { jobs = {}, long = type(ns.db.perf) == "table" and ns.db.perf.long or nil } end
+end)
 ns:RegisterEvent("PLAYER_LOGOUT", function() if ns.db and ns.db.perf then ns.db.perf.game, ns.db.perf.at = D:PerfMetrics(), time() end end)
 D:PerfWrap()
 
@@ -574,12 +736,13 @@ function D:TourneySample(on, n)
       end
     end
     -- Levels and classes for the entrants list (pretend Heroes have no data of their own). Yours as the fellowship
-    -- knows it, so a pretend level shows (it was your real level 2 among levels 18-26; check of 30 Oct 2026).
+    -- knows it, so a pretend level shows (it was your real level 2 among levels 18-26; check of 30 Oct 2026). The
+    -- others 18 to 25, under the cap (Maren at 26 was over it: the check of 29 Nov 2026, shot 168).
     local CLASSES = { "WARRIOR", "PALADIN", "HUNTER", "ROGUE", "PRIEST", "SHAMAN", "MAGE", "WARLOCK", "DRUID" }
     local f = ns.Fellowship:Current()
     local levels, classes = {}, {}
     for i, name in ipairs(seeds) do
-      levels[name] = name == ns.Me() and (f and ns.Hero:Level(f, name) or UnitLevel("player")) or 18 + (i * 7) % 9
+      levels[name] = name == ns.Me() and (f and ns.Hero:Level(f, name) or UnitLevel("player")) or 18 + (i * 7) % 8
       classes[name] = name ~= ns.Me() and CLASSES[(i - 1) % #CLASSES + 1] or nil
     end
     self.tourneySample = { format = "single", seeds = seeds, results = results, levels = levels, classes = classes }

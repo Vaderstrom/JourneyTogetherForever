@@ -1,6 +1,6 @@
 -- Moments (SPEC §4.7, 29 Oct 2026; the Chronicle's second tab): the journey's big moments, kept as they happened, and
 -- the pictures you took.
---   f.moments = { list = { moment, ... } newest first (at most MAX), seen = { [id] = true }, lv = { [name] = level } }
+--   f.moments = { list = { moment, ... } newest first (at most MAX), seen = { [id] = true }, lv = { [name] = level }, settle }
 --   moment = { id, k, time, ch, key, mid, name, level, names, levels }
 --     k = "chapter"    chapter ch began, so ch - 1 is complete      id "chapter:<ch>"
 --         "end"        every chapter is complete                     id "end"
@@ -8,6 +8,10 @@
 --         "milestone"  milestone mid (name) of chapter ch is done     id "ms:<mid>"
 --         "level"      names[1] reached level, the journey's last cap  id "level:<name>"
 --         "champion"   names[1] won the Guild Master tournament        id "champion:<time>"
+--         "camp"       the whole fellowship at one campfire (U331, found where it happens: Fellowship/Camp.lua)  id "camp"
+--         "fire"       names[1] won the fellowship's first campfire game (U353)  id "fire"
+--         "d1k"        names[1] won a Deathroll from 1000 (the first time)  id "d1k:<name>"
+--         "wins"       names[1] won their n-th campfire game (10, 20...)  id "wins:<name>:<n>"
 --     names: who was there (a chapter: the Adventurers then). levels[name]: their level then, only when the addon saw
 --     it happen (moments found later, from the Chronicle or a copy from another Adventurer, have none).
 --   ns.db.pictures = { { time, f, key, ch, names, by }, ... } newest first: the pictures taken with Take a picture
@@ -21,6 +25,9 @@ local F, J = ns.Fellowship, ns.Journey
 -- RECENT: a moment seen this soon after it happened keeps the levels of that time. A picture belongs to a moment
 -- taken from BEFORE seconds before it to AFTER seconds after it.
 local M = { MAX = 100, PICTURES = 200, RECENT = 3600, BEFORE = 600, AFTER = 1800 }
+-- fresh[id]: when (GetTime) this addon found moment id in this session; a toast for the same event shows the moment's
+-- page (UI/Toast.lua, U339), and takes it out.
+M.fresh = {}
 ns.Moments = M
 
 -- The moments kept for f. New (the first time this version sees the fellowship): what is done already and has no
@@ -28,7 +35,9 @@ ns.Moments = M
 function M:Data(f)
   local a = f.moments
   if type(a) == "table" and type(a.list) == "table" and type(a.seen) == "table" then return a, false end
-  a = { list = {}, seen = {}, lv = {} }
+  -- settle: milestones stay quiet until the quests I have done are in (Quests:Send), as they are unknown before it (the
+  -- check of 29 Nov 2026, 19:18: four Milestone moments of quests done long before, on a fellowship just founded).
+  a = { list = {}, seen = {}, lv = {}, settle = true }
   f.moments = a
   return a, true
 end
@@ -52,6 +61,7 @@ function M:Add(f, m)
   m.ch = m.ch or math.min(J:CurrentIndex(f), #f.journey.chapters)
   place(f, a.list, m)
   while #a.list > self.MAX do table.remove(a.list) end
+  self.fresh[m.id] = GetTime()
   return m
 end
 
@@ -65,6 +75,7 @@ function M:Follow(f, id, t, name)
       table.remove(list, i)
       m.time, m.names, m.levels = t, { name }, nil
       place(f, list, m)
+      self.fresh[id] = GetTime()
       return m
     end
   end
@@ -107,12 +118,16 @@ function M:Check(f)
     end
   end
   -- Milestones: a ticked one at its tick; the others when this addon sees them done.
+  -- (Quiet too until the quests I have done came in, Quests:Send, the check that brings them included: a viewer who is
+  -- not in f has none to wait for.)
+  local mine, quiet = ns.Hero:Get(f, ns.Me()), new or a.settle
+  if a.settle and ((mine and mine.questsDone) or not f.members[ns.Me()]) then a.settle = nil end
   for n = 1, #chapters do
     for _, ms in ipairs(ns.Milestones:List(f, n)) do
       local id = "ms:" .. ms.id
       if not a.seen[id] and ns.Milestones:Progress(f, ms).done then
         local tick = f.ticks and f.ticks[ms.id]
-        if new and not tick then a.seen[id] = true
+        if quiet and not tick then a.seen[id] = true
         else
           self:Add(f, { id = id, k = "milestone", time = tick and tick.t or time(), ch = n, mid = ms.id, name = ms.name,
             names = tick and { tick.by } or J:Pacing(f) })
@@ -144,11 +159,39 @@ function M:Check(f)
       self:Follow(f, "first:" .. x.key, x.time, x.name)
     end
   end
+  self:CheckFire(f, a)
   -- The Guild Master tournament's champion (the chronicle's line).
   for _, e in ipairs(f.chronicle) do
     if e.k == "champion" and e.who then self:Add(f, { id = "champion:" .. e.time, k = "champion", time = e.time, names = { e.who } }) end
   end
   return #a.list - n0
+end
+
+-- By the fire's moments (U353), from the deeds and wins every Adventurer shares: the fellowship's first campfire win
+-- (the earliest "fire" deed of a counted Adventurer, as a first: it follows an earlier one heard later), each one's
+-- first Deathroll won from 1000, and each one's 10th, 20th... win. Wins have no time of their own: a.cw is the count
+-- last seen, so the first sight (a newcomer with 40 wins) is no moment.
+function M:CheckFire(f, a)
+  local first, ft
+  a.cw = type(a.cw) == "table" and a.cw or {}
+  for name, mem in pairs(f.members) do
+    local h = f.heroes and f.heroes[name]
+    local d = h and type(h.deeds) == "table" and h.deeds or {}
+    local t = tonumber(d.fire)
+    if t and not mem.friend and (not mem.joined or t >= mem.joined - ns.Firsts.JOIN_SLACK)
+      and (not ft or t < ft or (t == ft and name < first)) then first, ft = name, t end
+    if tonumber(d.d1k) then self:Add(f, { id = "d1k:" .. name, k = "d1k", time = d.d1k, names = { name } }) end
+    local w, before = ns.Fireside:Wins(f, name), a.cw[name]
+    if before and math.floor(w / 10) > math.floor(before / 10) then
+      local n = math.floor(w / 10) * 10
+      self:Add(f, { id = "wins:" .. name .. ":" .. n, k = "wins", time = time(), names = { name }, n = n })
+    end
+    a.cw[name] = w
+  end
+  for name in pairs(a.cw) do if not f.members[name] then a.cw[name] = nil end end
+  if first and not self:Add(f, { id = "fire", k = "fire", time = ft, names = { first } }) then
+    self:Follow(f, "fire", ft, first)
+  end
 end
 
 -- The moments of f, newest first.
@@ -225,7 +268,11 @@ function M:Title(m)
   elseif m.k == "milestone" then return L.MO_MILESTONE:format(m.name or "")
   elseif m.k == "level" then return L.MO_LEVEL:format(who, m.level or 60)
   elseif m.k == "champion" then return L.MO_CHAMPION:format(who)
-  elseif m.k == "first" then return L.MO_FIRST:format(who) end
+  elseif m.k == "first" then return L.MO_FIRST:format(who)
+  elseif m.k == "camp" then return L.MO_CAMP
+  elseif m.k == "fire" then return L.MO_FIRE
+  elseif m.k == "d1k" then return L.MO_D1K:format(who)
+  elseif m.k == "wins" then return L.MO_WINS:format(who, m.n or 10) end
   return ""
 end
 
@@ -242,7 +289,11 @@ function M:Text(f, m)
   elseif m.k == "milestone" then return L.MO_MILESTONE_TEXT:format(J.Roman(m.ch), ch and ch.name or "", m.name or "")
   elseif m.k == "level" then return L.MO_LEVEL_TEXT:format(ns.Short(m.names[1]), m.level or 60)
   elseif m.k == "champion" then return L.MO_CHAMPION_TEXT:format(ns.Short(m.names[1]))
-  elseif m.k == "first" and m.first then return ns.Firsts.Text({ key = m.first, name = m.names[1] }) end
+  elseif m.k == "first" and m.first then return ns.Firsts.Text({ key = m.first, name = m.names[1] })
+  elseif m.k == "camp" then return L.MO_CAMP_TEXT
+  elseif m.k == "fire" then return L.MO_FIRE_TEXT:format(ns.Short(m.names[1]))
+  elseif m.k == "d1k" then return L.MO_D1K_TEXT:format(ns.Short(m.names[1]))
+  elseif m.k == "wins" then return L.MO_WINS_TEXT:format(ns.Short(m.names[1]), m.n or 10) end
   return ""
 end
 

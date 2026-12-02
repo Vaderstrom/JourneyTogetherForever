@@ -162,6 +162,13 @@ local function statusOf(h, id)
 end
 QL.StatusOf = statusOf
 
+-- In h's log with every objective done: to hand in (the owner, 25 Nov 2026: the tracker said "finish it in The
+-- Deadmines" for a quest already done).
+local function complete(h, id)
+  local q = h.quests and h.quests[id]
+  return q ~= nil and (q.h or 0) >= (q.g or 1)
+end
+
 -- How many steps of a quest's chain come before the run: those before the first that starts in the dungeon (that one
 -- is done in the run), and at most one that is done in the run (run: it is taken before, The Drowned City for A Tale
 -- Spun Around the Fire).
@@ -194,11 +201,11 @@ end
 local function questRow(f, q, name, others)
   local h = Hr:Get(f, name) or {}
   local st = QL:Start(q.id) or {}
-  local x = { id = q.id, name = q.name, start = st, status = statusOf(h, q.id), others = others or {} }
+  local x = { id = q.id, name = q.name, start = st, status = statusOf(h, q.id), complete = complete(h, q.id), others = others or {} }
   if st.after then
     x.steps = {}
     for _, s in ipairs(st.after) do
-      x.steps[#x.steps + 1] = { id = s[1], name = ns.Quests.Name(s[1], s[2]), lvl = s.lvl, start = s, status = statusOf(h, s[1]) }
+      x.steps[#x.steps + 1] = { id = s[1], name = ns.Quests.Name(s[1], s[2]), lvl = s.lvl, start = s, status = statusOf(h, s[1]), complete = complete(h, s[1]) }
     end
   end
   return x
@@ -385,8 +392,11 @@ end
 -- that you should work towards X quest chain"). A Dungeon page row (Groups: a chain to start or a quest to pick up; not
 -- done, nor one that starts inside) as a log row: { q, status (the icon's), what, k, step, started }. what: "step" (k,
 -- step: the next step to do), "pick" (the quest itself, at its giver), "log" (the quest in the log: done in the run),
--- "run" (the steps before the run are ready; the rest is done in it). nil when who has not started it and cannot yet
--- at their level (the owner: "Only open now"; one under way stays).
+-- "run" (the steps before the run are ready; the rest is done in it), "hand" (hand: the quest or the step, its
+-- objectives done). at: the level it opens at, while who has not started it and cannot yet at their level; one that
+-- opens more than QL.SOON levels above it is nil (the owner, 27 Nov 2026: For later dungeons shows what opens soon, its
+-- level in red, "Within 5 levels"; it showed only what was open, and every later dungeon made 26 lines at level 24).
+QL.SOON = 5
 local function logRow(q, from, lvl)
   if q.status == "done" then return nil end
   local steps, started, k = q.steps or {}, q.status == "log", nil
@@ -401,7 +411,15 @@ local function logRow(q, from, lvl)
   elseif s then row.what, row.k, row.step = "step", k, s
   elseif q.start.inside then row.what = "run"
   else row.what = "pick" end
-  if not started and lvl < opensAt((s or q).start, from) then return nil end
+  -- The quest in the log, or the step under way, with its objectives done: "hand" (hand: it, to hand in where its
+  -- start's hand says).
+  local it = q.status == "log" and q or (s and s.status == "log" and s) or nil
+  if it and it.complete and it.start.hand then row.what, row.hand = "hand", it end
+  local at = not started and opensAt((s or q).start, from)
+  if at and lvl < at then
+    if at > lvl + QL.SOON then return nil end
+    row.at = at
+  end
   return row
 end
 
@@ -410,12 +428,12 @@ end
 -- done) and open (can be started at who's level now). Each row also has key (the dungeon) and n (its chapter). A
 -- dungeon placed twice (Blackrock Depths in chapters XII and XIII) once, at its first placement not cleared; a quest on
 -- several dungeons' lists (In the Name of the Light, Elven Legends) once, at the first of them. all: both, each
--- dungeon's under before its open.
+-- dungeon's under before its open. every: all with, after each dungeon's open, the rows not open to who yet (row.at).
 function QL:Log(f, who)
   local J = ns.Journey
   local me = who or ns.Me()
   local lvl, top = levelOf(f, me), J:MaxView(f, me)
-  local out, seen = { under = {}, open = {}, all = {} }, {}
+  local out, seen = { under = {}, open = {}, all = {}, every = {} }, {}
   for _, x in ipairs(ns.DungeonPage.List(f)) do
     local base = ns.BaseKey(x.key)
     local g = not seen[base] and x.n <= top and ns.IsOpen(x.key, f) and not J:Cleared(f, x.key) and self:Groups(f, x.key, me)
@@ -432,12 +450,42 @@ function QL:Log(f, who)
         end
       end
     end
-    for _, under in ipairs({ true, false }) do
+    for pass = 1, 3 do
       for _, row in ipairs(rows) do
-        if (not row.started) == (not under) then
-          local part = under and out.under or out.open
-          part[#part + 1] = row
-          out.all[#out.all + 1] = row
+        local p = row.started and 1 or row.at and 3 or 2
+        if p == pass then
+          if p < 3 then
+            local part = p == 1 and out.under or out.open
+            part[#part + 1] = row
+            out.all[#out.all + 1] = row
+          end
+          out.every[#out.every + 1] = row
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- Quests to hand in from dungeons the fellowship has cleared (the owner, 25 Nov 2026: "Keep until handed in"; the last
+-- boss finishes The Defias Brotherhood and clears The Deadmines at once): who's quest of a cleared dungeon, or its
+-- chain's step, in the log with its objectives done. The dungeon quest log leaves them out (SPEC); the tracker keeps
+-- them until they are handed in. Rows as the log's (what = "hand"), with key and n; none while nothing in who's log is
+-- done (the tracker asks on every redraw).
+function QL:HandIns(f, who)
+  local J, me, out, seen = ns.Journey, who or ns.Me(), {}, {}
+  local mine, any = Hr:Get(f, me) or {}, false
+  for id in pairs(mine.quests or {}) do any = any or complete(mine, id) end
+  if not any then return out end
+  local top = J:MaxView(f, me)
+  for _, x in ipairs(ns.DungeonPage.List(f)) do
+    local g = x.n <= top and J:Cleared(f, x.key) and self:Groups(f, x.key, me)
+    for _, list in ipairs(g and { g.earlier, g.pick } or {}) do
+      for _, q in ipairs(list) do
+        local row = not seen[q.id] and logRow(q, 0, math.huge)
+        if row and row.what == "hand" then
+          seen[q.id], row.key, row.n = true, x.key, x.n
+          out[#out + 1] = row
         end
       end
     end
@@ -448,7 +496,8 @@ end
 -- The Dungeon quests tab's two pages (the owner, 17 Nov 2026: "a priority of what quests you should finish first but
 -- also be aware of what quests you can start with already"): first, the log's rows of chapter n, to finish first: the
 -- current chapter, or with nothing there and its Required dungeons all cleared (waiting for the cap) the next one that
--- has any; early, the others, to start already. Each in the journey's order. (The journey complete: its last chapter.)
+-- has any; early, the others, to start already, and in each dungeon after them the ones not open to who yet (row.at;
+-- the owner, 27 Nov 2026). Each in the journey's order. (The journey complete: its last chapter.)
 function QL:Plan(f, who)
   local J = ns.Journey
   local log, n = self:Log(f, who), math.min(J:CurrentIndex(f), #f.journey.chapters)
@@ -459,10 +508,8 @@ function QL:Plan(f, who)
   for _, x in ipairs(J:Required(f, n)) do cleared = cleared and J:Cleared(f, x.key) end
   if not here and cleared and nextN then n = nextN end
   local out = { n = n, first = {}, early = {} }
-  for _, r in ipairs(log.all) do
-    local part = r.n == n and out.first or out.early
-    part[#part + 1] = r
-  end
+  for _, r in ipairs(log.all) do if r.n == n then out.first[#out.first + 1] = r end end
+  for _, r in ipairs(log.every) do if r.n ~= n then out.early[#out.early + 1] = r end end
   return out
 end
 
@@ -487,6 +534,21 @@ function QL.WhereText(st)
   local place = st.zone -- (the spot's numbers only in Pin on map's tooltip, U160)
   if st.by and place then return L.DQ_BY_AT:format(st.by, place) end
   return st.by or place or L.DQ_WHERE_UNKNOWN
+end
+
+-- Where a quest is handed in, as Starts at says where it starts (#55 of the check of 26 Nov 2026): who, then the zone
+-- alone, "Wiley the Black, Redridge Mountains", by the game's name for its map where the data has one ("Stormwind City",
+-- where the data says "Stormwind"), and by Starts at's own words when the one who gives it takes it back ("Lothos
+-- Riftwaker, Blackrock Mountain", which the game's map calls Burning Steppes); a spot in brackets left out. One part, or
+-- two people ("... (Alliance) or ... (Horde)"): the whole text. The card and the tracker.
+local ZONE = { Stormwind = "Stormwind City" } -- (the data's one short name, for a hand-in with no map)
+function QL.HandText(st)
+  local s = st.hand:gsub("%s*%b()", "")
+  local by, zone = s:match("^([^,]+),"), s:match(",%s*([^,]+)$")
+  if not by or s:find(" or ", 1, true) then return st.hand end
+  local info = st.hmap and C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(st.hmap)
+  zone = by == st.by and st.zone or type(info) == "table" and info.name or ZONE[zone] or zone
+  return zone and L.DQ_BY_AT:format(by, zone) or st.hand
 end
 
 -- Opens the dungeon's own page, where its quests are (U96).
@@ -554,12 +616,14 @@ function QL:CanPin(st)
 end
 
 -- st: where it starts (a quest's start; a dungeon's entrance); title: what the marks name (the quest); marks: the row's
--- (QL:Marks), else st's alone. In combat the map does not open: the place goes to chat.
+-- (QL:Marks), else st's alone. Where our page is over the game's map, the window's own map shows them (U313). In
+-- combat the map does not open: the place goes to chat.
 function QL:Pin(st, title, marks)
   st = st or {}
   marks = marks or self:Marks({ start = st })
   local map = self:MapOf(st)
   if #marks > 0 or (st.x and st.y) then
+    if #marks > 0 and ns.GameWindows:MarksOnMap(marks, title) then return "mark" end
     if #marks > 0 and ns.MapMark:Show(marks, title) then return "mark" end
     ns:Print(QL.PlaceLine(marks[marks.focus] and marks[marks.focus].st or st))
     return "chat"

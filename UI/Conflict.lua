@@ -36,9 +36,11 @@ local function build(o)
   o.report = CreateFrame("EditBox", nil, o.scroll)
   o.report:SetMultiLine(true)
   o.report:SetAutoFocus(false)
-  o.report:SetFont(ns.Theme.FONT_BODY, 12, "")
+  o.report:SetFont(ns.Theme.FONT_BODY, 13, "")
   o.report:SetWidth(W - 20)
   ns.Theme:TextColor(o.report, "ink")
+  -- Selected in a light gold under the ink (the game's grey made it harder to read as it was copied, #130).
+  o.report:SetHighlightColor(1, 0.82, 0.4, 0.35)
   o.report:SetScript("OnEscapePressed", function() o:Hide() end)
   locked(o.report, function() return o.reportText or "" end)
   o.scroll:SetScrollChild(o.report)
@@ -128,7 +130,7 @@ function Cw:Open(c)
   return o
 end
 
--- Report a bug (U166, the owner, 10 Nov 2026: "a bug report button like dungeon journal has it"): the header's bug
+-- Report a bug (U166, the owner, 10 Nov 2026): the header's bug
 -- button opens or closes it. What to send, your version and the game's, and the two addresses. Not in a fight (it is
 -- built the first time it opens).
 function Cw:ToggleBug()
@@ -143,7 +145,7 @@ function Cw:ToggleBug()
   end
   o.title:SetText(L.BUG_T)
   o.text:SetText(L.BUG_TEXT)
-  o.ver:SetText(L.BUG_VERSION:format(ns.VERSION or "?", GetBuildInfo()))
+  o.ver:SetText(L.BUG_VERSION:format(ns.VersionText(ns.VERSION), GetBuildInfo()))
   local y = 48
   o.text:ClearAllPoints(); o.text:SetPoint("TOPLEFT", 16, -y)
   y = y + o.text:GetStringHeight() + 8

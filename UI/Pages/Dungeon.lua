@@ -1,13 +1,20 @@
 -- The Dungeon page (U96, the owner's grilling of 8 Nov 2026; since U141 the only home of a dungeon's preparation): one
--- page per dungeon and raid, opened from the Chapter page's To do, the Overview, Journey Admin and the Raids page.
--- Left: its picture, our own story (Locales: STORY_<key>; the owner reads them before they ship) with Read more in
--- Lore Forever or Spoken, its bosses with how many Adventurers were there for each, and who cleared it; at the foot
--- Find group and Waypoint (to its entrance, from our data: the owner, 10 Nov 2026; raids have none). Right: the room for its quests
--- as the answer (U78, U145) with Count the mobs' XP and Show everyone, Who is ready folded to a row of rings (U126;
--- U98-U100, Fellowship/Ready.lua) and the quests under three headings in the order you act: 1. Prequest chains, 2. Pick up
--- before you go, 3. Starts inside (an empty one is left out), each a short row: its status (U125), level and how far
--- along its chain; where it starts and the steps on a click (U185). A later dungeon (U137, U138) says when it comes instead of the room and Who is
--- ready. A click on an Adventurer's row shows the quests with their status. ‹ Back returns to the page it came from.
+-- page per dungeon and raid, opened from the Chapter page's To do, the Overview, Journey Admin, the Raids page and the
+-- dungeon quest log. Two tabs (U310, the owner, 22 Nov 2026: "press each step to the
+-- left and see chain structure etc and then on the right side you get up the quest itself when you press the quest.
+-- And from there press show on map"; a raid has no Quests tab):
+-- The dungeon. Left: its picture, our own story (Locales: STORY_<key>; the owner reads them before they ship) with
+-- Read more in Lore Forever or Spoken, its bosses with how many Adventurers were there for each, and who cleared it;
+-- at the foot Find group and Waypoint (to its entrance, from our data: the owner, 10 Nov 2026; raids have none).
+-- Right: the room for its quests as the answer (U78, U145) with Show everyone, and Who is ready folded to a row of
+-- rings (U126; U98-U100, Fellowship/Ready.lua); a later dungeon (U137, U138) says when it comes instead. A click on an
+-- Adventurer's row shows the quests with their status.
+-- Quests. Left: the quests under three headings in the order you act (1. Prequest chains, 2. Pick up before you go,
+-- 3. Starts inside; an empty one is left out) and the class quests, each a short row (its status, U125, its level and
+-- how far along its chain); a chain's steps fold open under it, numbered, one line each (no map buttons: "thousands of
+-- show on map icons"). Right: the picked quest or step, its card: status, objective, where it starts, where it is
+-- handed in, rewards, who has it, and one Show on map (the map in the book under it; Part of the game: the map
+-- window's own map, U313). It opens at your next step. ‹ Back returns to the page it came from.
 local _, ns = ...
 local L = ns.L
 local UI, Theme = ns.UI, ns.Theme
@@ -15,7 +22,7 @@ local OA = ns.OtherAddons
 local DP = {}
 ns.DungeonPage = DP
 
-local PIC_H, FOOT_H, READY_H, RING = 150, 34, 36, 22
+local PIC_H, FOOT_H, READY_H, RING, TOP = 150, 34, 36, 22, 40
 -- Its entrance, from our data (the owner, 10 Nov 2026: "if we have a waypoint to the quests, let's have a waypoint to the
 -- dungeons"), as a quest start for the pin; nil for a raid.
 function DP.Entrance(key)
@@ -30,62 +37,11 @@ DP.GROUPS = {
 }
 local READY_TEX = "Interface\\RaidFrame\\ReadyCheck-Ready"
 local CLASS_ICON = "|TInterface\\Icons\\INV_Misc_Book_09:16:16|t" -- (a tome, as class trainers give)
-
--- A quest row's pin at its top right (DP.QuestRow): the map with a mark where the quest and each of its chain's steps
--- start (the owner, 14 Nov 2026); p.qname names them.
-local function newPin(p)
-  p.marks = {}
-  p.pin = UI.RoundButton(p, 22, "quests", function() if p.st then DP.ToggleMap(p) end end)
-  p.pin.icon:SetSize(16, 16) -- (the map at half the button read as a quest icon: U259)
-  p.pin:SetPoint("TOPRIGHT")
-  -- The spot's numbers only here (U160: they filled the page's lines).
-  UI.Tooltip(p.pin, function()
-    if p.st and DP.MapInBook(p) then return L.MAP_TIP end
-    if #p.marks > 1 then return L.DQ_PIN_TIP_MARKS:format(#p.marks) end
-    return p.spot and L.DQ_PIN_TIP_AT:format(p.spot) or L.DQ_PIN_TIP_QUESTIE
-  end)
-end
-
--- The pin for quest q, open at the next to do (the owner, 10 Nov 2026: "Waypoint to where you pickup quests"). A quest
--- that starts from an item with no spot of its own: at its chain's last step, who hands the item out (Sprite
--- Jumpsprocket gives Destruction in Deadmines' explosives).
-local function setPin(p, q)
-  local QL = ns.QuestLists
-  p.marks = QL:Marks(q)
-  local focus = p.marks[p.marks.focus]
-  p.st = focus and focus.st or q.start
-  p.spot = p.st.zone and p.st.x and L.DQ_AT:format(p.st.zone, p.st.x, p.st.y) or nil
-  p.pin:SetShown(#p.marks > 0 or QL:CanPin(p.st))
-end
-
--- A map button's place (the row's, or step k's): its start, the marks the game's map shows (as Show on map did,
--- U259), and the zone's map.
-local function mapOf(p, k)
-  local QL = ns.QuestLists
-  local st = (k and p.q.steps[k] and p.q.steps[k].start or p.st) or {}
-  local marks = (not k and p.marks) or (st.x and st.y and QL:Marks(p.q, k)) or nil
-  local at = marks and marks[marks.focus or 1]
-  return st, marks, at and at.map or QL:MapOf(st), at
-end
-
--- True when the game has art for that map: the button opens the map in the book.
-function DP.MapInBook(p, k)
-  local _, _, map = mapOf(p, k)
-  return ns.BookMap.Art(map) ~= nil
-end
-
--- The map buttons (U267, the owner, 19 Nov 2026): the map in the book under the row, one row at a time (page.mapRow);
--- the same button again, or another row's, closes it. Where the game has no art for the zone, the game's map as before.
-function DP.ToggleMap(p, k)
-  local st, marks, map = mapOf(p, k)
-  if not ns.BookMap.Art(map) then return ns.QuestLists:Pin(st, p.qname, marks) end
-  local cur = p.page.mapRow
-  p.page.mapRow = not (cur and cur.id == p.id and cur.k == k) and { id = p.id, k = k } or nil
-  ns.Window:Refresh()
-end
+-- A reward's name in its quality's colour where that reads on every page (rare and up); the others in ink.
+local QUALITY = { [3] = "0070DD", [4] = "A335EE", [5] = "FF8000" }
 
 -- Each Adventurer's step on q's chain (U266): the first step they have not done, once they have started it (a step done
--- or in their log), you too. { [k] = { names } }, and who is on the quest or its chain (the map's faces).
+-- or in their log), you too. { [k] = { names } }, and who is on the quest or its chain.
 local function onSteps(f, q)
   local QL, at, who, me = ns.QuestLists, {}, {}, ns.Me()
   for name in pairs(f.members) do
@@ -107,33 +63,41 @@ local function onSteps(f, q)
   return at, who
 end
 
--- Opens the page at a dungeon or raid; Back returns to the page shown before (kept as it was). id: a quest whose row
--- opens (the dungeon quest log's rows, U213).
-function DP:Open(key, id)
+-- The first step of q not done, or nil.
+local function nextStep(q)
+  for k, x in ipairs(q.steps or {}) do if x.status ~= "done" then return k end end
+  return nil
+end
+
+-- Opens the page at a dungeon or raid; Back returns to the page shown before (kept as it was). id: a quest whose card
+-- opens on the Quests tab (the dungeon quest log's rows, U213), at its next step; k: that step (Back to the quest).
+function DP:Open(key, id, k)
   local W = ns.Window
   -- (Journey Admin's rows open it too while a fellowship is being founded: there is no page yet.)
   if not ns.Dungeon(key) or not ns.Fellowship:Current() then return end
-  local from = W:IsOpen() and W.current or nil
+  -- (Drawn where it is: in the book, or in a game window that holds the Dungeon page; any other opens the book.)
+  local shown = W:IsOpen() or (W.hosted ~= nil and W.hosted.pages.dungeon == true)
+  local from = shown and W.current or nil
   if from and from ~= "dungeon" then W.dungeonBack = from end
   W.dungeon = key
   local pf = W.pageFrames and W.pageFrames.dungeon
-  if pf then pf.who, pf.mapRow = nil, nil; pf.opened = id and { [id] = true } or {}; UI.ScrollsToTop(pf) end -- (its rows folded each time, U185)
-  if W:IsOpen() then
-    local turned = W.current ~= "dungeon"
+  if pf then
+    pf.who = nil
+    pf.opened = id and { [id] = true } or {} -- (its rows folded each time, U185; the quest it opens at open)
+    pf.tab = id and "quests" or "dungeon"
+    pf.pick = id and { id = id, k = k, auto = k == nil } or nil
+    UI.ScrollsToTop(pf)
+  end
+  if shown then
     W.page = "dungeon"
     W:Refresh()
-    if turned then W:TurnPage() end
+    if from ~= "dungeon" then W:TurnPage(from) end
   else
     W:Open("dungeon")
   end
 end
 
-function DP:Back()
-  local W = ns.Window
-  W.page = W.dungeonBack or "chapter"
-  W:Refresh()
-  W:TurnPage()
-end
+function DP:Back() ns.Window:ShowPage(ns.Window.dungeonBack or "chapter") end
 
 -- Every dungeon of the journey once, in its order (a bridge shown early stays in its own chapter): { key, d, n, role }.
 function DP.List(f)
@@ -185,65 +149,187 @@ function DP.Titles(ctx)
   return d[2], head .. "  ·  " .. levels
 end
 
--- Whether quest id's row is open on page: page.opened[id] (true or false, a click's), else page.openDefault.
-function DP.IsOpen(page, id)
-  local v = page.opened[id]
-  if v == nil then return page.openDefault == true end
-  return v
+-- Whether quest id's row is open on page: page.opened[id] (true or false, a click's).
+function DP.IsOpen(page, id) return page.opened[id] == true end
+
+-- A theme colour as hex, for a colour code inside a line of text.
+local function hexOf(role)
+  local r, g, b = Theme:RGBA(role)
+  return ("%02X%02X%02X"):format(r * 255, g * 255, b * 255)
 end
 
--- A step of a chain: its line, and its own Show on map under the row's (U259, the owner, 18 Nov 2026: "so that you
--- can see where you can pick prequests").
+-- The steps' names told apart where the game gives two the same name ("Explosive Consultation" twice, "The True
+-- Masters" six times: the check of 29 Nov 2026, shots 74, 75 and 101): from the second on, "(part 2)" and so on.
+-- names: the steps' names in order; returns them so.
+function DP.Parts(names)
+  local seen, out = {}, {}
+  for i, n in ipairs(names) do
+    seen[n] = (seen[n] or 0) + 1
+    out[i] = seen[n] > 1 and L.DQ_PART:format(n, seen[n]) or n
+  end
+  return out
+end
+-- A chain's steps' names (DP.Parts).
+local function stepNames(q)
+  local names = {}
+  for k, x in ipairs(q.steps or {}) do names[k] = x.name end
+  return DP.Parts(names)
+end
+
+-- A step of a chain in one line: its status icon, number, name and level; done grey, the next gold (U125).
+local function stepLine(QL, k, x, nextK, name)
+  name = name or x.name
+  local line = x.lvl and L.DQ_STEP_LVL:format(k, name, x.lvl) or L.DQ_STEP:format(k, name)
+  local color = k == nextK and Theme:HexFor(Theme.FIXED.amberText) or hexOf(x.status == "done" and "ink2" or "ink")
+  return ("|T%s:14:14|t |cff%s%s|r"):format((QL.STATUS[x.status] or QL.STATUS.no)[1], color, line)
+end
+
+-- Its level only while the quest is not open to lvl yet (U292, the owner, 21 Nov 2026: "Level 18, open from 13" on every
+-- row): "Opens at level 24", the level it can be taken from (a quest that starts inside: its level, as it is taken in
+-- the run). A chain's step has only its own quest level, not the one it opens at: nothing (its card said "Opens at
+-- level 33" under a chain that opens at 30, #32 of the check of 26 Nov 2026). In red: you cannot start it yet (the
+-- owner, 27 Nov 2026; DP.Locked, also for the dungeon quest log's row.at), behind the lock (UI.Warn: on the paper the red
+-- alone read as ink, the check of 29 Nov 2026, shot 97).
+function DP.Locked(text) return UI.Warn(text, ns.MARKS.locked) end
+local function levelText(st, inside, lvl)
+  local at = inside and st.lvl or st.min
+  if not at or (lvl and lvl >= at) then return nil end
+  return DP.Locked(L.DQ_OPENS_AT:format(at))
+end
+
+-- Your status in words, or the chosen Adventurer's; nil when it has none (U292: "Not yet" is never said).
+local function statusText(QL, q, who, me)
+  if (QL.STATUS[q.status] or QL.STATUS.no) == QL.STATUS.no then return nil end
+  return QL.StatusText(q.status, who ~= me and q.status == "log" and L.DQ_IN_LOG_OF:format(ns.Short(who)) or nil)
+end
+
+-- The parts that are there, joined: "In your log  ·  Opens at level 24" (nil parts left out).
+local function join(...)
+  local out = {}
+  for i = 1, select("#", ...) do local x = select(i, ...); if x and x ~= "" then out[#out + 1] = x end end
+  return table.concat(out, "  ·  ")
+end
+DP.Join = join
+
+-- The next quest of a dungeon (U292): a gold dot in place of the grey one; done and in-your-log rows keep their own.
+DP.NEXT_ICON = "Interface\\COMMON\\Indicator-Yellow"
+function DP.MarkNext(icon, status)
+  if status == "done" or status == "log" then return end
+  icon.next = true -- (DP.FillQuest clears it; the self-test reads it)
+  if not icon:SetTexture(DP.NEXT_ICON) then icon:SetTexture(ns.QuestLists.STATUS.no[1]) end
+end
+
+-- The picked one's background, and the pointer's.
+local function selectable(fr, h)
+  fr.hl = fr:CreateTexture(nil, "HIGHLIGHT")
+  fr.hl:SetColorTexture(1, 0.9, 0.6, 0.12)
+  fr.sel = fr:CreateTexture(nil, "BACKGROUND", nil, 1)
+  fr.sel:SetColorTexture(0.72, 0.53, 0.18, 0.22)
+  for _, t in ipairs({ fr.hl, fr.sel }) do
+    t:SetPoint("TOPLEFT", -4, 3); t:SetPoint("RIGHT", 4, 0); t:SetHeight(h)
+  end
+  fr.sel:Hide()
+end
+
+-- A step of a chain under its quest's row: one line, who is on it at its right (U266); a click picks it.
 local function stepRow(p, width)
-  local s = CreateFrame("Frame", nil, p)
-  s:SetWidth(width)
-  s.w = width
-  s.text = UI.WrapText(s, 12, "ink2", width - 30)
-  s.text:SetPoint("TOPLEFT")
-  -- (Its marks made on the click: the log's rows are open, and a refresh would make them for every step.)
-  s.pin = UI.RoundButton(s, 20, "quests", function() if s.st then DP.ToggleMap(p, s.k) end end)
-  s.pin.icon:SetSize(14, 14)
-  s.pin:SetPoint("TOPRIGHT", -1, 2)
-  UI.Tooltip(s.pin, function() return s.st and DP.MapInBook(p, s.k) and L.MAP_TIP or s.tip end)
-  -- Who is on this step (U266), left of its map button.
+  local s = CreateFrame("Button", nil, p)
+  s:SetSize(width, 18)
+  selectable(s, 22)
   s.faces = UI.Faces(s, 14)
-  s.faces:SetPoint("RIGHT", s.pin, "LEFT", -4, 0)
+  s.faces:SetPoint("RIGHT", -1, 0)
+  s.text = UI.Text(s, 12, "ink2")
+  s.text:SetPoint("LEFT"); s.text:SetWordWrap(false)
+  s:SetScript("OnClick", function() p.page.onStep(p, s.k) end)
   return s
 end
 
--- A quest's row, on the Dungeon page and in the dungeon quest log (U258, the owner, 18 Nov 2026: "the same structure
--- as in the dungeons page"), filled by DP.FillQuest. A click opens or folds it in place (U185; the check of 12 Nov
--- 2026: a link under each row made it three lines), what opens in its tooltip. page holds its open rows (DP.IsOpen).
+-- A quest's row, on the Dungeon page's Quests tab and in the dungeon quest log (U258), filled by DP.FillQuest; page
+-- holds what its rows share: onPick(row) and onStep(row, k) for the clicks, pick ({ id, k }: the one picked), opened
+-- (the chains folded open), fold (false: never opens; the log, whose click opens the Dungeon page).
 function DP.QuestRow(parent, width, page)
   local p = CreateFrame("Button", nil, parent)
   p:SetWidth(width)
   p.page = page
-  p:SetScript("OnClick", function()
-    page.opened[p.id] = not DP.IsOpen(page, p.id)
-    if GameTooltip:IsOwned(p) then GameTooltip:Hide() end -- (it said what the click did)
-    ns.Window:Refresh()
-  end)
-  UI.Tooltip(p, function() return p.tip end)
-  local hl = p:CreateTexture(nil, "HIGHLIGHT")
-  hl:SetPoint("TOPLEFT", -4, 3); hl:SetPoint("BOTTOMRIGHT", 4, -3); hl:SetColorTexture(1, 0.9, 0.6, 0.12)
+  p:SetScript("OnClick", function() page.onPick(p) end)
+  selectable(p, 24)
   -- Its status first (U125): done, in your log, not yet. A size up (U258, the owner: "very small and hard to read").
   p.icon = p:CreateTexture(nil, "ARTWORK")
   p.icon:SetSize(16, 16); p.icon:SetPoint("TOPLEFT", 0, -1)
-  p.title = UI.WrapText(p, 14, "ink", width - 70, "title")
+  p.title = UI.WrapText(p, 14, "ink", width - 46, "title")
   p.title:SetPoint("TOPLEFT", 22, 0)
-  -- Folded, its status, level and how far; opened, where it starts too (U160: on one line, they were two).
-  p.where = UI.WrapText(p, 12, "ink2", width - 70)   -- clear of the fold and the pin, like the title
+  -- Its status, level and how far along its chain (U185).
+  p.where = UI.WrapText(p, 12, "ink2", width - 46)
   p.where:SetPoint("TOPLEFT", p.title, "BOTTOMLEFT", 0, -2)
-  p.before = UI.WrapText(p, 12, "ink", width - 52)
   p.steps = UI.Pool(function() return stepRow(p, width - 22) end)
-  newPin(p)
   p.fold = p:CreateTexture(nil, "ARTWORK")
-  p.fold:SetSize(14, 14); p.fold:SetPoint("TOPRIGHT", p.pin, "TOPLEFT", -6, -1)
+  p.fold:SetSize(18, 18); p.fold:SetPoint("TOPRIGHT", 0, 1) -- (at 14 a tiny red square: the check of 29 Nov 2026, shot 74)
   -- The other Adventurers with it in their log (U266), as on the Together tab.
   p.faces = UI.Faces(p, 16)
-  p.faces:SetPoint("RIGHT", p.fold, "LEFT", -6, 0)
+  p.faces:SetPoint("TOPRIGHT", -20, 0)
   p.w = width
   return p
+end
+
+-- Fills a quest row (DP.QuestRow) with quest q (QL:Groups) and rowWho's status; inside: it starts in the dungeon (its
+-- level alone); lead: a part before the rest (a class quest's class); last: one after it (the log's "Ready for the
+-- run"); at: the level it opens at, from the log (its row.at), in place of its own. Opened (a chain), its steps under
+-- it. Returns its height.
+function DP.FillQuest(p, q, rowWho, inside, lead, last, at)
+  local QL, me, f, page = ns.QuestLists, ns.Me(), ns.Fellowship:Current(), p.page
+  p.id, p.qname, p.q, p.lead = q.id, q.name, q, lead
+  p.icon:SetTexture((QL.STATUS[q.status] or QL.STATUS.no)[1])
+  p.icon.next = nil
+  -- Faces: who else has it (U266); the title makes room for them.
+  local faces = {}
+  for _, n in ipairs(f and q.others or {}) do faces[#faces + 1] = ns.Quests:Face(f, n, q.start.zone) end
+  local fw = p.faces:Set(faces)
+  p.title:SetWidth(p.w - 46 - (fw > 0 and fw + 6 or 0))
+  local all = q.steps or {}
+  local nextK = nextStep(q)
+  local canOpen = page.fold ~= false and #all > 0
+  local open = canOpen and DP.IsOpen(page, q.id)
+  p.title:SetText(q.name)
+  local lvl = f and ns.Hero:Level(f, rowWho) or UnitLevel("player")
+  -- (A chain of one quest says nothing until it is done: "Step 1 of 1" read as noise, the check of 12 Nov 2026.)
+  local chain = #all > 1 and (nextK and L.DG_STEP_OF:format(nextK, #all) or L.DG_STEPS_DONE:format(#all))
+    or (#all == 1 and not nextK and L.DG_STEP_1_DONE or nil)
+  p.where:SetText(join(lead, statusText(QL, q, rowWho, me), at and DP.Locked(L.DQ_OPENS_AT:format(at)) or levelText(q.start, inside, lvl),
+    chain, last))
+  -- (Nothing to say: the name alone, U292. The game gives nil for no text: the check of 21 Nov 2026 17:39.)
+  local said = p.where:GetText()
+  local whereH = said and said ~= "" and p.where:GetStringHeight() + 4 or 0
+  p.where:SetShown(whereH > 0)
+  p.fold:SetShown(canOpen)
+  UI.SetFold(p.fold, open)
+  local pick = page.pick
+  local h = p.title:GetStringHeight() + whereH
+  p.hl:SetHeight(h + 6); p.sel:SetHeight(h + 6)
+  p.sel:SetShown(pick ~= nil and pick.id == q.id and pick.k == nil)
+  local n = 0
+  if open then
+    local stepsAt = f and onSteps(f, q) or {}
+    local names = stepNames(q)
+    for k, x in ipairs(all) do
+      local s = p.steps:Get(k)
+      if not s then break end
+      n = k
+      s.k = k
+      local sf = {}
+      for _, name in ipairs(stepsAt[k] or {}) do sf[#sf + 1] = ns.Quests:Face(f, name, x.start.zone) end
+      local sw = s.faces:Set(sf)
+      s.text:SetWidth(s:GetWidth() - (sw > 0 and sw + 6 or 0))
+      s.text:SetText(stepLine(QL, k, x, nextK, names[k]))
+      s.sel:SetShown(pick ~= nil and pick.id == q.id and pick.k == k)
+      s:ClearAllPoints(); s:SetPoint("TOPLEFT", 22, -(h + 4))
+      s:Show()
+      h = h + 4 + 18
+    end
+  end
+  p.steps:HideFrom(n + 1)
+  h = math.max(h, 24)
+  p:SetHeight(h)
+  return h
 end
 
 local function readyRow(pf, R, width)
@@ -255,9 +341,7 @@ local function readyRow(pf, R, width)
   local hl = r:CreateTexture(nil, "HIGHLIGHT")
   hl:SetAllPoints(); hl:SetColorTexture(1, 0.9, 0.6, 0.12)
   r.ring = UI.DotRing(r, 22, 12, 3)
-  r.ring:SetPoint("LEFT", 8, 0)
-  r.check = r:CreateTexture(nil, "OVERLAY")
-  r.check:SetSize(13, 13); r.check:SetPoint("CENTER", r.ring); r.check:SetTexture(READY_TEX)
+  r.ring:SetPoint("LEFT", 8, 0) -- (no tick on it: its line says Ready with its tick, the check of 29 Nov 2026, shot 82)
   r.line = UI.Text(r, 12, "ink")
   r.line:SetPoint("TOPLEFT", 40, -4); r.line:SetWordWrap(false)
   r.sub = UI.Text(r, 11, "ink2")
@@ -267,18 +351,183 @@ local function readyRow(pf, R, width)
   end, "plain", 11)
   r.remind:SetPoint("RIGHT", -2, 0)
   UI.Tooltip(r.remind, L.REMIND_TIP)
-  r:SetScript("OnClick", function() pf.who = r.name ~= ns.Me() and r.name or nil; W:Refresh() end)
+  -- Their quests with their status, on the Quests tab.
+  r:SetScript("OnClick", function()
+    pf.who = r.name ~= ns.Me() and r.name or nil
+    pf.tab, pf.pick = "quests", nil
+    W:Refresh()
+  end)
   return r
+end
+
+-- The card's place on the map (its marks and zone): where the quest's chain and the picked starts (QuestLists:Marks,
+-- k: that step glowing), and where the picked is handed in, unnumbered.
+local function cardMap(q, k, it)
+  local QL = ns.QuestLists
+  local st = it.start or {}
+  local list = QL:Marks(q, k)
+  if st.hmap and st.hx and st.hy then
+    local item = { name = it.name, status = it.status, hand = true }
+    local near
+    for _, m in ipairs(list) do
+      if m.map == st.hmap and math.abs(m.st.x - st.hx) < 1 and math.abs(m.st.y - st.hy) < 1 then near = m end
+    end
+    if near then table.insert(near.items, item)
+    else list[#list + 1] = { st = { by = st.hand, x = st.hx, y = st.hy }, map = st.hmap, items = { item }, done = it.status == "done" } end
+  end
+  local at = list[list.focus or 1]
+  return st, list, at and at.map or QL:MapOf(st), at
+end
+DP.CardMap = cardMap
+
+-- Show on map, where the book draws no map for the card: the game's map with our marks (in Part of the game the map
+-- window's own, U313).
+local function showOnMap(q, k, it)
+  local st, list = cardMap(q, k, it)
+  ns.QuestLists:Pin(st, q.name, list)
+end
+
+local CARD_PARTS = { "DQ_CARD_OBJ", "DQ_CARD_START", "DQ_CARD_HAND", "DQ_CARD_REWARDS", "DQ_CARD_WHO" }
+
+local function buildCard(pf, width)
+  pf.cscroll = UI.Scroll(pf.right)
+  pf.cscroll:SetAllPoints()
+  local C = pf.cscroll.child
+  local c = { heads = {}, texts = {} }
+  c.name = UI.WrapText(C, 18, "ink", width, "title")
+  c.line = UI.WrapText(C, 12, "ink2", width)
+  for i, key in ipairs(CARD_PARTS) do
+    c.heads[i] = UI.SectionHeader(C, width)
+    c.heads[i]:SetText(L[key])
+    c.texts[i] = UI.WrapText(C, 13, "ink", width)
+  end
+  c.items = UI.Pool(function()
+    local r = CreateFrame("Frame", nil, C)
+    r:SetSize(width, 22)
+    r:EnableMouse(true)
+    r.icon = r:CreateTexture(nil, "ARTWORK")
+    r.icon:SetSize(20, 20); r.icon:SetPoint("LEFT")
+    r.name = UI.Text(r, 13, "ink")
+    r.name:SetPoint("LEFT", 26, 0); r.name:SetWidth(width - 30); r.name:SetWordWrap(false)
+    r:SetScript("OnEnter", function()
+      if not (r.id and GameTooltip.SetItemByID) then return end
+      GameTooltip:SetOwner(r, "ANCHOR_RIGHT"); GameTooltip:SetItemByID(r.id); GameTooltip:Show()
+    end)
+    r:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    return r
+  end)
+  c.faces = UI.Faces(C, 18)
+  c.map = UI.TextButton(C, L.DG_WAYPOINT, function() if c.q then showOnMap(c.q, c.k, c.it) end end, "primary", 12)
+  UI.Tooltip(c.map, L.DQ_CARD_MAP_TIP)
+  pf.card = c
+end
+
+-- The picked quest (k: its chain's step k) on the right page: its status, objective, where it starts and is handed in,
+-- rewards, who has it, and Show on map with the map in the book under it.
+local function fillCard(pf, f, q, k, who, inside)
+  local QL, me, c = ns.QuestLists, ns.Me(), pf.card
+  local s = UI.Stack(pf.cscroll.child)
+  local x = k and q.steps and q.steps[k]
+  local it = x or q
+  local st = it.start or {}
+  c.q, c.k, c.it = q, k, it
+  c.name:SetText(x and stepNames(q)[k] or it.name)
+  s:Place(c.name, c.name:GetStringHeight(), 4)
+  local lvl = ns.Hero:Level(f, who)
+  local steps = q.steps and #q.steps or 0
+  -- (No "Step 1 of 1": a chain of one quest, as its row in the list, #31 of the check of 26 Nov 2026.)
+  c.line:SetText(join(x and steps > 1 and L.DG_STEP_OF:format(k, steps) or nil, statusText(QL, it, who, me),
+    levelText(st, not x and inside, lvl)))
+  local said = c.line:GetText()
+  c.line:SetShown(said ~= nil and said ~= "")
+  if c.line:IsShown() then s:Place(c.line, c.line:GetStringHeight(), 2) end
+  -- Who has it: on this step (a step's), else on the quest or its chain.
+  local at, onIt = onSteps(f, q)
+  local names = x and (at[k] or {}) or onIt
+  -- The map in the book first, under the name: in sight with the click on a quest, nothing to press (the owner,
+  -- 30 Nov 2026: "That should be on by default so you see it immediately", as the Quests page's). Not made in combat
+  -- (CLAUDE.md): Show on map stands in until the fight ends and the page is drawn again.
+  local _, list, map, focus = cardMap(q, k, it)
+  local can, mh = #list > 0 or QL:CanPin(st), 0
+  if can and not c.mapCard and ns.BookMap.Art(map) then
+    if not ns.Combat:InCombat() then c.mapCard = ns.BookMap.New(pf.cscroll.child, c.name:GetWidth())
+    elseif not c.mapWaits then c.mapWaits = true; ns.Combat:AfterCombat(function() c.mapWaits = nil; ns.Window:Refresh() end) end
+  end
+  if can and c.mapCard then
+    mh = c.mapCard:Fill({ map = map, title = q.name, marks = list, who = names,
+      open = function() QL:Pin(st, q.name, list) end, target = focus and { st = focus.st, map = focus.map } or nil })
+    if mh > 0 then s:Skip(6); s:Place(c.mapCard, mh, 4) end
+  end
+  if c.mapCard and mh == 0 then c.mapCard:Hide() end
+  local rewards = {}
+  if st.xp then rewards[#rewards + 1] = L.DQ_CARD_XP:format(st.xp) end
+  if st.rwc and st.rw and #st.rw > 1 then rewards[#rewards + 1] = L.DQ_CARD_CHOOSE end
+  local said2 = {}
+  for _, n in ipairs(names) do said2[#said2 + 1] = n == me and L.YOU_LABEL or ns.Short(n) end
+  local texts = { st.obj, QL.WhereText(st), st.hand and QL.HandText(st), table.concat(rewards, "  ·  "), table.concat(said2, ", ") }
+  local items = (st.rw and #st.rw > 0) and st.rw or {}
+  local nItems = 0
+  for i = 1, #CARD_PARTS do
+    local t = texts[i]
+    local on = (t ~= nil and t ~= "") or (i == 4 and #items > 0)
+    c.heads[i]:SetShown(on); c.texts[i]:SetShown(on and t ~= nil and t ~= "")
+    if on then
+      s:Skip(4)
+      s:Place(c.heads[i], 29, 2)
+      if i == 5 then
+        local fl = {}
+        for _, n in ipairs(names) do fl[#fl + 1] = ns.Quests:Face(f, n, st.zone) end
+        local fw = c.faces:Set(fl)
+        c.texts[i]:SetWidth(c.name:GetWidth() - fw - 6)
+        c.texts[i]:SetText(t)
+        -- (The names beside the faces, from their top: a long list wraps under them, not over the next part.)
+        c.texts[i]:ClearAllPoints(); c.texts[i]:SetPoint("TOPLEFT", c.faces, "TOPRIGHT", 6, -3)
+        s:Place(c.faces, math.max(18, c.texts[i]:GetStringHeight() + 3), 4)
+      elseif c.texts[i]:IsShown() then
+        c.texts[i]:SetText(t)
+        s:Place(c.texts[i], c.texts[i]:GetStringHeight(), 4)
+      end
+      if i == 4 then
+        for j, rw in ipairs(items) do
+          local r = c.items:Get(j)
+          if not r then break end
+          nItems = j
+          r.id = rw[1]
+          local icon = ns.Hero.ItemIcon(rw[1])
+          r.icon:SetShown(icon ~= nil)
+          if icon then r.icon:SetTexture(icon) end
+          local hex = QUALITY[rw[3]]
+          r.name:SetText(hex and ("|cff%s%s|r"):format(hex, rw[2]) or rw[2])
+          s:Place(r, 22, 2)
+        end
+      end
+    end
+  end
+  c.items:HideFrom(nItems + 1)
+  c.faces:SetShown(c.heads[5]:IsShown())
+  -- Show on map where the book has no map for it (no art for the zone in this game, or in combat till it ends).
+  c.map:SetShown(can and mh == 0)
+  if c.map:IsShown() then s:Skip(8); s:Place(c.map, c.map:GetHeight(), 8) end
+  pf.cscroll:SetContentHeight(s.y + 8)
 end
 
 local function build(pf)
   local W = ns.Window
   local width = W.PAGE_W - 8
-  -- Left page: Back, then what the dungeon is; Find group at the foot.
-  pf.back = UI.TextButton(pf.left, L.DG_BACK, function() DP:Back() end, "link", 13)
-  pf.back:SetPoint("TOPLEFT")
+  pf.tab = "dungeon"
+  pf.opened = {}
+  -- Left page: Back and the tabs, then the tab's part; Find group at the foot of The dungeon.
+  -- (In ink at 15, beside the tabs' words: at 13 in the links' ink it was the smallest, faintest word on the sheet, the
+  -- check of 29 Nov 2026, shots 73, 77 and 220.)
+  pf.back = UI.TextButton(pf.left, L.DG_BACK, function() DP:Back() end, "link", 15)
+  Theme:TextColor(pf.back.text, "ink")
+  pf.back:SetPoint("TOPLEFT", 0, -8)
+  local bw = math.ceil(pf.back:GetWidth()) + 12
+  pf.tabs = UI.Tabs(pf.left, { { L.DG_TAB_DUNGEON, "dungeon", "dungeons" }, { L.NAV_QUESTS, "quests", "quests" } },
+    function() return pf.tab end, function(v) pf.tab = v; W:Refresh() end, width - bw)
+  pf.tabs:SetPoint("TOPLEFT", bw, 0)
   pf.lscroll = UI.Scroll(pf.left)
-  pf.lscroll:SetPoint("TOPLEFT", 0, -26); pf.lscroll:SetPoint("BOTTOMRIGHT", 0, FOOT_H + 6)
+  pf.lscroll:SetPoint("TOPLEFT", 0, -TOP); pf.lscroll:SetPoint("BOTTOMRIGHT", 0, FOOT_H + 6)
   local Lc = pf.lscroll.child
   pf.pic = CreateFrame("Frame", nil, Lc)
   pf.pic:SetSize(width, PIC_H)
@@ -316,8 +565,11 @@ local function build(pf)
   end, "plain", 12)
   UI.Tooltip(pf.way, function() return pf.wayTip end)
 
-  -- Right page: the room for its quests (or when a later dungeon comes), who is ready, the quests.
+  -- Right page of The dungeon: the room for its quests (or when a later dungeon comes), who is ready.
   pf.rscroll = UI.Scroll(pf.right)
+  -- A page that ends early ends in its sketch (the owner's style guide pick, 28 Nov 2026 evening; shot 219: in the map
+  -- window the right half stayed bare).
+  pf.art = UI.PageArt(pf.rscroll, "Quest")
   pf.rscroll:SetAllPoints()
   local R = pf.rscroll.child
   pf.later = UI.WrapText(R, 14, "ink", width, "book")
@@ -349,16 +601,33 @@ local function build(pf)
   pf.showWho = UI.TextButton(pf.rings, "", function() pf.whoOpen = not pf.whoOpen; W:Refresh() end, "link", 12)
   pf.showWho:SetPoint("RIGHT", -2, 0)
   pf.readyRows = UI.Pool(function() return readyRow(pf, R, width) end)
-  pf.whoNote = UI.WrapText(R, 11, "ink2", width)
+  pf.raidNone = UI.SketchLine(R, width, "EmptySince")
+  pf.raidNone:SetText(L.DG_RAID_NONE)
+
+  -- Quests: the list on the left, the card on the right.
+  pf.qscroll = UI.Scroll(pf.left)
+  pf.qscroll:SetPoint("TOPLEFT", 0, -TOP); pf.qscroll:SetPoint("BOTTOMRIGHT")
+  local Q = pf.qscroll.child
+  -- Another Adventurer's statuses (Who is ready): a click shows yours again.
+  pf.whoNote = UI.TextButton(Q, "", function() pf.who = nil; W:Refresh() end, "link", 12)
   pf.secs = {}
-  for i = 1, #DP.GROUPS do pf.secs[i] = UI.SectionHeader(R, width) end
+  for i = 1, #DP.GROUPS do pf.secs[i] = UI.SectionHeader(Q, width) end
   -- Class quests (the owner, 14 Nov 2026): yours, and the other Adventurers' classes' with the tick.
-  pf.classHead = UI.SectionHeader(R, width)
-  pf.classAll = UI.LabeledCheck(R, width, L.DQ_CLASS_ALL, L.DQ_CLASS_ALL_TIP,
+  pf.classHead = UI.SectionHeader(Q, width)
+  pf.classAll = UI.LabeledCheck(Q, width, L.DQ_CLASS_ALL, L.DQ_CLASS_ALL_TIP,
     function() return pf.classOthers end, function(v) pf.classOthers = v; W:Refresh() end)
-  pf.opened = {}
-  pf.quests = UI.Pool(function() return DP.QuestRow(R, width, pf) end)
-  pf.none = UI.SketchLine(R, width, "EmptySince")
+  -- A click on a row picks it and opens its chain (or folds it, picked already); a step picks the step.
+  function pf.onPick(p)
+    local cur = pf.pick
+    if cur and cur.id == p.id and cur.k == nil then pf.opened[p.id] = not DP.IsOpen(pf, p.id) or nil
+    else pf.opened[p.id] = true end
+    pf.pick = { id = p.id }
+    W:Refresh()
+  end
+  function pf.onStep(p, k) pf.pick = { id = p.id, k = k }; W:Refresh() end
+  pf.quests = UI.Pool(function() return DP.QuestRow(Q, width, pf) end)
+  pf.none = UI.SketchLine(Q, width, "EmptySince")
+  buildCard(pf, width)
 end
 
 -- Left page: picture, story, bosses, who cleared it, and the foot.
@@ -397,9 +666,14 @@ local function refreshLeft(pf, f, key, ctx)
     for _, name in ipairs(counted) do if Cl:Killed(f, key, name)[b.tok] then n = n + 1 end end
     kills[i], any = n, any or n > 0
   end
+  -- Over four in two columns, row by row (the Deadmines' eight showed three above the page's foot: the check of 29 Nov
+  -- 2026 19:18, shots 80, 82, 147); the list scrolls with "More below" where even that is too long.
+  local cols = #bosses > 4 and 2 or 1
+  local colW = (width - (cols - 1) * 12) / cols
   for i, b in ipairs(bosses) do
     local row = pf.bosses:Get(i)
     if not row then break end
+    row:SetWidth(colW); row.name:SetWidth(colW - 20 - 64)
     local n = kills[i]
     row.mark:SetMark(n > 0 and "done" or nil)
     row.name:SetText(b.name)
@@ -408,7 +682,11 @@ local function refreshLeft(pf, f, key, ctx)
     -- (the owner, 14 Nov 2026): the check alone says everyone was there; a count only when someone was not.
     local all = n >= #counted
     row.n:SetText(n > 0 and (all and "" or L.DG_BOSS_KILLS:format(n, #counted)) or (any and L.DQ_NOT_YET or ""))
-    s:Place(row, 18, 2)
+    if cols == 2 and i % 2 == 0 then
+      row:ClearAllPoints(); row:SetPoint("TOPLEFT", pf.lscroll.child, "TOPLEFT", colW + 12, -(s.y - 20)); row:Show()
+    else
+      s:Place(row, 18, 2)
+    end
   end
   pf.bosses:HideFrom(#bosses + 1)
   pf.bossNone:SetShown(#bosses == 0)
@@ -447,18 +725,27 @@ local function refreshRoom(pf, f, me, r, key)
   local Room = ns.Room
   local ours = key ~= nil and not ns.Journey:Cleared(f, key) and #ns.QuestLists:DungeonQuests(f, key) > 0
   local mine = ours and Room:Chapter(f, me) or nil
+  -- Each other Adventurer's answer in plain words, those with the same one on one line (the check of 29 Nov 2026, shot
+  -- 86: "Brannic: to 24.7, hand in until ..." three times, the same).
   local others = {}
   if ours and pf.everyone then
-    for _, n in ipairs(ns.Fellowship:Members(f)) do
-      local x = n ~= me and not ns.Journey:Away(f, n) and Room:Chapter(f, n)
+    local said, order = {}, {}
+    -- (Those who count: not the Fallen or Friends of the fellowship, whom no cap holds; the audit of 1 Dec 2026.)
+    for _, n in ipairs(ns.Journey:Counted(f)) do
+      local x = n ~= me and Room:Chapter(f, n)
       if x then
-        others[#others + 1] = x.stop and L.ROOM_HERO_STOP:format(ns.Short(n), Room.One(x.to), Room.StopAt(x.stop))
-          or L.ROOM_HERO:format(ns.Short(n), Room.One(x.to))
+        local what = x.stop and Room.StopAt(x.stop) or ""
+        if not said[what] then said[what] = {}; order[#order + 1] = what end
+        table.insert(said[what], n)
       end
+    end
+    for _, what in ipairs(order) do
+      local who = ns.Quests.NameList(said[what])
+      others[#others + 1] = what ~= "" and L.ROOM_HERO_STOP:format(who, what) or L.ROOM_HERO:format(who)
     end
   end
   local show = mine ~= nil or #others > 0
-  -- (No heading: the answer is the heading, GLOSSARY "Stop questing".)
+  -- (No heading: the answer is the heading, GLOSSARY "Stop point".)
   pf.roomAll:SetShown(show)
   pf.room:SetShown(show and mine ~= nil)
   pf.roomHeroes:SetShown(show and #others > 0)
@@ -521,7 +808,6 @@ local function refreshReady(pf, f, key, ctx, r)
     row.name = x.name
     local ok = x.r and x.r.ready
     row.ring:Set(Rd.Share(x.r), ok and "gold" or "B8742A")
-    row.check:SetShown(ok == true)
     row.line:SetText(Rd.Line(x.name, x.r))
     local subs = { Rd.Shares(x.r) }
     if not x.online then subs[#subs + 1] = L.RD_AS_OF:format(ns.TimeAgo(Hr:LastSeen(f, x.name))) end
@@ -539,188 +825,103 @@ local function refreshReady(pf, f, key, ctx, r)
   pf.readyRows:HideFrom(shown + 1)
 end
 
--- A theme colour as hex, for a colour code inside a line of text.
-local function hexOf(role)
-  local r, g, b = Theme:RGBA(role)
-  return ("%02X%02X%02X"):format(r * 255, g * 255, b * 255)
-end
-
--- A step of a chain in one line: its number, name and level, where it starts; done grey, the next gold (U125).
-local function stepLine(QL, k, x, nextK)
-  local line = x.lvl and L.DQ_STEP_LVL:format(k, x.name, x.lvl) or L.DQ_STEP:format(k, x.name)
-  local s = x.start
-  if s.by or s.item or s.zone or s.inside then line = line .. "  ·  " .. QL.WhereText(s) end
-  local color = k == nextK and x.status ~= "done" and Theme:HexFor(Theme.FIXED.amberText) or hexOf(x.status == "done" and "ink2" or "ink")
-  return ("|T%s:14:14|t |cff%s%s|r"):format((QL.STATUS[x.status] or QL.STATUS.no)[1], color, line)
-end
-
--- Its level, with the level it can be taken from: "Level 17" alone read as "not before 17" (the owner, 10 Nov 2026).
--- Not for a quest that starts inside: it is taken in the run (the owner, 12 Nov 2026: "Only chains").
-local function levelText(st, inside)
-  if not st.lvl then return nil end
-  return not inside and st.min and st.min < st.lvl and L.DQ_LEVEL_FROM:format(st.lvl, st.min) or L.DQ_LEVEL:format(st.lvl)
-end
-
--- Your status in words, or the chosen Adventurer's.
-local function statusText(QL, q, who, me)
-  return QL.StatusText(q.status, who ~= me and q.status == "log" and L.DQ_IN_LOG_OF:format(ns.Short(who)) or nil)
-end
-
--- A quest's line, opened: its status first (the answer; its icon is before the name), where it starts, its level (who
--- else has it: the row's faces, U266).
-local function questLine(QL, q, who, me, inside)
-  local parts = { statusText(QL, q, who, me), QL.WhereText(q.start) }
-  parts[#parts + 1] = levelText(q.start, inside)
-  return table.concat(parts, "  ·  ")
-end
-
--- Fills a quest row (DP.QuestRow) with quest q (QL:Groups) and rowWho's status; inside: it starts in the dungeon (its
--- level alone); lead: a part before the rest (a class quest's class); last: one after it (the log's "Ready for the
--- run"). Folded (U185, the owner, 12 Nov 2026): its status, level and how far along its chain. Opened: where it starts,
--- and its chain's steps under "First, the quest before it" (U258), each with where it starts and its own Show on map
--- (U259). Returns its height.
-function DP.FillQuest(p, q, rowWho, inside, lead, last)
-  local QL, me, f = ns.QuestLists, ns.Me(), ns.Fellowship:Current()
-  p.id, p.qname, p.q = q.id, q.name, q
-  p.icon:SetTexture((QL.STATUS[q.status] or QL.STATUS.no)[1])
-  -- Faces: who else has it (U266); the title makes room for them.
-  local faces = {}
-  for _, n in ipairs(f and q.others or {}) do faces[#faces + 1] = ns.Quests:Face(f, n, q.start.zone) end
-  local fw = p.faces:Set(faces)
-  p.title:SetWidth(p.w - 70 - (fw > 0 and fw + 6 or 0))
-  local stepsAt, who = {}, {}
-  if f then stepsAt, who = onSteps(f, q) end
-  local st, all = q.start, q.steps or {}
-  local nextK
-  for k, x in ipairs(all) do if not nextK and x.status ~= "done" then nextK = k end end
-  -- (A quest that starts inside has nothing more to open: its heading says where.)
-  local canOpen = #all > 0 or not st.inside
-  local open = canOpen and DP.IsOpen(p.page, q.id)
-  p.title:SetText(q.name)
-  if not open then
-    local parts = { statusText(QL, q, rowWho, me), levelText(st, inside) }
-    if lead then table.insert(parts, 1, lead) end
-    -- (A chain of one quest says nothing until it is done: "Step 1 of 1" read as noise, the check of 12 Nov 2026.)
-    if #all > 1 then parts[#parts + 1] = nextK and L.DG_STEP_OF:format(nextK, #all) or L.DG_STEPS_DONE:format(#all)
-    elseif #all == 1 and not nextK then parts[#parts + 1] = L.DG_STEP_1_DONE end
-    parts[#parts + 1] = last
-    p.where:SetText(table.concat(parts, "  ·  "))
-  else
-    p.where:SetText((lead and lead .. "  ·  " or "") .. questLine(QL, q, rowWho, me, inside) .. (last and "  ·  " .. last or ""))
-  end
-  local label = #all > 1 and L.DG_SHOW_STEPS:format(#all) or (#all == 1 and L.DG_SHOW_STEP_1 or L.DG_SHOW_WHERE)
-  p:EnableMouse(canOpen)
-  p.fold:SetShown(canOpen)
-  p.fold:SetTexture(UI.FOLD_ICON[not open])
-  p.tip = canOpen and (open and L.DG_HIDE_STEPS or label) or nil
-  setPin(p, q)
-  local h, n, steps = p.title:GetStringHeight() + p.where:GetStringHeight() + 4, 0, open and #all > 0
-  p.before:SetShown(steps)
-  if steps then
-    p.before:SetText(#all == 1 and L.DQ_BEFORE_1 or L.DQ_BEFORE_N:format(#all))
-    p.before:ClearAllPoints(); p.before:SetPoint("TOPLEFT", 22, -(h + 4))
-    h = h + 4 + p.before:GetStringHeight()
-    for k, x in ipairs(all) do
-      local s = p.steps:Get(k)
-      if not s then break end
-      n = k
-      s.text:SetText(stepLine(QL, k, x, nextK))
-      -- Its own mark glowing, the chain's others with it; with no spot, Questie's map of its zone.
-      s.st, s.q, s.k = x.start, q, k
-      s.tip = x.start.x and x.start.y and L.DQ_PIN_TIP_STEP:format(k) or L.DQ_PIN_TIP_QUESTIE
-      s.pin:SetShown(QL:CanPin(x.start))
-      local sf = {}
-      for _, name in ipairs(stepsAt[k] or {}) do sf[#sf + 1] = ns.Quests:Face(f, name, x.start.zone) end
-      local sw = s.faces:Set(sf)
-      s.faces:ClearAllPoints(); s.faces:SetPoint("TOPRIGHT", s.pin:IsShown() and -26 or -1, 1)
-      s.text:SetWidth(s.w - 30 - (sw > 0 and sw + 4 or 0))
-      local sh = math.max(s.text:GetStringHeight(), 18)
-      s:SetHeight(sh)
-      s:ClearAllPoints(); s:SetPoint("TOPLEFT", 22, -(h + 4))
-      s:Show()
-      h = h + 4 + sh
-    end
-  end
-  p.steps:HideFrom(n + 1)
-  -- The map in the book under the row (U267), when its map button or a step's opened it.
-  local m = p.page.mapRow
-  local ch = 0
-  if m and m.id == q.id and (open or not m.k) then
-    -- (Not made in combat, CLAUDE.md: the book is drawn again when the fight ends.)
-    if not p.card and ns.Combat:InCombat() then
-      if not p.cardWaits then p.cardWaits = true; ns.Combat:AfterCombat(function() p.cardWaits = nil; ns.Window:Refresh() end) end
-    elseif not p.card then
-      p.card = ns.BookMap.New(p, p.w - 22)
-    end
-    local mst, marks, map, at = mapOf(p, m.k)
-    ch = p.card and p.card:Fill({ map = map, title = q.name, marks = marks or {}, who = who,
-      open = function() QL:Pin(mst, q.name, marks) end, target = at and { st = at.st, map = at.map } or nil }) or 0
-  end
-  if ch > 0 then
-    p.card:ClearAllPoints(); p.card:SetPoint("TOPLEFT", 22, -(h + 8))
-    h = h + 8 + ch
-  elseif p.card then
-    p.card:Hide()
-  end
-  h = math.max(h, 24)
-  p:SetHeight(h)
-  return h
-end
-
--- The quests under their headings, with the chosen Adventurer's status.
-local function refreshQuests(pf, f, key, r)
+-- The Quests tab: the quests under their headings with the chosen Adventurer's status on the left, the picked one's
+-- card on the right. Nothing picked yet (or a quest no longer listed): your next quest, at its next step.
+local function refreshQuests(pf, f, key)
   local QL = ns.QuestLists
   local me = ns.Me()
   local who = pf.who and f.members[pf.who] and pf.who or me
+  local r = UI.Stack(pf.qscroll.child)
   local g = QL:Groups(f, key, who)
   pf.whoNote:SetShown(g ~= nil and who ~= me)
-  if g and who ~= me then
-    pf.whoNote:SetText(L.RD_SHOWING:format(ns.Short(who)))
-    r:Place(pf.whoNote, pf.whoNote:GetStringHeight(), 4)
+  if pf.whoNote:IsShown() then
+    pf.whoNote:SetLabel(L.RD_SHOWING:format(ns.Short(who)))
+    r:Place(pf.whoNote, pf.whoNote:GetHeight(), 4)
   end
   pf.none:SetShown(g == nil)
   if not g then
-    local raid = ns.Raid(ns.BaseKey(key))
-    pf.none:SetText(raid and L.DG_RAID_NONE or (ns.DUNGEON_QUESTS[ns.BaseKey(key)] and L.DQ_OTHER_SIDE_LONG or L.DQ_NO_LIST_LONG))
+    pf.none:SetText(ns.DUNGEON_QUESTS[ns.BaseKey(key)] and L.DQ_OTHER_SIDE_LONG or L.DQ_NO_LIST_LONG)
     r:Skip(6)
     r:Place(pf.none, pf.none.h, 8)
   end
-  local nq, shown = 0, 0
-  -- A quest's short row (DP.FillQuest) with rowWho's status; lead: a part before the rest (a class quest's class).
-  local function place(q, rowWho, inside, lead)
-    local p = pf.quests:Get(nq + 1)
-    if not p then return end
-    nq = nq + 1
-    r:Place(p, DP.FillQuest(p, q, rowWho, inside, lead), 8)
-  end
-  local function heading(sec, icon, text)
-    shown = shown + 1
-    sec:SetText(("%s  %d. %s"):format(icon, shown, text))
-    r:Skip(4)
-    r:Place(sec, 29, 4)
-  end
+  -- Every row in order: { q, rowWho, inside, lead }; the next is the first not done and open to them (U292; class
+  -- quests are a guide and never it).
+  local lvl = ns.Hero:Level(f, who)
+  local list, nextQ = {}, nil
+  local secs = {}
   for i, grp in ipairs(DP.GROUPS) do
-    local quests = g and g[grp[1]] or {}
-    pf.secs[i]:SetShown(#quests > 0)
-    if #quests > 0 then heading(pf.secs[i], grp[3], L[grp[2]]) end
-    for _, q in ipairs(quests) do place(q, who, grp[1] == "inside") end
+    secs[i] = g and g[grp[1]] or {}
+    for _, q in ipairs(secs[i]) do
+      local inside = grp[1] == "inside"
+      list[#list + 1] = { q = q, who = who, inside = inside, sec = i }
+      local at = (not inside and q.start.min) or q.start.lvl
+      if not nextQ and q.status ~= "done" and not (at and lvl < at) then nextQ = q end
+    end
   end
   -- Class quests (the owner, 14 Nov 2026): a guide after the others, never counted for ready. Those of the shown
   -- Adventurer's class; the tick adds the other Adventurers' classes', each naming who can take it.
   local rows, others = QL:ClassRows(f, key, who, pf.classOthers)
-  pf.classHead:SetShown(#rows > 0 or others > 0)
-  pf.classAll:SetShown(others > 0)
-  if pf.classHead:IsShown() then heading(pf.classHead, CLASS_ICON, L.DQ_CLASS_HEAD) end
-  if others > 0 then pf.classAll:Refresh(); r:Place(pf.classAll, 24, 4) end
   for _, x in ipairs(rows) do
     local cls = ns.Hero:ClassName(f, x.names[1])
     local hex = ns.ClassHex(x.class, Theme:Current().light)
     cls = hex and ("|cff%s%s|r"):format(hex, cls) or cls
     local names = {}
     for _, n in ipairs(x.names) do names[#names + 1] = n == me and L.YOU_LABEL or ns.Short(n) end
-    place(x, x.names[1], x.start.inside == true, x.mine and L.DQ_CLASS_QUEST:format(cls) or L.DQ_CLASS_FOR:format(cls, table.concat(names, ", ")))
+    list[#list + 1] = { q = x, who = x.names[1], inside = x.start.inside == true, class = true,
+      lead = x.mine and L.DQ_CLASS_QUEST:format(cls) or L.DQ_CLASS_FOR:format(cls, table.concat(names, ", ")) }
   end
+  -- The pick: kept while its quest is listed; else the next quest. Auto: at its next step, its chain open.
+  local picked
+  for _, e in ipairs(list) do if pf.pick and e.q.id == pf.pick.id then picked = e end end
+  if not picked then
+    local q = nextQ or (list[1] and list[1].q)
+    for _, e in ipairs(list) do if e.q == q then picked = e end end
+    pf.pick = picked and { id = picked.q.id, auto = true } or nil
+  end
+  if pf.pick and pf.pick.auto then
+    pf.pick.auto = nil
+    pf.pick.k = nextStep(picked.q)
+    if picked.q.steps and #picked.q.steps > 0 then pf.opened[picked.q.id] = true end
+  end
+  local nq, shown = 0, 0
+  local function heading(sec, icon, text)
+    shown = shown + 1
+    sec:SetText(("%s  %d. %s"):format(icon, shown, text))
+    r:Skip(4)
+    r:Place(sec, 29, 4)
+  end
+  local function place(e)
+    local p = pf.quests:Get(nq + 1)
+    if not p then return end
+    nq = nq + 1
+    r:Place(p, DP.FillQuest(p, e.q, e.who, e.inside, e.lead), 8)
+    if e.q == nextQ then DP.MarkNext(p.icon, e.q.status) end
+  end
+  for i, grp in ipairs(DP.GROUPS) do
+    pf.secs[i]:SetShown(#secs[i] > 0)
+    if #secs[i] > 0 then heading(pf.secs[i], grp[3], L[grp[2]]) end
+    for _, e in ipairs(list) do if e.sec == i then place(e) end end
+  end
+  pf.classHead:SetShown(#rows > 0 or others > 0)
+  pf.classAll:SetShown(others > 0)
+  if pf.classHead:IsShown() then heading(pf.classHead, CLASS_ICON, L.DQ_CLASS_HEAD) end
+  if others > 0 then pf.classAll:Refresh(); r:Place(pf.classAll, 24, 4) end
+  for _, e in ipairs(list) do if e.class then place(e) end end
   pf.quests:HideFrom(nq + 1)
+  pf.qscroll:SetContentHeight(r.y + 8)
+  -- The card.
+  local c = pf.card
+  local on = picked ~= nil
+  c.name:SetShown(on); c.map:SetShown(on)
+  if not on then
+    for i = 1, #CARD_PARTS do c.heads[i]:Hide(); c.texts[i]:Hide() end
+    c.line:Hide(); c.faces:Hide(); c.items:HideFrom(1)
+    if c.mapCard then c.mapCard:Hide() end
+    c.q = nil
+    pf.cscroll:SetContentHeight(0)
+    return
+  end
+  fillCard(pf, f, picked.q, pf.pick.k, picked.who, picked.inside)
 end
 
 local function refresh(pf, ctx)
@@ -728,6 +929,19 @@ local function refresh(pf, ctx)
   if not f or not key or not ns.Dungeon(key) then return end
   DP.key = key
   if pf.who and not f.members[pf.who] then pf.who = nil end
+  -- A raid has no quest list: no tabs, its page alone.
+  local raid = ns.Raid(ns.BaseKey(key)) ~= nil
+  if raid then pf.tab = "dungeon" end
+  pf.tabs:SetShown(not raid)
+  pf.tabs:Refresh()
+  local quests = pf.tab == "quests"
+  pf.lscroll:SetShown(not quests); pf.rscroll:SetShown(not quests)
+  pf.qscroll:SetShown(quests); pf.cscroll:SetShown(quests)
+  pf.art:Hide()
+  if quests then
+    pf.group:Hide(); pf.way:Hide()
+    return refreshQuests(pf, f, key)
+  end
   refreshLeft(pf, f, key, ctx)
   local r = UI.Stack(pf.rscroll.child)
   local x = DP.Placed(f, key)
@@ -747,8 +961,11 @@ local function refresh(pf, ctx)
   refreshRoom(pf, f, ctx.me, r, x ~= nil and x.n == ns.Journey:CurrentIndex(f) and x.key or nil)
   if later then pf.readyHead:Hide(); pf.rings:Hide(); pf.pickLine:Hide(); pf.readyRows:HideFrom(1)
   else refreshReady(pf, f, key, ctx, r) end
-  refreshQuests(pf, f, key, r)
+  -- A raid: no quest list, so no Quests tab; where its attunements are, not an empty page.
+  pf.raidNone:SetShown(raid)
+  if raid then r:Skip(6); r:Place(pf.raidNone, pf.raidNone.h, 8) end
   pf.rscroll:SetContentHeight(r.y + 8)
+  pf.art:Fit(r.y)
 end
 
 -- On the flat sheet (the owner, 8 Nov 2026): its title runs across both halves, so one paper with no spine, as

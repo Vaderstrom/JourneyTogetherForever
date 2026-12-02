@@ -5,11 +5,11 @@
 -- elsewhere. Where the game gives no art for the zone there is no map (Fill returns 0).
 local _, ns = ...
 local L = ns.L
-local UI, Theme = ns.UI, ns.Theme
+local UI = ns.UI
 local BM = {}
 ns.BookMap = BM
 
-local MARK, FACE, FOOT = 22, 18, 30
+local MARK, FACE, FOOT = 32, 18, 30 -- (MARK: 26 read small, the check of 29 Nov 2026, shot 76)
 
 -- The art of map: its first layer ({ layerWidth, layerHeight, tileWidth, tileHeight }) and its tiles' files, or nil.
 function BM.Art(map)
@@ -22,6 +22,17 @@ function BM.Art(map)
   return l, files
 end
 
+-- The parts of map the player has explored ({ textureWidth, textureHeight, offsetX, offsetY, isShownByMouseOver,
+-- fileDataIDs }, in the art layer's pixels), or nil. The game's map draws them over the zone's art, which is blank
+-- parchment where nobody explored (WoW Forever's Redridge was empty in the middle: the check of 28 Nov 2026).
+function BM.Explored(map)
+  if not (map and C_MapExplorationInfo and C_MapExplorationInfo.GetExploredMapTextures) then return nil end
+  local ok, list = pcall(C_MapExplorationInfo.GetExploredMapTextures, map)
+  return ok and type(list) == "table" and list or nil
+end
+-- The file's size for an explored part's last tile: the next power of two, from 16 (as the game's map works it out).
+local function fileSize(px) local f = 16 while f < px do f = f * 2 end return f end
+
 -- Who is not on the map: "Elsewhere: Brannic, Darkshore · Mira, offline" (you left out), or "". Someone online in the
 -- map's zone without a spot (an addon too old to answer, or no answer yet) is left out: they are not elsewhere.
 function BM.Elsewhere(f, names, map)
@@ -30,7 +41,7 @@ function BM.Elsewhere(f, names, map)
   local here = info and type(info.name) == "string" and not ns.Secret(info.name) and info.name:lower()
   for _, name in ipairs(names) do
     local h = f.heroes and f.heroes[name]
-    local zone = h and type(h.zone) == "string" and h.zone ~= "" and not ns.Secret(h.zone) and h.zone
+    local zone = h and type(h.zone) == "string" and not ns.Secret(h.zone) and h.zone ~= "" and h.zone
     if name ~= ns.Me() and not ns.Spots:Spot(name, map) then
       if not Hr:Online(f, name) then out[#out + 1] = L.MAP_ELSE_OFF:format(ns.Short(name))
       elseif not zone then out[#out + 1] = ns.Short(name)
@@ -46,7 +57,8 @@ local function markTip(m)
   GameTooltip:SetOwner(m, "ANCHOR_RIGHT")
   GameTooltip:SetText(m.card.o.title or "", 1, 0.82, 0)
   for _, it in ipairs(at.items) do
-    if it.k then GameTooltip:AddLine(L.DQ_STEP:format(it.k, it.name), 1, 1, 1) end
+    if it.k then GameTooltip:AddLine(L.DQ_STEP:format(it.k, it.name), 1, 1, 1)
+    elseif it.hand then GameTooltip:AddLine(L.DQ_HAND_MARK:format(it.name), 1, 1, 1) end
   end
   if at.st.by or at.st.zone then GameTooltip:AddLine(ns.QuestLists.PlaceLine(at.st), 1, 1, 1) end
   GameTooltip:AddLine(L.MAP_BOOK_MARK_TIP, 0.85, 0.8, 0.7, true)
@@ -67,13 +79,13 @@ function BM.New(parent, width)
   card.edge:SetFrameLevel(card.view:GetFrameLevel() + 6)
   card.edge:EnableMouse(false)
   card.tiles = UI.Pool(function() return card.view:CreateTexture(nil, "BACKGROUND") end)
+  card.over = UI.Pool(function() return card.view:CreateTexture(nil, "BACKGROUND", nil, 1) end) -- (explored parts)
   card.marks = UI.Pool(function()
     local m = CreateFrame("Button", nil, card.view)
     m:SetSize(MARK, MARK)
     m:SetFrameLevel(card.view:GetFrameLevel() + 2)
     m.card = card
-    m.ring = m:CreateTexture(nil, "ARTWORK")
-    m.ring:SetAllPoints(); m.ring:SetTexture(ns.MEDIA .. "MedallionRing")
+    m.cross = ns.MapMark.Cross(m, MARK)
     m.num = UI.Text(m, 11, nil, "title")
     m.num:SetFont(m.num:GetFont(), 11, "OUTLINE")
     m.num:SetTextColor(1, 1, 1)
@@ -104,6 +116,8 @@ function BM.New(parent, width)
     local o = self.o
     if not o then return end
     if o.open then return o.open() end
+    -- (In the map window's Quests tab: its own Map, our marks on it, and Back to the quest, U363.)
+    if ns.GameWindows:MarksOnMap(o.marks or {}, o.title, o.map) then return end
     if #(o.marks or {}) > 0 and ns.MapMark:Show(o.marks, o.title) then return end
     if not InCombatLockdown() then ns.MapMark:Open(o.map) end
   end
@@ -120,7 +134,7 @@ function BM.New(parent, width)
         if not b then break end
         n = n + 1
         b:SetWho(f, name)
-        b:ClearAllPoints(); b:SetPoint("CENTER", self.view, "TOPLEFT", x * self.w, -y * self.h)
+        b:ClearAllPoints(); b:SetPoint("CENTER", self.view, "TOPLEFT", x * self.w, -y * (self.fullH or self.h))
         b:Show()
       end
     end
@@ -137,12 +151,14 @@ function BM.New(parent, width)
     self.view:SetSize(self.w, self.h)
     local cols = math.ceil(layer.layerWidth / layer.tileWidth)
     local tw, th = layer.tileWidth * s, layer.tileHeight * s
-    local n = 0
+    local n, drawn = 0, 0
     for i, file in ipairs(files) do
       local t = self.tiles:Get(i)
       if not t then break end
       if t:SetTexture(file) == false then
         if i == 1 then self:Hide() return 0 end -- (no art in this client)
+      else
+        drawn = math.floor((i - 1) / cols) + 1
       end
       n = i
       t:SetSize(tw, th)
@@ -150,6 +166,40 @@ function BM.New(parent, width)
       t:Show()
     end
     self.tiles:HideFrom(n + 1)
+    -- The edge round the art the game drew: where its last rows have no file in this client, the frame ran on below
+    -- the map (the check of 29 Nov 2026 19:18, shot 95). The marks keep the whole zone's places.
+    local full = self.h
+    self.fullH = full
+    if drawn > 0 and drawn * th < self.h then self.h = math.floor(drawn * th + 0.5); self.view:SetHeight(self.h) end
+    -- The explored parts over it, laid out as the game's map lays them out (MapExplorationPinMixin): tiles of the
+    -- layer's tile size, the last of each row and column cut from its smaller file; those shown only under the mouse
+    -- left out.
+    local k, TW, TH = 0, layer.tileWidth, layer.tileHeight
+    for _, e in ipairs(BM.Explored(o.map) or {}) do
+      local ids, ew, eh = e.fileDataIDs, e.textureWidth or 0, e.textureHeight or 0
+      if not e.isShownByMouseOver and type(ids) == "table" and ew > 0 and eh > 0 then
+        local wide, tall = math.ceil(ew / TW), math.ceil(eh / TH)
+        for j = 1, tall do
+          local ph = j < tall and TH or (eh % TH == 0 and TH or eh % TH)
+          local fh = j < tall and TH or fileSize(ph)
+          for i = 1, wide do
+            local t = ids[(j - 1) * wide + i] and self.over:Get(k + 1)
+            if t then
+              k = k + 1
+              local pw = i < wide and TW or (ew % TW == 0 and TW or ew % TW)
+              local fw = i < wide and TW or fileSize(pw)
+              t:SetTexture(ids[(j - 1) * wide + i])
+              t:SetTexCoord(0, pw / fw, 0, ph / fh)
+              t:SetSize(pw * s, ph * s)
+              t:ClearAllPoints()
+              t:SetPoint("TOPLEFT", self.view, "TOPLEFT", ((e.offsetX or 0) + TW * (i - 1)) * s, -((e.offsetY or 0) + TH * (j - 1)) * s)
+              t:Show()
+            end
+          end
+        end
+      end
+    end
+    self.over:HideFrom(k + 1)
     -- Our marks: the next one gold, the done ones faded.
     local nm = 0
     for _, at in ipairs(o.marks or {}) do
@@ -159,9 +209,12 @@ function BM.New(parent, width)
         nm = nm + 1
         m.at = at
         m.num:SetText(ns.MapMark.Label(at.items))
-        m.ring:SetVertexColor(Theme:RGBA(at.next and "gold" or "FFFFFF"))
+        if at.next then m.cross:SetColor(1, 0.85, 0.35) else m.cross:SetColor(1, 1, 1) end
         m:SetAlpha(at.done and 0.5 or 1)
-        m:ClearAllPoints(); m:SetPoint("CENTER", self.view, "TOPLEFT", at.st.x / 100 * self.w, -at.st.y / 100 * self.h)
+        -- (Whole, inside the edge with its number: one on the zone's foot was cut in half, shot 95.)
+        local x = ns.Clamp(at.st.x / 100 * self.w, MARK / 2, self.w - MARK / 2)
+        local y = ns.Clamp(at.st.y / 100 * full, MARK / 2, self.h - MARK / 2 - 8)
+        m:ClearAllPoints(); m:SetPoint("CENTER", self.view, "TOPLEFT", x, -y)
         m:Show()
       end
     end

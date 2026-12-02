@@ -23,6 +23,7 @@ function C:Reset()
   -- Challenges (SPEC §9, 31 Oct 2026): none by default; they combine. lives: the shared lives chosen (nil: what the
   -- size suggests); gold: Pauper's limit (nil: 10).
   self.challenges, self.lives, self.pvp, self.gold = {}, nil, nil, nil
+  self.skipGroup = nil -- Invite your group (U283): ticked at first
   self.solo = false -- On your own (U272): Create for one
 end
 
@@ -194,7 +195,7 @@ local function chalRow(parent, w, key, onClick, onHover)
   r.name:SetPoint("TOPLEFT", 24, -4)
   r.sub = UI.WrapText(r, 11, nil, w - 26, "book")
   r.sub:SetPoint("TOPLEFT", r.name, "BOTTOMLEFT", 0, -2)
-  Theme:TextColor(r.sub, "chipText", 0.8)
+  Theme:TextColor(r.sub, "chipText") -- (whole: at 0.8 the small line read grey on the dark banner, the check of 29 Nov 2026, shot 20)
   r:SetScript("OnClick", function() ns.Sound("choose"); onClick() end)
   r:SetScript("OnEnter", function(self) onHover(self) end)
   r:SetScript("OnLeave", function() onHover(nil) end)
@@ -227,7 +228,7 @@ local function chalNumber(parent, w, onDown, onUp, getText, getNote)
   f.stepper, f.up, f.down = s, s.up, s.down
   f.note = UI.Text(f, 11, nil, "book")
   f.note:SetPoint("TOPLEFT", s, "BOTTOMLEFT", 0, -2); f.note:SetWidth(w)
-  Theme:TextColor(f.note, "chipText", 0.8)
+  Theme:TextColor(f.note, "chipText") -- (whole, as the rows' lines: shot 20)
   function f:Refresh() s:Refresh(); self.note:SetText(getNote()) end
   return f
 end
@@ -296,6 +297,11 @@ function C:Create()
     challenges = self:Challenges() })
 end
 
+-- The steps' rows, compact enough for the page under the book's own title (W:PlaceTitle: under the parchment's
+-- printed band since the check of 29 Nov 2026): the play styles' tiles, the journeys' five together as high as three.
+local STYLE_H = 98
+-- The foot of each page kept for Back and Next (and Welcome on step 1).
+local FOOT_H = 30
 local ROLES = { { L.ROLE_TANK, "Tank" }, { L.ROLE_HEALER, "Healer" }, { L.ROLE_DPS, "DPS" } }
 ns.ROLE_CHOICES = ROLES
 
@@ -341,6 +347,7 @@ local function roadView(parent, width)
   v.stats = UI.Text(v, 13, "ink", "book")
   v.stats:SetPoint("TOPLEFT", 0, -(below + 8))
   v.scroll = UI.Scroll(v)
+  v.scroll.countMore = true -- (a chapter a row: "2 more below" over Invite your group, the check of 29 Nov 2026 19:18, shot 21)
   v.scroll:SetPoint("TOPLEFT", 0, -(below + 32)); v.scroll:SetPoint("BOTTOMRIGHT")
   v.rows = UI.Pool(function()
     local r = CreateFrame("Frame", nil, v.scroll.child)
@@ -412,14 +419,13 @@ local function build(pf)
   local width = W.PAGE_W_WIDE
   local left, right = pf.left, pf.right
   local function go(key) C:Goto(key); W:Refresh() end
+  -- The way back to Welcome at the left page's foot, where Back is from step 2 on (at its top it lay on the parchment's
+  -- printed band; the title is the book's own now, under the band: W:PlaceTitle, the check of 29 Nov 2026).
   pf.back = UI.TextButton(left, L.BACK_WELCOME, function() W.startView = "welcome"; W:Refresh() end, "link", 13)
-  pf.back:SetPoint("TOPLEFT", 0, 4)
-  local head = UI.Heading(left, width, L.FOUND, L.CREATE_SUB, 20)
-  head:SetPoint("TOPLEFT", 0, -22)
-  pf.head = head
+  pf.back:SetPoint("BOTTOMLEFT", 0, 4)
   -- Step strip: 1 Fellowship  2 Play style  3 Journey  (4 Chapters)  4 Review; placed on refresh.
   pf.steps = {}
-  pf.stepY = head:GetHeight() + 26
+  pf.stepY = 0
   for i = 1, #C.STEPS_OWN do
     local s = CreateFrame("Frame", nil, left)
     s:SetHeight(24)
@@ -432,16 +438,16 @@ local function build(pf)
     s.label:SetPoint("LEFT", s.disc, "RIGHT", 6, 0)
     pf.steps[i] = s
   end
-  local top = head:GetHeight() + 62
+  local top = 34
 
   -- One frame per step on each page: the left above Back, the right above Next.
   pf.body, pf.side = {}, {}
   for _, key in ipairs(C.STEPS_OWN) do
     local b = CreateFrame("Frame", nil, left)
-    b:SetPoint("TOPLEFT", 0, -top); b:SetPoint("BOTTOMRIGHT", 0, 44)
+    b:SetPoint("TOPLEFT", 0, -top); b:SetPoint("BOTTOMRIGHT", 0, FOOT_H)
     pf.body[key] = b
     local r = CreateFrame("Frame", nil, right)
-    r:SetPoint("TOPLEFT"); r:SetPoint("BOTTOMRIGHT", 0, 44)
+    r:SetPoint("TOPLEFT"); r:SetPoint("BOTTOMRIGHT", 0, FOOT_H)
     pf.side[key] = r
   end
 
@@ -450,10 +456,10 @@ local function build(pf)
   local intro = UI.WrapText(s1, 14, "ink", width, "book")
   intro:SetPoint("TOPLEFT")
   intro:SetText(L.CREATE_INTRO)
-  local y = intro:GetStringHeight() + 14
+  local y = intro:GetStringHeight() + 10
   local nameLabel = UI.Text(s1, 13, "ink2")
   nameLabel:SetPoint("TOPLEFT", 0, -y); nameLabel:SetText(L.NAME)
-  pf.name = UI.EditBox(s1, width, 48, L.NAME_PLACEHOLDER)
+  pf.name = UI.EditBox(s1, width, 48) -- (its placeholder: the name it gets, set in refresh)
   pf.name:SetPoint("TOPLEFT", 0, -(y + 18))
   pf.name.edit:HookScript("OnTextChanged", function() C.name = pf.name:GetText(); if pf.pname then pf.pname:SetText(fellowshipName()) end end)
   y = y + 58
@@ -464,11 +470,11 @@ local function build(pf)
   rLabel:SetPoint("TOPLEFT", 0, -(y + math.floor(pf.role:GetHeight() / 2) - 7)); rLabel:SetText(L.YOUR_ROLE)
   -- How many will you be? It only sets rules; anyone can still be invited (and the Leader is told when the
   -- fellowship grows into another size).
-  y = y + pf.role:GetHeight() + 12
+  y = y + pf.role:GetHeight() + 8
   local sizeLabel = UI.Text(s1, 13, "ink")
   sizeLabel:SetPoint("TOPLEFT", 0, -y); sizeLabel:SetText(L.SIZE_PICK)
   y = y + 22
-  local cw, ch = math.floor((width - 10) / 2), 48
+  local cw, ch = math.floor((width - 10) / 2), 44
   pf.sizes = {}
   for i, key in ipairs(ns.Rules.SIZE_ORDER) do
     local card = UI.Card(s1, "line", "Button")
@@ -492,7 +498,7 @@ local function build(pf)
     end)
     pf.sizes[i] = card
   end
-  y = y + 2 * ch + 8 + 10
+  y = y + 2 * ch + 8 + 6
   pf.sizeNote = UI.WrapText(s1, 12, "ink2", width)
   pf.sizeNote:SetPoint("TOPLEFT", 0, -y)
   pf.sizeNote:SetText(L.SIZE_NOTE)
@@ -528,10 +534,10 @@ local function build(pf)
   pf.stylePick:SetPoint("TOPLEFT"); pf.stylePick:SetText(L.STYLE_PICK)
   pf.styles = {}
   for i, key in ipairs(ns.Rules.STYLE_ORDER) do
-    local tile = UI.PictureTile(s2, width, 112, function(tex, w, h) ns.Pages:SetChapterArt(tex, STYLE_ART[key], w, h, 0.5) end,
-      function() C.rules = ns.Rules.WithStyle(C.rules, key); W:Refresh() end)
+    local tile = UI.PictureTile(s2, width, STYLE_H, function(tex, w, h) ns.Pages:SetChapterArt(tex, STYLE_ART[key], w, h, 0.5) end,
+      function() C.rules = ns.Rules.WithStyle(C.rules, key); W:Refresh() end, nil, true)
     tile:Set(L["STYLE_" .. key:upper()], L["STYLE_" .. key:upper() .. "_TEXT"])
-    tile:SetPoint("TOPLEFT", 0, -(26 + (i - 1) * 120))
+    tile:SetPoint("TOPLEFT", 0, -(26 + (i - 1) * (STYLE_H + 6)))
     tile.key = key
     -- The strip along the top, like the journey tiles' chapters: the levels of the example chapter.
     tile.cells = {}
@@ -596,7 +602,7 @@ local function build(pf)
   pf.rulesLeft = UI.Scroll(pf.body.style)
   pf.rulesLeft:SetPoint("TOPLEFT", 0, -24); pf.rulesLeft:SetPoint("BOTTOMRIGHT")
   pf.rulesRight = UI.Scroll(right)
-  pf.rulesRight:SetPoint("TOPLEFT"); pf.rulesRight:SetPoint("BOTTOMRIGHT", 0, 44)
+  pf.rulesRight:SetPoint("TOPLEFT"); pf.rulesRight:SetPoint("BOTTOMRIGHT", 0, FOOT_H)
   pf.form = UI.RulesForm(pf.rulesLeft.child, pf.rulesRight.child, width - 10, {
     get = function() return C.rules end,
     set = function(k, v) C.rules[k] = v end,
@@ -616,12 +622,12 @@ local function build(pf)
   pf.presets = {}
   -- Five tiles end where the three style tiles of step 2 end, above Back (Forever and Classic since 6 Nov 2026).
   local tileKeys = { "forever", "classic", "short", "long", "own" }
-  local tileH = math.floor((352 - (#tileKeys - 1) * 6) / #tileKeys)
+  local tileH = math.floor((3 * STYLE_H + 2 * 6 - (#tileKeys - 1) * 6) / #tileKeys)
   for i, key in ipairs(tileKeys) do
     local own = key == "own"
     local P = ns.PRESETS[key] or { title = L.PRESET_OWN, text = L.PRESET_OWN_TEXT }
     local tile = UI.PictureTile(s3, width, tileH, function(tex, w, h) ns.Pages:SetChapterArt(tex, PRESET_ART[own and "scratch" or key], w, h, 0.5) end,
-      function() if own then C:ChooseOwn() else C:ChoosePreset(key) end W:Refresh() end)
+      function() if own then C:ChooseOwn() else C:ChoosePreset(key) end W:Refresh() end, nil, true)
     -- (The count is the journey's own: with the Prologue, Classic has 15 chapters; the tile said 14.)
     local chapters = own and { { floor = 15, cap = 60 } } or ns.BuildJourney(key).chapters
     tile.count = #chapters
@@ -767,7 +773,7 @@ local function build(pf)
     local nameH = math.max(60, 22 + p.name:GetStringHeight() + 8)
     p.rule:ClearAllPoints(); p.rule:SetPoint("TOPLEFT", 0, -nameH)
     p.note:SetShown(row.tipNote ~= nil)
-    p.note:SetText(row.tipNote or "")
+    p.note:SetText(row.tipNote and UI.Warn(row.tipNote) or "") -- (red words on the paper after their mark, Q2)
     p.note:ClearAllPoints(); p.note:SetPoint("TOPLEFT", p.rule, "BOTTOMLEFT", 0, -12)
     p.chosen:SetShown(self.chosenLine ~= nil)
     p.chosen:SetText(self.chosenLine and L.CHAL_CHOSEN:format(self.chosenLine) or "")
@@ -791,21 +797,21 @@ local function build(pf)
   pf.reviewName:SetPoint("TOPLEFT", 68, -44); pf.reviewName:SetWidth(width - 68)
   pf.reviewLine = UI.Text(s4, 13, "ink2")
   pf.reviewLine:SetPoint("TOPLEFT", pf.reviewName, "BOTTOMLEFT", 0, -6)
-  rHead, pf.changeRules = section(L.REVIEW_RULES, "style", 104)
+  rHead, pf.changeRules = section(L.REVIEW_RULES, "style", 92)
   pf.reviewStyle = UI.Text(s4, 15, "ink", "book")
-  pf.reviewStyle:SetPoint("TOPLEFT", 0, -142)
+  pf.reviewStyle:SetPoint("TOPLEFT", 0, -128)
   pf.reviewRows = {}
   for i = 1, 7 do
     local k = UI.Text(s4, 12, "ink2")
-    k:SetPoint("TOPLEFT", 0, -(170 + (i - 1) * 22))
+    k:SetPoint("TOPLEFT", 0, -(152 + (i - 1) * 18))
     local v = UI.Text(s4, 13, "ink")
-    v:SetPoint("TOPLEFT", 170, -(170 + (i - 1) * 22)); v:SetWidth(width - 170)
+    v:SetPoint("TOPLEFT", 170, -(152 + (i - 1) * 18)); v:SetWidth(width - 170)
     pf.reviewRows[i] = { k = k, v = v }
   end
   -- The challenges (or None), under the rules' seven rows.
-  pf.chalHead, pf.changeChal = section(L.REVIEW_CHALLENGES, "challenges", 330)
+  pf.chalHead, pf.changeChal = section(L.REVIEW_CHALLENGES, "challenges", 280) -- (placed again by refresh)
   pf.reviewChal = UI.WrapText(s4, 13, "ink", width, "book")
-  pf.reviewChal:SetPoint("TOPLEFT", 0, -366)
+  pf.reviewChal:SetPoint("TOPLEFT", 0, -316)
   -- On your own (U272): no fellowship or rules to review; how a journey of one goes, the challenges under it.
   pf.groupOnly = { fHead, pf.changeFellowship, pf.reviewCrest, pf.reviewName, pf.reviewLine, rHead, pf.changeRules, pf.reviewStyle }
   pf.soloHead = UI.SectionHeader(s4, width)
@@ -821,6 +827,8 @@ local function build(pf)
   pf.create = UI.TextButton(right, L.CREATE, function()
     W.page = C.solo and "chapter" or "heroes"
     if not C:Create() then return end
+    -- Invite your group (U283, SPEC §4.2): the party or raid, as soon as the fellowship is made.
+    if not C.solo and not C.skipGroup then ns.Fellowship:InviteGroup() end
     C:Reset()
     W.startView = "welcome"
     W:Refresh()
@@ -828,6 +836,10 @@ local function build(pf)
     ns.News:ShowIfDue()
   end, "primary", 14)
   pf.create:SetPoint("BOTTOMRIGHT", 0, 0)
+  -- In a party or raid, Invite your group (3) under it, ticked at first (U283).
+  pf.groupInvite = UI.LabeledCheck(right, 300, L.INVITE_GROUP_T, L.INVITE_GROUP_CREATE_TIP,
+    function() return not C.skipGroup end, function(on) C.skipGroup = not on or nil end)
+  pf.groupInvite:SetPoint("BOTTOMRIGHT", pf.create, "TOPRIGHT", 0, 6)
 end
 
 local function refresh(pf)
@@ -835,8 +847,6 @@ local function refresh(pf)
   C.step = ns.Clamp(C.step, 1, #steps)
   local step, key = C.step, C:StepKey()
   local width = ns.Window.PAGE_W_WIDE
-  if C.solo then pf.head:Set(L.SOLO, #steps == 4 and L.SOLO_SUB_4 or L.SOLO_SUB)
-  else pf.head:Set(L.FOUND, #steps == 6 and L.CREATE_SUB_6 or L.CREATE_SUB) end
   -- Six steps (Your own journey): each label as wide as it is, with the room left shared out (an even sixth cut
   -- "Challenges" into the next disc). Up to five: even slots.
   local even, widths, total = #steps <= 5, {}, 0
@@ -870,6 +880,9 @@ local function refresh(pf)
 
   -- Step 1.
   if pf.name:GetText() ~= C.name then pf.name:SetText(C.name) end
+  -- Empty, it shows the name the fellowship gets, as the banner beside it does (it showed "The Lion's Oath" there:
+  -- the check of 26 Nov 2026).
+  pf.name.placeholder:SetText(L.DEFAULT_FELLOWSHIP_NAME:format(myName()))
   pf.role:Refresh()
   for _, card in ipairs(pf.sizes) do
     local on = card.key == C.size
@@ -895,11 +908,28 @@ local function refresh(pf)
   pf.rulesLeft:SetShown(fine); pf.rulesRight:SetShown(fine)
   if key == "style" and not fine then
     pf.styleName:SetText(styleName(style))
+    local used = {}
     for k, lv in ipairs(C.LevelKinds(C.rules)) do
+      used[lv.kind] = true
       local cell = pf.levelCells[k]
-      if cell then cell.fill:SetColorTexture(Theme:RGBA(KIND_COLOR[lv.kind], 0.95)) end
+      if cell then
+        cell.fill:SetColorTexture(Theme:RGBA(KIND_COLOR[lv.kind], 0.95))
+        -- (White on the pale Below the floor could hardly be read: ink there, the check of 26 Nov 2026.)
+        local below = lv.kind == "below"
+        cell.n:SetTextColor(Theme:RGBA(below and "ink" or "white"))
+        cell.n:SetShadowOffset(below and 0 or 1, below and 0 or -1)
+      end
     end
-    for _, item in ipairs(pf.levelKey) do item.sw:SetColorTexture(Theme:RGBA(KIND_COLOR[item.kind], 0.95)) end
+    -- The key names only the kinds this strip has (Together showed Slack with no slack cell: the check of 26 Nov 2026).
+    local i = 0
+    for _, item in ipairs(pf.levelKey) do
+      item:SetShown(used[item.kind] == true)
+      if used[item.kind] then
+        item:ClearAllPoints(); item:SetPoint("TOPLEFT", (i % 3) * width / 3, -(138 + math.floor(i / 3) * 20))
+        item.sw:SetColorTexture(Theme:RGBA(KIND_COLOR[item.kind], 0.95))
+        i = i + 1
+      end
+    end
     pf.styleSummary:SetText(ns.Rules.Summary(C.rules))
   end
   if fine then pf.form:Refresh() end
@@ -942,6 +972,8 @@ local function refresh(pf)
           local sub = (included and L.CHAL_WITH_IRONMAN:format(Ch:Name("ironman"))) or blocked
             or (k == "oneclass" and on and chosen and L.CHAL_CLASS_YOURS:format(Ch.ClassName(chosen.oneclass))) or nil
           r.sub:SetText(sub or ""); r.sub:SetShown(sub ~= nil)
+          -- (With Ironman's or why not: also on the row's hover, so it can go where the cloth is short.)
+          r.spare = sub and (included or blocked) and 2 + r.sub:GetStringHeight() or nil
           -- The tooltip: the rule as it would be now (the lives, the gold, your class).
           local v = (k == "hardcore" and C.pvp and "pvp") or (k == "shared" and C:Lives()) or (k == "pauper" and C:Gold())
             or (k == "oneclass" and ns.Fellowship:MyInfo().class) or true
@@ -964,6 +996,16 @@ local function refresh(pf)
       -- run past the cloth.
       local room = (b:GetHeight() or 0) - BANNER_HEAD - BANNER_PAD - BANNER_TAIL
       local tight = room > 0 and sum > room
+      -- Still more than the cloth holds, closed up (the page heads under the printed band left it less, the check of
+      -- 29 Nov 2026 19:18): the lines under a name that its hover also tells go, With Ironman's and why not.
+      if tight then
+        local close = 0
+        for i in ipairs(b.rows) do if hs[i] then close = close + hs[i] - 2 end end
+        for i, r in ipairs(b.rows) do
+          if close <= room then break end
+          if hs[i] and r.spare then r.sub:Hide(); hs[i] = hs[i] - r.spare; close = close - r.spare end
+        end
+      end
       local y = BANNER_HEAD + BANNER_PAD
       for i, r in ipairs(b.rows) do
         if hs[i] then
@@ -980,7 +1022,8 @@ local function refresh(pf)
     -- Many chosen (13 can go together): the rows close up, as the banners' do, so the notes stay above Next.
     local count = 0
     for _, k in ipairs(Ch.LIST) do if chosen and chosen[k] then count = count + 1 end end
-    local rh, rgap = count > 8 and 22 or CHOSEN_H, count > 8 and 0 or 2
+    -- (20 since the check of 29 Nov 2026 19:18: the page heads under the printed band left less room.)
+    local rh, rgap = count > 8 and 20 or CHOSEN_H, count > 8 and 0 or 2
     local n = 0
     for _, k in ipairs(Ch.LIST) do
       local it = chosen and chosen[k] and pf.chalItems:Get(n + 1)
@@ -999,9 +1042,11 @@ local function refresh(pf)
     pf.chalItems:HideFrom(n + 1)
     pf.chalList:SetHeight(math.max(1, n * (rh + rgap)))
     local above = chosen and pf.chalList or pf.chalText
-    local held = chosen and (chosen.oneclass or chosen.nohealers)
+    -- (Only the ones chosen: it named both with One class only alone, the check of 26 Nov 2026.)
+    local held = chosen and (chosen.oneclass and chosen.nohealers and L.CHAL_NOTE_HELD
+      or chosen.oneclass and L.CHAL_NOTE_HELD_CLASS or chosen.nohealers and L.CHAL_NOTE_HELD_HEALERS)
     local note = C.solo and L.CHAL_NOTE_SOLO or L.CHAL_NOTE
-    pf.chalNote:SetText(held and (note .. " " .. L.CHAL_NOTE_HELD) or note)
+    pf.chalNote:SetText(held and (note .. " " .. held) or note)
     pf.chalLater:SetText(C.solo and L.CHAL_LATER_SOLO or L.CHAL_LATER)
     pf.chalIntro:SetText(C.solo and L.CHAL_INTRO_SOLO or L.CHAL_INTRO)
     pf.chalNote:SetShown(chosen ~= nil)
@@ -1028,7 +1073,7 @@ local function refresh(pf)
     pf.reviewStyle:SetText(rv.style)
     for _, w in ipairs(pf.groupOnly) do w:SetShown(not C.solo) end
     pf.soloHead:SetShown(C.solo); pf.soloText:SetShown(C.solo)
-    local cy = C.solo and 38 + pf.soloText:GetStringHeight() + 24 or 330
+    local cy = C.solo and 38 + pf.soloText:GetStringHeight() + 24 or 280
     pf.chalHead:ClearAllPoints(); pf.chalHead:SetPoint("TOPLEFT", 0, -cy)
     pf.reviewChal:ClearAllPoints(); pf.reviewChal:SetPoint("TOPLEFT", 0, -(cy + 36))
     for i, row in ipairs(pf.reviewRows) do
@@ -1041,10 +1086,24 @@ local function refresh(pf)
   end
 
   pf.prev:SetShown(step > 1)
+  pf.back:SetShown(step == 1)
   pf.next:SetShown(step < #steps)
   pf.create:SetShown(key == "review")
   pf.create:SetLabel(C.solo and L.SOLO_START or L.CREATE)
+  local nGroup = key == "review" and not C.solo and #ns.Fellowship:GroupInvitees(nil) or 0
+  pf.groupInvite:SetShown(nGroup > 0)
+  if nGroup > 0 then
+    pf.groupInvite.label:SetText(L.INVITE_GROUP:format(nGroup))
+    pf.groupInvite:SetWidth(pf.groupInvite.label:GetStringWidth() + 26)
+    pf.groupInvite:Refresh()
+  end
+  -- The review's right page ends above Invite your group where it shows (the journey's last chapter ran under it: the
+  -- check of 29 Nov 2026, shot 21).
+  local rv = pf.side.review
+  rv:ClearAllPoints(); rv:SetPoint("TOPLEFT"); rv:SetPoint("BOTTOMRIGHT", 0, FOOT_H + (nGroup > 0 and 30 or 0))
 end
 
-ns.Pages:Register({ id = "create", label = L.TITLE_CREATE, header = "none", build = build, refresh = refresh,
-  title = function() return L.TITLE_CREATE, L.ADDON_NAME end })
+-- The book's own title on the left page (it was the page's own heading, on the parchment's printed band: the check of
+-- 29 Nov 2026, shots 3-24): Create a fellowship or On your own; the step strip under it counts the steps.
+ns.Pages:Register({ id = "create", label = L.TITLE_CREATE, build = build, refresh = refresh,
+  title = function() return C.solo and L.SOLO or L.FOUND, L.CREATE_SUB end })

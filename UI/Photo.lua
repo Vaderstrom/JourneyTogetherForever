@@ -30,8 +30,10 @@ local PH = {
   ROW_PITCH = 0.12,
   PITCH_MAX = 0.4,
   ZOOM = { 0.35, 2.5 }, -- times the framed distance
-  GLIDE = 3,        -- seconds the game's camera may take to glide back out (PH:GameCamera)
   TICK = 10,
+  MOUNT = 40,       -- Window: Book (U340): the parchment border round the photo, and under it (the caption's room)
+  MOUNT_FOOT = 150,
+  CORNER = 64,      -- the brass photo corners
   taken = 0,
 }
 ns.Photo = PH
@@ -121,10 +123,11 @@ local function hold(a, pose)
   a.anim, a.once, a.since = pose[2], pose[3], GetTime()
   a:SetAnimation(pose[2])
 end
-local function onLoaded(a) if a.anim then a:SetAnimation(a.anim) end end
+-- drawn: its model came in once (the tour waits for them, PH:Drawn).
+local function onLoaded(a) a.drawn = true; if a.anim then a:SetAnimation(a.anim) end end
 local function newActor(scene)
   local a = scene:CreateActor()
-  if a.SetScript then pcall(a.SetScript, a, "OnModelLoaded", onLoaded) end
+  if a.SetScript then a.tells = pcall(a.SetScript, a, "OnModelLoaded", onLoaded) end
   return a
 end
 
@@ -156,6 +159,7 @@ function PH:Load(name)
     self.actors[name] = a
   end
   -- sheathed weapons look calmer in a photo; the game says false when the unit cannot be drawn.
+  a.drawn = nil
   if a:SetModelByUnit(unit, true) ~= false then a.loaded = true end
   return a.loaded and a or nil
 end
@@ -169,8 +173,17 @@ function PH:StandIn(name)
     a = newActor(self.frame.scene)
     self.actors[key] = a
   end
+  a.drawn = nil
   if a:SetModelByUnit("player", true) ~= false then a.loaded = true end
   return a.loaded and a or nil
+end
+
+-- Every model in the photo came in (where the game says when: an actor without OnModelLoaded counts as drawn).
+function PH:Drawn()
+  for _, c in ipairs(self.cast or {}) do
+    if c.actor.tells and not c.actor.drawn then return false end
+  end
+  return true
 end
 
 -- In the background: the members in your group whom the game can draw now, once each. Opening the photo loads them
@@ -272,6 +285,34 @@ function PH:Build()
   f.over:SetFrameLevel(s:GetFrameLevel() + 5)
   f.labels = {}
 
+  -- Window: Book (U340, the owner's pick "Banner and photo"): the photo as a picture pasted into the Chronicle, a
+  -- parchment border round the scene (one sheet across its four sides), brass photo corners on it when their picture
+  -- is there, the caption in ink under it. Shown by PH:Mount.
+  f.mount = CreateFrame("Frame", nil, f)
+  f.mount:SetAllPoints()
+  f.mount:SetFrameLevel(s:GetFrameLevel() + 3)
+  f.mount.sides = {}
+  for i = 1, 4 do
+    local t = UI.PagePaper(f.mount, "BACKGROUND", 0)
+    t.base = { t:GetTexCoord() }
+    f.mount.sides[i] = t
+  end
+  local sd = f.mount.sides
+  sd[1]:SetPoint("TOPLEFT"); sd[1]:SetPoint("BOTTOMRIGHT", s, "TOPRIGHT", PH.MOUNT, 0)
+  sd[2]:SetPoint("TOPLEFT", s, "BOTTOMLEFT", -PH.MOUNT, 0); sd[2]:SetPoint("BOTTOMRIGHT")
+  sd[3]:SetPoint("TOPLEFT", s, "TOPLEFT", -PH.MOUNT, 0); sd[3]:SetPoint("BOTTOMRIGHT", s, "BOTTOMLEFT")
+  sd[4]:SetPoint("TOPLEFT", s, "TOPRIGHT"); sd[4]:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", PH.MOUNT, 0)
+  f.mount.corners = {}
+  for i, c in ipairs({ { "TOPLEFT", 0, 1, 0, 1 }, { "TOPRIGHT", 1, 0, 0, 1 }, { "BOTTOMLEFT", 0, 1, 1, 0 }, { "BOTTOMRIGHT", 1, 0, 1, 0 } }) do
+    local t = f.mount:CreateTexture(nil, "ARTWORK")
+    t:SetSize(PH.CORNER, PH.CORNER)
+    t:SetPoint(c[1], s, c[1], c[1]:find("LEFT") and -4 or 4, c[1]:find("TOP") and 4 or -4)
+    t:SetShown(t:SetTexture(ns.MEDIA .. "BookPhotoCorner") ~= false)
+    t:SetTexCoord(c[2], c[3], c[4], c[5])
+    f.mount.corners[i] = t
+  end
+  f.mount:Hide()
+
   -- The caption, top left: the crest, the fellowship's name, and where and when.
   f.caption = CreateFrame("Frame", nil, f.over)
   f.caption:SetPoint("TOPLEFT", 40, -36)
@@ -318,7 +359,7 @@ function PH:Build()
   f.take:SetPoint("RIGHT", f.close, "LEFT", -10, 0)
   f.look = UI.TextButton(bar, L.PHOTO_LOOK, function() PH:Look(true) end, "plain", 13)
   f.look:SetPoint("RIGHT", f.take, "LEFT", -10, 0)
-  f.hint = UI.Text(f.chrome, 12, "chipText", "body", "CENTER")
+  f.hint = UI.Text(f.chrome, 13, "chipText", "body", "CENTER") -- (13: tiny at 12, the check of 29 Nov 2026, shot 069)
   f.hint:SetPoint("BOTTOM", bar, "TOP", 0, 10)
   f.hint:SetText(L.PHOTO_HINT)
   shadow(f.hint)
@@ -334,12 +375,54 @@ function PH:Build()
   f.looking:Hide()
   -- After a photo: where it went.
   f.saved = UI.Text(f.over, 14, "goldText", "body", "CENTER")
-  f.saved:SetPoint("TOP", 0, -40)
+  f.saved:SetPoint("TOP", s, "TOP", 0, -40)
   shadow(f.saved)
   f.saved:Hide()
 
   self.frame = f
+  -- (After the caption's own painters: in the mount it stays in ink when the theme repaints.)
+  Theme:Register(function() PH:PaintCaption() end)
   return f
+end
+
+-- Window: Book's mount (U340), or the whole screen with the caption top left (Frame). The scene, and so the framing,
+-- the clicks and the names, is the picture inside the border.
+function PH:Mount(book)
+  local fr = self.frame
+  local s, m = fr.scene, fr.mount
+  self.mounted = book and true or false
+  s:ClearAllPoints()
+  if book then
+    s:SetPoint("TOPLEFT", fr, "TOPLEFT", self.MOUNT, -self.MOUNT)
+    s:SetPoint("BOTTOMRIGHT", fr, "BOTTOMRIGHT", -self.MOUNT, self.MOUNT_FOOT)
+  else s:SetAllPoints() end
+  m:SetShown(book)
+  fr.fadeTop:SetShown(not book); fr.fadeBottom:SetShown(not book)
+  fr.caption:ClearAllPoints()
+  if book then fr.caption:SetPoint("TOPLEFT", s, "BOTTOMLEFT", 0, -14) else fr.caption:SetPoint("TOPLEFT", 40, -36) end
+  -- Each side shows its own part of one sheet of paper (the screen's).
+  local w, h = UIParent:GetWidth(), UIParent:GetHeight()
+  if book and w and h and w > 0 and h > 0 then
+    local mx, my, foot = self.MOUNT / w, self.MOUNT / h, 1 - self.MOUNT_FOOT / h
+    for i, part in ipairs({ { 0, 1, 0, my }, { 0, 1, foot, 1 }, { 0, mx, my, foot }, { 1 - mx, 1, my, foot } }) do
+      local t = m.sides[i]
+      local l, top, _, bottom, r = unpack(t.base)
+      if l and r then
+        t:SetTexCoord(l + (r - l) * part[1], l + (r - l) * part[2], top + (bottom - top) * part[3], top + (bottom - top) * part[4])
+      end
+    end
+  end
+  self:PaintCaption()
+end
+
+function PH:PaintCaption()
+  local fr, book = self.frame, self.mounted
+  if not fr then return end
+  fr.title:SetTextColor(Theme:RGBA(book and "ink" or "goldText"))
+  fr.sub:SetTextColor(Theme:RGBA(book and "ink2" or "chipText"))
+  -- (The hint too: on the mount's paper in ink, light grey read faintly there; the check of 29 Nov 2026.)
+  fr.hint:SetTextColor(Theme:RGBA(book and "ink2" or "chipText"))
+  for _, x in ipairs({ fr.title, fr.sub, fr.hint }) do x:SetShadowOffset(book and 0 or 1, book and 0 or -1) end
 end
 
 ---------------------------------------------------------------------------
@@ -398,6 +481,17 @@ function PH:Open(opts)
     -- 20 with the class icon in front, like the game's nameplates (U16, 31 Oct 2026: 14 was hard to read at 4K).
     local label = fr.labels[i] or UI.Text(fr.over, PH.NAME_SIZE, "white", "title", "CENTER")
     shadow(label)
+    -- A dark plate behind each name: over a bright floor the names could hardly be read (the check of 28 Nov 2026
+    -- 15:28).
+    if not label.plate then
+      label.plate = fr.over:CreateTexture(nil, "BACKGROUND")
+      label.plate:SetColorTexture(0, 0, 0, PH.PLATE)
+      label.plate:SetPoint("TOPLEFT", label, "TOPLEFT", -8, 3); label.plate:SetPoint("BOTTOMRIGHT", label, "BOTTOMRIGHT", 8, -3)
+      hooksecurefunc(label, "SetShown", function(l, on) l.plate:SetShown(on and true or false) end)
+      hooksecurefunc(label, "Hide", function(l) l.plate:Hide() end)
+      hooksecurefunc(label, "Show", function(l) l.plate:Show() end)
+      label.plate:SetShown(label:IsShown())
+    end
     fr.labels[i] = label
     c.label = label
   end
@@ -410,6 +504,7 @@ function PH:Open(opts)
   local where = d and d[2] or (ch and L.PHOTO_CHAPTER:format(ns.Journey.Roman(ch.n), ch.name) or L.BN_JOURNEY_DONE)
   fr.sub:SetText(L.PHOTO_SUB:format(where, date(L.MO_DAY)))
   fr.caption:SetShown(self.showCaption)
+  self:Mount(ns.Book:On())
   -- The camera: a first guess, everyone in, the middle of the front row at chest height; PH:Fit measures and
   -- corrects it once the scene is on the screen.
   self.dist, self.tx, self.ty, self.tz = PH.Distance(#cast, self.ROW, self.GAP), 0, 0, 1.05
@@ -500,25 +595,19 @@ end
 
 -- Over the world, the game's camera in first person: your own character goes, and the world is the backdrop. Its
 -- distance is saved first (also over a reload with the photo open) and comes back when the photo closes: all the
--- way in, then out by it (the camera glides; measured mid-glide, the difference came out wrong). CameraZoomIn and
--- CameraZoomOut are the mouse wheel's own functions, open to addons. Given back a moment ago, the camera may still be
--- gliding out: then the distance it is going to is saved, not where it is (the tour's photos one after the other).
+-- way in and back by the difference (the fire's FU.CameraTo: "in 50, out by it" summed below 0 and stayed in first
+-- person, the check of 29 Nov 2026 19:18). Given back a moment ago, the camera may still be gliding out: then the
+-- distance it is going to is saved, not where it is (the tour's photos one after the other).
 function PH:GameCamera(first)
-  if not (GetCameraZoom and CameraZoomIn and CameraZoomOut) or not ns.char then return end
+  local FU = ns.FiresideUI
+  if not ns.char then return end
   if first then
-    if ns.char.photoZoom == nil then
-      local last = self.lastZoom
-      local gliding = last and GetTime() - last.t < self.GLIDE
-      ns.char.photoZoom = gliding and last.v or GetCameraZoom()
-    end
-    CameraZoomIn(50)
+    if ns.char.photoZoom == nil then ns.char.photoZoom = FU.CameraNow() end
+    FU.CameraTo(0)
   elseif ns.char.photoZoom ~= nil then
     local was = ns.char.photoZoom
     ns.char.photoZoom = nil
-    if type(was) == "number" then
-      CameraZoomIn(50); CameraZoomOut(was)
-      self.lastZoom = { v = was, t = GetTime() }
-    end
+    FU.CameraTo(was)
   end
 end
 
@@ -529,6 +618,7 @@ function PH:Look(on)
   local fr = self.frame
   if not fr then return end
   self.looking = on and true or false
+  if on then ns.FiresideUI.zoomTo = nil end -- (the wheel is yours now: the camera is where it is, not where we sent it)
   fr:EnableMouse(not on)
   fr.scene:EnableMouse(not on)
   fr.scene:EnableMouseWheel(not on)
@@ -671,7 +761,7 @@ end
 -- Chooses the one at index i (nil: nobody); their name turns gold.
 function PH:Choose(i)
   self.chosen = i
-  for k, c in ipairs(self.cast) do c.label:SetTextColor(Theme:RGBA(k == i and "goldText" or "white")) end
+  self:Labels()
   self.frame.pose:Refresh()
 end
 
@@ -708,13 +798,14 @@ function PH:Labels()
   local s = fr.scene
   local eff = s:GetEffectiveScale()
   local top = (self.height or self.HEIGHT) * 1.02
-  for _, c in ipairs(self.cast) do
+  local gold = fr.chrome:IsShown() and self.chosen -- not in the photo itself
+  for k, c in ipairs(self.cast) do
     local front = c.x > -0.01
     local px, py = s:Project3DPointTo2D(c.x, c.y, front and 0 or top)
     local show = self.showNames and px ~= nil and py ~= nil
     c.label:SetShown(show == true)
     if show then
-      c.label:SetText(PH.NameText(f, c.name))
+      c.label:SetText(PH.NameText(f, c.name, k == gold))
       c.label:ClearAllPoints()
       if front then c.label:SetPoint("TOP", s, "BOTTOMLEFT", px / eff, py / eff - 6)
       else c.label:SetPoint("BOTTOM", s, "BOTTOMLEFT", px / eff, py / eff + 4) end
@@ -722,13 +813,15 @@ function PH:Labels()
   end
 end
 
--- A name under (or over) its Adventurer: the class icon, then the name in the class colour (U16). Pretend ones of the
--- developer tools have no class: the name alone, in white.
+-- A name under (or over) its Adventurer: the class icon, then the name in the class colour (U16), or in gold for the
+-- one chosen (a colour code, as SetTextColor is under the class colour's code). Pretend ones of the developer tools
+-- have no class: the name alone, in white.
 PH.NAME_SIZE = 20
-function PH.NameText(f, name)
+PH.PLATE = 0.55
+function PH.NameText(f, name, chosen)
   local token = f and select(2, ns.Hero:ClassName(f, name)) or nil
   local icon = ns.ClassIconMarkup(token, PH.NAME_SIZE)
-  local hex = ns.ClassHex(token, false)
+  local hex = chosen and Theme.FIXED.goldText or ns.ClassHex(token, false)
   local short = ns.Short(name)
   return (icon ~= "" and (icon .. " ") or "") .. (hex and ("|cff" .. hex .. short .. "|r") or short)
 end
@@ -757,8 +850,7 @@ end
 function PH:Chrome(on)
   local fr = self.frame
   fr.chrome:SetShown(on)
-  if not on then for _, c in ipairs(self.cast) do c.label:SetTextColor(Theme:RGBA("white")) end
-  elseif self.chosen then self:Choose(self.chosen) end
+  self:Labels()
 end
 
 -- The photo: the controls go, the game's screenshot, the controls come back. Kept with your pictures.

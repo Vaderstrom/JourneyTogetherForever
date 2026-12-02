@@ -1,7 +1,8 @@
 -- The feature map for /jtf check (Dev/Check.lua): every feature area of the addon with its self-test checks
 -- (Dev/SelfTest.lua, steps whose name starts with one of `checks`) and its screenshots (Dev/Tour.lua, shot ids in
--- `shots`). tests/test_check.lua holds the map to the code: every shot and every step belongs to exactly one area,
--- and every id listed here exists. A new feature gets its area here, a step and a shot; then
+-- `shots`). tests/test_check.lua holds the map to the code: every step belongs to exactly one area, every shot to at
+-- least one (a picture that shows the screens of two areas is in both, U318), and every id listed here exists. A new
+-- feature gets its area here, a step and a shot; then
 -- "/jtf check <area>" checks it and takes only its pictures, and tools/check-report.lua shows them together.
 -- noShots / noChecks: areas that have nothing to show or nothing to test on their own (with the reason).
 -- alone: its checks and shots need nothing set up before them (no fellowship, no pretend Heroes): "/jtf check <area>"
@@ -18,41 +19,45 @@ A.LIST = {
       "screenshots:", "the check:" },
     noShots = "checks only: game functions and our files" },
   { key = "controls", title = "Buttons and choices (the game's art)", checks = { "controls:" }, shots = { "controls-gallery" } },
-  { key = "welcome", title = "Welcome, Your characters and On your own (U241, U272)",
+  { key = "welcome", title = "Welcome, Your Adventurers and On your own (U241, U272)",
     shots = { "welcome", "characters-panel", "characters-panel-all", "solo-challenges", "solo-review", "solo-chapter", "solo-rules" },
     checks = { "play another character", "welcome:" } },
-  { key = "found", title = "Create a Fellowship (size, style, journey, your own)",
+  { key = "found", title = "Create a fellowship (size, style, journey, your own)",
     checks = { "create:", "found the Selftest fellowship", "rename and banner" },
     needs = { "challenges: Create's step" }, -- (the review lists the challenges chosen there)
     shots = { "create-1", "create-1-filled", "create-2", "create-2-fine", "create-3", "create-3-own", "create-chapters",
       "create-chapters-shelf", "create-chapters-journey", "create-4" } },
-  { key = "setup", title = "Setup guide", checks = { "setup guide" }, shots = { "setup-1", "setup-2", "setup-3" } },
+  { key = "setup", title = "Setup guide", checks = { "setup guide" }, shots = { "setup-1", "setup-2", "setup-3", "setup-4" } },
   { key = "join", title = "Invitations and joining",
     checks = { "invite pretend Heroes", "the invites were received", "pretend Heroes accept", "invite:" },
     shots = { "join-empty", "join-invite", "toast-invite", "inbox-invite", "heroes-invite-open", "heroes-invite-offline",
       "heroes-invite-suggest" } },
   { key = "member", title = "As a member", checks = { "make a pretend Hero leader", "getting started as an Adventurer" },
-    shots = { "member-overview", "member-chapter", "member-heroes", "member-rules", "member-rules-propose" } },
+    shots = { "member-overview", "member-chapter", "member-heroes", "member-rules" } },
   { key = "overview", title = "Overview: Where we stand, Focus now, Since last time, Coming up (U139)",
     checks = { "getting started (the leader", "levels: below the floor", "level track", "overview look", "the ones ahead", "since last time" },
-    shots = { "leader-overview-new", "overview-ready", "overview-catchup", "overview-behind", "overview-since" } },
+    shots = { "leader-overview-new", "overview-ready", "overview-catchup", "overview-since" } },
   { key = "together", title = "Playing together: Play now, keep in step, session recap, friends without the addon",
     checks = { "keep in step", "session recap", "friends without the addon" },
     needs = { "the ones ahead see who is behind" }, -- (the Adventurers' levels you pull ahead of)
-    shots = { "overview-playnow", "toast-ahead", "toast-session", "chronicle-sessions", "share-window" } },
+    shots = { "overview-playnow", "toast-ahead", "toast-session", "chronicle-sessions", "share-window",
+      "heroes-invite-group", "share-window-group" } },
   { key = "watch", title = "Following another character's fellowship", checks = { "watch:" },
-    shots = { "watch-overview", "watch-chapter", "watch-heroes", "watch-rules", "watch-inspect", "watch-characters" } },
+    shots = { "watch-overview", "watch-chapter", "watch-heroes", "watch-rules", "watch-gatherings", "watch-inspect", "watch-characters" } },
   { key = "walkthrough", title = "Show me around (the walkthrough)", checks = { "walkthrough:" },
     shots = { "walk-offer", "walk-intro", "walk-focus", "walk-stand", "walk-header", "walk-tracker", "walk-first-done",
       "walk-lead", "walk-done" } },
   { key = "pagehelp", title = "About this page (the header's ?)", checks = { "page help:" },
     shots = { "page-help", "page-help-right", "page-help-overview" } },
   { key = "bugreport", title = "Report a bug (the header's bug, U166)", checks = { "report a bug:" }, shots = { "bug-report" } },
-  { key = "news", title = "What's New: once after each update", checks = { "what's new" }, shots = { "news" } },
+  { key = "polish", title = "The polish batch: whole lines in lists, drawings, the game's menu, each fact once (U303-U309)", checks = { "polish:" },
+    noShots = "its pictures are the pages' own (the tour's shots of each page)" },
+  { key = "news", title = "What's New once after each update; Since you were away at login", checks = { "what's new" },
+    shots = { "news", "news-away" } },
   { key = "chapter", title = "Chapter, dungeons and clears",
     checks = { "chapter page and Find group", "chapter page:", "clears:", "mark cleared", "prologue:", "catching up:" },
     needs = { "the ones ahead see who is behind" }, -- (Adventurers at the floor and above, for Find group)
-    shots = { "leader-chapter-new", "chapter-waiting", "chapter", "chapter-tooltip", "chapter-picture", "chapter-next",
+    shots = { "leader-chapter-new", "chapter-waiting", "chapter", "chapter-picture", "chapter-next",
       "chapter-later", "find-group", "chapter-partial", "chapter-you-cleared", "undo-reopen-confirm", "chapter-catching", "chapter-capfirst" } },
   { key = "milestones", title = "Milestones", checks = { "milestones" },
     shots = { "chapter-milestones", "admin-milestone-form", "admin-one-level" } },
@@ -67,13 +72,17 @@ A.LIST = {
       "heroes-broken", "chronicle-broken", "rules-challenges-more", "rules-ring-road", "chapter-ring-bearer", "rules-edit-ironman", "toast-ring-passed",
       "toast-fallen", "toast-broken" } },
   { key = "moments", title = "Moments: the journey's big moments and your pictures", checks = { "moments:" },
-    needs = { "picture moment: take a picture", "mark cleared: the next chapter unlocks" }, -- (a picture, a chapter)
+    needs = { "the ones ahead see who is behind", "clears: partial, then cleared", "picture moment: take a picture",
+      "mark cleared: the next chapter unlocks" }, -- (the final boss that offers the picture, a picture, a chapter)
     shots = { "leader-moments-empty", "moments" } },
   { key = "history", title = "Chronicle: The fellowship, its own story (History until U142)", checks = { "history:" },
     needs = { "tournament: round robin" }, -- (a tournament in its story)
     shots = { "leader-history-alone", "history" } },
   { key = "photo", title = "Group photo: everyone together on the whole screen", checks = { "group photo:" },
     shots = { "group-photo", "group-photo-studio", "group-photo-twelve", "group-photo-look" } },
+  -- (detail: the report lists every line of its checks, not only failed ones: the probes' answers.)
+  { key = "probe", title = "The probes: what Forever's own windows offer for Part of the game (U273)", checks = { "probe:" },
+    noShots = "checks only: what the game offers (the answers go to docs/ARCHITECTURE.md)", alone = true, detail = true },
   { key = "models", title = "Adventurers in 3D: what the game offers for those near you", checks = { "models:" },
     noShots = "checks only: game functions and settings (the models show in the Adventurers shots)", alone = true },
   { key = "quests", title = "Quests together: the Together tab, the map in the book, the game's quest log (U263-U271)",
@@ -81,21 +90,36 @@ A.LIST = {
       "quests: They could join you", "the game's quest log:", "other addons" },
     shots = { "leader-quests-empty", "quests", "quests-join", "quests-showall", "quests-chain", "quests-history",
       "questlog-list", "questlog-together", "questlog-crest", "questlog-book" } },
-  { key = "dquests", title = "Dungeon quests: the To do's needs, the lists and chains (U79, U101, U141)", checks = { "dungeon quests:" },
-    shots = { "toast-dquest", "dungeon-page-chain", "dungeon-map", "dungeon-page-class", "quests-dungeon-log", "quests-dungeon-map", "overview-dquests" } },
+  { key = "dquests", title = "Dungeon quests: the To do's needs, the lists and chains, the Quests tab and its card (U79, U101, U141, U310, U311)", checks = { "dungeon quests:" },
+    shots = { "toast-dquest", "dungeon-page-chain", "dungeon-card-map", "dungeon-map", "dungeon-page-class", "quests-dungeon-log", "quests-dungeon-later", "overview-dquests" } },
   { key = "dungeonpage", title = "The Dungeons page; the Dungeon page, Who is ready, Remind; the game's tabs (U96-U102, U157)",
-    checks = { "dungeon page:", "tabs:" }, needs = { "mark cleared: the next chapter unlocks" }, shots = { "dungeons", "dungeons-open", "dungeon-page", "dungeon-page-forever", "dungeon-page-who", "quests-dungeons-new", "toast-dready", "toast-dallready", "toast-dremind", "toast-dshare" } },
-  { key = "room", title = "Room for the dungeon quests", checks = { "room:" },
-    shots = { "overview-room", "chapter-room", "dungeon-page-room", "toast-room" } },
+    checks = { "dungeon page:", "tabs:" }, needs = { "mark cleared: the next chapter unlocks" }, shots = { "dungeons", "dungeons-open", "dungeon-page", "dungeon-page-forever", "dungeon-page-who", "dungeon-page-who-quests", "quests-dungeons-new", "toast-dready", "toast-dallready", "toast-dremind", "toast-dshare" } },
+  { key = "room", title = "Room for the dungeon quests, and quests on hold (U275)", checks = { "room:", "hold:" },
+    shots = { "overview-room", "chapter-hold", "dungeon-page-room", "toast-room", "toast-handin" } },
+  { key = "company", title = "Open to group up (U274)", checks = { "company:" },
+    shots = { "tracker-company", "heroes-company", "toast-company" } },
+  { key = "crafting", title = "Crafting & trade: the list and its card, On it, what it takes, gatherers (U276, U321-U327)",
+    checks = { "crafting:" }, shots = { "crafting", "crafting-gear" } },
+  { key = "camp", title = "WoW Forever's camps: Our camp, Come to my camp, camp before a dungeon, the camp moment and milestones (U328-U332)",
+    checks = { "camp:" }, shots = { "crafting-camp", "toast-camp", "toast-camp-moment" } },
+  { key = "campfire", title = "By the fire: the campfire games, challenges, the mode and the Lore quiz (U333, U334); faces, models, watching, wins, the fade, slips and the four new games (U346-U357); the bar and its panels, the Campfire games button, the camera drag, guests (U365-U368)",
+    checks = { "campfire:" },
+    shots = { "settings-fire", "toast-fire-sit", "fire-bar", "fire-lobby", "fire-wait", "fire-death", "fire-dice", "fire-rps", "fire-ttt", "fire-quiz", "fire-watch", "fire-won",
+      "fire-four", "fire-liar", "fire-bj", "fire-race", "fire-won-many", "fire-door" } },
+  { key = "game", title = "Part of the game: our tabs in the game's windows, its popups, menus, tooltips, Esc menu, Settings, calendar (U277-U301, U312-U314, U363)",
+    checks = { "game:" }, needs = { "gatherings" }, -- (a Gathering for the calendar)
+    shots = { "lives-sheet", "game-map-chapter", "game-map-dungeons", "game-map-quests", "game-map-dungeon", "game-map-marks", "game-entrances",
+      "game-social", "game-social-menu", "game-invite", "game-prof-tab", "game-recipe", "game-popup", "game-tooltip",
+      "game-calendar" } },
   { key = "attune", title = "Attunements", checks = { "quests: tabs and attunements", "attunements:" },
     shots = { "quests-attune-none", "quests-attune", "quests-attune-ony", "toast-attune" } },
   { key = "companions", title = "Companions and inspect", checks = { "heroes and inspect", "roles, addon versions", "number tiles", "recent history:" },
-    shots = { "leader-heroes-alone", "heroes", "heroes-presence", "heroes-old-yours", "inspect", "inspect-me", "inspect-me-bottom" } },
+    shots = { "leader-heroes-alone", "heroes", "heroes-presence", "heroes-old-yours", "inspect", "inspect-offline", "inspect-me", "inspect-me-bottom" } },
   { key = "friend", title = "Friend of the fellowship: plays along, never counted (SPEC §1.1)",
     checks = { "friend of the fellowship" }, shots = { "heroes-friend", "heroes-friend-folded", "inspect-friend" } },
   { key = "leader", title = "The Leader's tools on the Adventurers page (U202): three dots, the banner, ranks, away, takeover",
     checks = { "remove a Hero", "ranks:", "away:", "leaving as the leader", "away by the rule" },
-    shots = { "leader-banner-alone", "heroes-leader", "heroes-friend-menu", "leave-confirm" } },
+    shots = { "leader-banner-alone", "heroes-friend-menu", "leave-confirm" } },
   { key = "rules", title = "Rules, votes and editing the rules (U143)", checks = { "rule votes", "pruning:", "rules editing:" },
     shots = { "leader-rules", "rules-edit", "rules-edit-draft", "rules-vote", "rules-vote-passed" } },
   { key = "gatherings", title = "Gatherings", checks = { "gatherings", "gathering form" },
@@ -103,21 +127,27 @@ A.LIST = {
   { key = "inbox", title = "Inbox, with what needs the Leader's attention (U144)", checks = { "inbox", "ask to group up", "needs attention" },
     shots = { "inbox-attention", "inbox-full", "inbox-size", "inbox-notice" } },
   { key = "admin", title = "Journey Admin", checks = { "Journey Admin", "export and import" },
-    shots = { "leader-admin", "admin-chapter-2", "admin-back", "admin-bosses", "admin-shelf", "admin-add-again", "admin-journey", "admin-export", "admin-goals" } },
+    shots = { "leader-admin", "admin-chapter-2", "admin-back", "admin-bosses", "admin-shelf", "admin-add-again", "admin-journey", "admin-export", "admin-goals", "admin-goals-pick" } },
   { key = "raids", title = "The Endgame and raids", checks = { "the Endgame" }, shots = { "raids-early", "raids", "raids-mc", "toast-endgame" } },
-  { key = "tourney", title = "Guild Master tournament", checks = { "tournament" },
+  { key = "tourney", title = "Guild Master Tournament", checks = { "tournament" },
     shots = { "tourney-signup", "tourney-bracket", "tourney-champion", "tourney-double", "tourney-groups", "tourney-rr", "tourney-20" } },
   { key = "toasts", title = "Toasts, big moments, picture moment", checks = { "picture moment", "progress toasts", "toasts:" },
+    needs = { "the ones ahead see who is behind", "clears: partial, then cleared" }, -- (the final boss that offers the picture)
     shots = { "chapter-unlocked", "picture-moment", "toast-move", "toast-clear", "toast-clear-raid", "toast-clear-new", "toast-hero-floor", "toast-chapter", "toast-chapter-settled",
-      "toast-journey", "toast-long", "toast-first", "toast-version" } },
+      "toast-journey", "toast-long", "toast-first", "heroes-old-yours" } },
   { key = "tracker", title = "Tracker, journey marks in the quest log and minimap button", checks = { "the tracker", "minimap button" },
-    shots = { "tracker", "tracker-all", "tracker-docked", "questlog-marks", "tracker-hidden", "minimap-tooltip" } },
+    shots = { "tracker", "tracker-all", "tracker-hand", "tracker-docked", "questlog-list", "tracker-hidden", "minimap-tooltip" } },
   { key = "sync", title = "Sync with Adventurers who play at other times (pretend copies)", checks = { "sync:" },
     shots = { "sync-restore", "sync-conflict" } },
   { key = "board", title = "The board for the Discord companion", checks = { "board:" },
     noShots = "saved data for the companion app; nothing on the screen" },
   { key = "access", title = "Realms and trial accounts", checks = { "realms:", "trial account:" }, shots = { "trial-bar" } },
-  { key = "settings", title = "Settings", checks = { "settings and themes" }, shots = { "settings", "settings-toast-point", "settings-tracker-off" } },
+  { key = "settings", title = "Settings", checks = { "settings and themes" }, shots = { "settings", "settings-toast-point", "settings-tracker-off", "settings-fire" } },
+  { key = "window", title = "Window: Book, the open book (U335), the tracker as a book (U336), the toasts as slips (U338), a moment's page (U339), the picture banner and the photo pasted in (U340) and the book folding into it (U341); Window: Frame in every theme",
+    checks = { "book window:" },
+    shots = { "book-offer", "book-overview", "book-settings", "book-night", "book-horde", "book-fullscreen", "book-opening", "book-closing",
+      "book-tracker", "book-tracker-folded", "book-toast", "book-toast-solemn", "book-toast-moment", "book-picture", "book-photo",
+      "frame-overview", "frame-chapter", "frame-night", "frame-alliance", "frame-horde", "frame-settings", "frame-toast" } },
   { key = "themes", title = "Themes, book sizes and full screen", checks = { "screen:" },
     shots = { "night-overview", "night-chapter", "night-quests", "night-heroes", "alliance-overview", "alliance-chapter",
       "alliance-heroes", "horde-overview", "horde-chapter", "horde-heroes", "horde-chronicle", "horde-quests", "size-80",
@@ -128,7 +158,12 @@ A.LIST = {
 local byKey, byShot = {}, {}
 for _, a in ipairs(A.LIST) do
   byKey[a.key] = a
-  for _, id in ipairs(a.shots or {}) do byShot[id] = a.key end
+  for _, id in ipairs(a.shots or {}) do
+    -- (No table library: tools/check-report.lua loads this file with ipairs and pairs only.)
+    local list = byShot[id] or {}
+    list[#list + 1] = a.key
+    byShot[id] = list
+  end
 end
 
 function A:Get(key) return byKey[key] end
@@ -160,8 +195,16 @@ function A:Alone(set)
   return true
 end
 
--- The area of a tour shot, or nil.
-function A:ForShot(id) return byShot[id] end
+-- The area of a tour shot, or nil: its first, or with a set of areas (a check of some) the first of those it is in.
+function A:ForShot(id, set)
+  return self:ShotAreas(id, set)[1]
+end
+-- Every area of a tour shot (with a set: of those), in A.LIST's order: tools/check-report.lua files it under each.
+function A:ShotAreas(id, set)
+  local out = {}
+  for _, key in ipairs(byShot[id] or {}) do if not set or set[key] then out[#out + 1] = key end end
+  return out
+end
 
 -- Self-test steps that only open a page (named "show: ...") belong to no area.
 function A.IsShowStep(name) return name:sub(1, 6) == "show: " end

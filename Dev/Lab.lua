@@ -69,6 +69,7 @@ local function fresh(alone)
   if ns.Combat:InCombat() then say("not during combat.") return nil end
   f = ns.Fellowship:Create({ name = "Lab", role = "Tank", preset = "classic" })
   if not f then return nil end
+  f.rules.tCap = false -- (the lab's tournament takes no notice of your pretend level, U320)
   ns.db.lab = { fid = f.id, started = time() }
   if not alone then
     for _, n in ipairs(PRETEND) do ns.Dev:Fake(n); dev("hero " .. n .. " accept") end
@@ -120,7 +121,7 @@ local function whenJoined(tries)
 end
 
 Lab.SCENARIOS = {
-  { "Getting started: Welcome", "No fellowship: the Welcome page, Create a Fellowship and Join, Your characters.", function()
+  { "Getting started: Welcome", "No fellowship: the Welcome page, Create a fellowship and Join, Your Adventurers.", function()
     if outside() then start("welcome") end
   end },
   { "Getting started: an invitation", "Testleader invites you: the inbox badge, the Join page with Accept / Decline and your role.", function()

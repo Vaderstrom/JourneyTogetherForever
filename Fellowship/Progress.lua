@@ -74,6 +74,8 @@ function P:OverCap(f, ch, n, name)
   f.capLogged = f.capLogged or {}
   if lvl <= J:CapLevel(f, ch) or lvl <= (f.capLogged[name] or 0) then return end
   local h = Hr:Get(f, name)
+  -- (A level from the guild roster: whether a fellowship run allowed it waits for their addon, U319.)
+  if h and h.roster then return end
   local inRun = h and h.run
   if inRun and r.runXp and lvl <= J:CapLevel(f, ch) + r.runXpMax then return end
   f.capLogged[name] = lvl
@@ -105,6 +107,7 @@ function P:Check(f)
   if s and s.fid == f.id and ch then
     if cur > s.cur then
       ns:Toast("chapter", L.T_CHAPTER:format(ns.Journey.Roman(cur)), L.T_CHAPTER_TEXT:format(ch.name, ch.floor, ch.cap), "chapter")
+      ns.Room:HandInToast(f) -- your quests on hold, to hand in now (U275)
     else
       if unlocked and not s.unlocked then ns:Toast("floor", L.T_FLOOR, L.T_FLOOR_TEXT:format(ns.Journey.Roman(cur)), "chapter") end
       local below = J:Below(f, cur)
@@ -118,7 +121,9 @@ function P:Check(f)
             ns:Toast("heroFloor", mine and L.T_YOU_FLOOR or L.T_HERO_FLOOR:format(ns.Short(name)), L.T_HERO_FLOOR_TEXT:format(lvl, J.Names(f, below)))
           end
           if st == "cap" and (old == "below" or old == "ready") then
-            ns:Toast("heroCap", mine and L.T_YOU_CAP or L.T_HERO_CAP:format(ns.Short(name)), L.T_HERO_CAP_TEXT:format(lvl))
+            -- (The journey's last cap is a moment too: U339.)
+            ns:Toast("heroCap", mine and L.T_YOU_CAP or L.T_HERO_CAP:format(ns.Short(name)), L.T_HERO_CAP_TEXT:format(lvl), nil,
+              { moment = "level:" .. name })
           end
           if st == "over" then
             ns:Toast("overCap", mine and L.T_YOU_OVER or L.T_OVER_CAP:format(ns.Short(name)), L.T_OVER_CAP_TEXT:format(lvl, ch.cap, f.rules.capTol))

@@ -6,7 +6,7 @@ local L = ns.L
 local UI = ns.UI
 local F, J, Theme = ns.Fellowship, ns.Journey, ns.Theme
 
-local FILTERS = { { L.HI_ALL, "all" }, { L.HI_MEMBERS, "members" }, { L.HI_RULES, "rules" }, { L.HI_EVENTS, "events" } }
+local function filters() return { { L.HI_ALL, "all" }, { L.HI_MEMBERS, "members" }, { L.HI_RULES, "rules" }, { L.HI_EVENTS, "events" } } end
 local LEADS = { founded = true, leads = true, swapleader = true, takeover = true }
 local ALL = 1000
 
@@ -31,6 +31,7 @@ local function founded(f)
   end
   return tonumber(tostring(f.id):match("%-(%d+)$")), nil
 end
+ns.HistoryFounded = founded
 
 -- The chapters reached so far and the day each began (U9, 31 Oct 2026): the first chapter when the fellowship was
 -- founded, every later one at its first "chapter" line in the journey's History (a chapter opened again after an Undo
@@ -60,7 +61,7 @@ local function build(pf)
   pf.lscroll:SetPoint("TOPLEFT", 0, -top); pf.lscroll:SetPoint("BOTTOMRIGHT")
   local Lc = pf.lscroll.child
   pf.days = UI.DayHeads(Lc, width)
-  pf.choice = UI.Tabs(Lc, FILTERS, function() return pf.filter end, function(v) pf.filter = v; W:Refresh() end, width,
+  pf.choice = UI.Tabs(Lc, filters(), function() return pf.filter end, function(v) pf.filter = v; W:Refresh() end, width,
     function(v) local f = F:Current(); return f and v ~= "all" and #entries(f, v) or nil end)
   pf.rows = UI.Pool(function()
     local e = CreateFrame("Frame", nil, Lc)
@@ -79,6 +80,9 @@ local function build(pf)
   pf.rscroll = UI.Scroll(pf.right)
   pf.rscroll:SetAllPoints()
   local R = pf.rscroll.child
+  -- Short pages end in a sketch (the style guide; the check of 29 Nov 2026, shots 38 and 164: a third of a page bare).
+  pf.lArt = UI.PageArt(pf.lscroll, "Since")
+  pf.rArt = UI.PageArt(pf.rscroll, "Companions")
   pf.head = UI.Heading(R, width, L.HI_SO_FAR, nil, 20)
   pf.founded = UI.WrapText(R, 14, "ink", width, "book")
   pf.founded:SetJustifyH("CENTER")
@@ -154,6 +158,7 @@ local function refresh(pf, ctx)
     s:Place(pf.empty, pf.empty:Set(ns.ICONS.history, L.HI_EMPTY, L.HI_EMPTY_TEXT, nil, nil, "EmptyHistory"), 4)
   end
   pf.lscroll:SetContentHeight(s.y + 8)
+  pf.lArt:Fit(#list == 0 and math.huge or s.y) -- (none under the empty state, which has its own)
 
   -- Right: the fellowship so far.
   local r = UI.Stack(pf.rscroll.child)
@@ -187,8 +192,10 @@ local function refresh(pf, ctx)
     local now = i == #chs
     d.n:SetText(J.Roman(c.n))
     d.name:SetText(c.name)
-    d.day:SetText(now and L.HI_CH_NOW:format(c.time and ns.Moments.Day(c.time) or "-") or (c.time and ns.Moments.Day(c.time) or ""))
-    Theme:Fill(d.dot, now and "gold" or "line", 1)
+    local day = c.time and ns.Moments.Day(c.time)
+    d.day:SetText(now and (day and L.HI_CH_NOW:format(day) or L.HI_CH_NOW_ONLY) or (day or ""))
+    -- (Coloured here, not with Theme:Fill: that keeps a painter for every refresh; a theme change refreshes the page.)
+    d.dot:SetColorTexture(Theme:RGBA(now and "gold" or "line", 1))
     d.name:SetTextColor(Theme:RGBA(now and "accentText" or "ink"))
     -- The line joins the dots: from the first dot down to the last.
     d.stem:ClearAllPoints()
@@ -214,6 +221,7 @@ local function refresh(pf, ctx)
   end
   pf.leads:HideFrom(nl + 1)
   pf.rscroll:SetContentHeight(r.y + 8)
+  pf.rArt:Fit(r.y)
 end
 
 ns.Pages:Register({ id = "history", label = L.CH_TAB_FELLOWSHIP, icon = "chronicle", parent = "chronicle", build = build,

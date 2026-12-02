@@ -16,10 +16,13 @@ local FEED_N, GATHER_N = 4, 2
 local FOOT = 40 -- a card's link at its foot, and the gap above it
 
 -- The sheet's width: both halves of the book and the fold between them (W:PageInsets).
-local function sheetWidth() return 2 * ns.Window.PAGE_W + 52 end
+local function sheetWidth() return 2 * ns.Window.PAGE_W + ns.Window.FLAT_GAP end
 
 local function maxLines(fs, n) if fs.SetMaxLines then fs:SetMaxLines(n) end return fs end
-local function shadow(...) for _, t in ipairs({ ... }) do t:SetShadowOffset(1, -1); t:SetShadowColor(0, 0, 0, 1) end end
+-- Words on the pictures: outlined, no band behind a row (the owner's pick on the check of 29 Nov 2026 19:18, note 1 and
+-- shot 261: "Outlined words" for every page's words on a picture; the dark bands of suggestion 2 went). The light words
+-- white (role "white"); a title keeps its gold (role nil).
+local function outline(role, ...) for _, t in ipairs({ ... }) do UI.Outlined(t, role) end end
 
 -- A card: its own picture behind a dark fade, its heading (and a small note at the right), a gold rule, its words light
 -- in every theme, and a link at its foot. All three look as Focus now did (the owner after the check of 9 Nov 2026,
@@ -48,7 +51,7 @@ local function panel(parent, title, linkFn, paint)
   p.link = UI.TextButton(p, "", linkFn, "link", 13)
   p.link:SetPoint("BOTTOMLEFT", PAD - 4, PAD - 6)
   Theme:TextColor(p.link.text, "chipText")
-  shadow(p.head, p.note, p.link.text)
+  outline("white", p.head, p.note, p.link.text)
   p.top = PAD + 36 -- where the card's content starts
   p.paint = function() paint(p) end
   p:SetScript("OnSizeChanged", p.paint)
@@ -141,19 +144,15 @@ local function build(pf)
   pf.pic.title = UI.Text(pf.pic, 26, "goldText", "fancy")
   pf.pic.title:SetPoint("BOTTOMLEFT", 16, 10)
   pf.pic.title:SetWidth(width - 2 * inset - 200); pf.pic.title:SetWordWrap(true); maxLines(pf.pic.title, 2)
-  -- The name of the strip below, at the picture's lower right.
-  pf.pic.stand = UI.Text(pf.pic, 11, "chipText", "title", "RIGHT")
-  pf.pic.stand:SetPoint("BOTTOMRIGHT", -16, 8)
-  pf.pic.stand:SetText(L.WHERE_WE_STAND:upper())
-  shadow(pf.pic.title, pf.pic.stand)
+  -- (No name for the strip below at the picture's corner: a faint label that read as a leftover, U309.)
+  outline(nil, pf.pic.title)
   pf.pic:SetScript("OnClick", function() W:ShowPage("chapter") end)
   -- Your dungeon quests in the side panel, on the picture's top right (U215, the owner, 15 Nov 2026: "a 'right side'
   -- menu on the overview page").
-  pf.dq = UI.TextButton(banner, L.OV_DQUESTS, function() W:TogglePanel("dquests") end, "link", 13)
+  -- (One of the game's buttons: as faint words in the corner it read as a leftover, U309.)
+  pf.dq = UI.TextButton(banner, L.OV_DQUESTS, function() W:TogglePanel("dquests") end, "plain", 12)
   pf.dq:SetFrameLevel(lvl + 6)
-  pf.dq:SetPoint("TOPRIGHT", -16, -12)
-  Theme:TextColor(pf.dq.text, "chipText")
-  shadow(pf.dq.text)
+  pf.dq:SetPoint("TOPRIGHT", -12, -10)
   UI.Tooltip(pf.dq, L.OV_DQUESTS_TIP)
   pf.pic.edge = UI.Box(banner, inset, nil, nil, "gold", 0.85)
   pf.pic.edge:SetAllPoints(); pf.pic.edge:SetFrameLevel(lvl + 5)
@@ -179,16 +178,16 @@ local function build(pf)
   st.room.text = UI.Text(st.room, 14, "chipText", "title")
   st.room.text:SetPoint("LEFT")
   st.room.text:SetWordWrap(false)
-  shadow(st.line, st.who.text, st.room.text)
+  outline("white", st.line, st.room.text); outline(nil, st.who.text)
   UI.Tooltip(st.room, function() return st.room.tip end)
   -- Shared lives (SPEC §9): how many are left, and a candle for each, on the picture's top left; a click opens the
   -- rulebook's Challenges.
   st.lives = CreateFrame("Button", nil, pf.pic)
   st.lives:SetSize(1, 24)
   st.lives:SetPoint("TOPLEFT", 16, -12)
-  st.lives.text = UI.Text(st.lives, 13, "chipText", "book")
+  st.lives.text = UI.Text(st.lives, 15, "chipText", "title") -- (at 13 small on the picture: the check of 29 Nov 2026, shot 122)
   st.lives.text:SetPoint("LEFT")
-  shadow(st.lives.text)
+  outline("white", st.lives.text)
   -- shortcut: one row of candles up to 25 lives (Large suggests 15); 26 to 30 take a second row over the chapter's
   -- name. Smaller candles on the banner if fellowships pick that many.
   st.lives.candles = UI.Lives(st.lives, sw - 240)
@@ -199,8 +198,8 @@ local function build(pf)
   local pw = math.floor((width - 2 * GAP) / 3)
   local function place(p, i)
     p:SetPoint("TOPLEFT", sheet, "TOPLEFT", (i - 1) * (pw + GAP), -(TOP_H + GAP))
-    p:SetPoint("BOTTOM", sheet, "BOTTOM")
-    p:SetWidth(pw)
+    -- (Its foot from its own left: "BOTTOM" also pinned its middle to the sheet's, and the harness laid it there.)
+    p:SetPoint("BOTTOMRIGHT", sheet, "BOTTOMLEFT", (i - 1) * (pw + GAP) + pw, 0)
   end
   local inner = pw - 2 * PAD
   pf.innerW = inner
@@ -213,10 +212,10 @@ local function build(pf)
   end, function() focusArt(pf) end)
   place(fo, 1)
   pf.focus = fo
-  fo.what = maxLines(UI.WrapText(fo, 24, "goldText", inner, "fancy"), 2)
+  fo.what = maxLines(UI.WrapText(fo, 20, "goldText", inner, "fancy"), 2)
   fo.what:SetPoint("TOPLEFT", PAD, -fo.top)
   fo.why = maxLines(UI.WrapText(fo, 13, "chipText", inner, "book"), 4)
-  shadow(fo.what, fo.why)
+  outline(nil, fo.what); outline("white", fo.why)
   fo.btn = UI.TextButton(fo, "", function()
     local f = ns.Fellowship:Current()
     if f then ns.Together:DoFocus(f, pf.focusButton) end
@@ -235,17 +234,18 @@ local function build(pf)
     r.icon:SetPoint("TOPLEFT", 0, 1)
     r.text = maxLines(UI.WrapText(r, 13, "chipText", inner - 28, "book"), 4)
     r.text:SetPoint("TOPLEFT", 28, 0)
-    shadow(r.text)
+    outline("white", r.text)
     si.rows[i] = r
   end
   si.none = UI.WrapText(si, 13, "muted", inner, "book")
   si.none:SetPoint("TOPLEFT", PAD, -si.top)
   si.none:SetText(L.SINCE_NOTHING_NEW)
-  shadow(si.none)
+  outline("white", si.none)
 
   -- Coming up: the first step for a later dungeon (its picture; a click opens its page), the next two Gatherings and
-  -- the next chapter.
-  local co = panel(sheet, L.COMING_UP, function() W:ShowPage("gatherings") end, function(p) sceneArt(p, "land") end)
+  -- the next chapter. On the right page, so it hides with it under a side sheet as a spread's right page does (the
+  -- check of 29 Nov 2026, shots 98 and 143: its dark corner showed through the loose page's curled corner).
+  local co = panel(pf.right, L.COMING_UP, function() W:ShowPage("gatherings") end, function(p) sceneArt(p, "land") end)
   place(co, 3)
   pf.coming = co
   co.link:SetLabel(L.ALL_GATHERINGS)
@@ -262,7 +262,7 @@ local function build(pf)
   co.prep.title:SetWidth(inner - 74); co.prep.title:SetWordWrap(false)
   co.prep.line = maxLines(UI.WrapText(co.prep, 12, "muted", inner - 74, "book"), 2)
   co.prep.line:SetPoint("TOPLEFT", co.prep.title, "BOTTOMLEFT", 0, -2)
-  shadow(co.prep.title, co.prep.line)
+  outline(nil, co.prep.title); outline("white", co.prep.line)
   co.prep:SetScript("OnClick", function() if co.prep.key then ns.DungeonPage:Open(co.prep.key) end end)
   co.gathers = {}
   for i = 1, GATHER_N do
@@ -270,23 +270,23 @@ local function build(pf)
     g:SetSize(inner, 38)
     g.cal = UI.Solid(g, "BACKGROUND", "dark", 0.6)
     g.cal:SetSize(36, 36); g.cal:SetPoint("TOPLEFT")
-    g.day = UI.Text(g, 10, "muted", "title", "CENTER")
+    g.day = UI.Text(g, 11, "chipText", "title", "CENTER")
     g.day:SetPoint("TOP", g.cal, "TOP", 0, -3)
     g.num = UI.Text(g, 16, "goldText", "title", "CENTER")
     g.num:SetPoint("BOTTOM", g.cal, "BOTTOM", 0, 3)
     g.title = UI.Text(g, 14, "chipText", "title")
     g.title:SetPoint("TOPLEFT", 46, -2)
     g.title:SetWidth(inner - 46); g.title:SetWordWrap(false)
-    g.sub = UI.Text(g, 12, "muted", "book")
+    g.sub = UI.Text(g, 13, "chipText", "book")
     g.sub:SetPoint("TOPLEFT", g.title, "BOTTOMLEFT", 0, -3)
-    shadow(g.title, g.sub)
+    outline("white", g.title, g.sub, g.day); outline(nil, g.num)
     g:SetScript("OnClick", function() W:ShowPage("gatherings") end)
     co.gathers[i] = g
   end
   co.noGather = UI.Text(co, 13, "muted", "book")
   co.noGather:SetText(L.G_NEXT_NONE)
   co.nextCh = maxLines(UI.WrapText(co, 13, "chipText", inner, "book"), 2)
-  shadow(co.noGather, co.nextCh)
+  outline("white", co.noGather, co.nextCh)
 
   -- The gentle open (the owner's pick of 9 Nov 2026): each time the Overview opens, the panels fade in one after
   -- another (all within the tour's settling time) and the banner's picture drifts while it is shown.
@@ -320,7 +320,9 @@ local function standLine(f, cur, quiet)
   if not quiet then
     if #below == 1 then parts[1] = below[1] == ns.Me() and L.WS_BELOW_YOU or L.WS_BELOW_1:format(ns.Short(below[1]))
     elseif #below > 1 then parts[1] = L.WS_BELOW_N:format(#below)
-    elseif c[2] and c[2][2] == 0 and (c[3][2] + c[4][2]) > 0 then parts[1] = L.WS_AT_CAP
+    elseif c[2] and c[2][2] == 0 and (c[3][2] + c[4][2]) > 0 then
+      local over = c[4][2]
+      parts[1] = over == 0 and L.WS_AT_CAP or (over == 1 and L.WS_OVER_CAP_1 or L.WS_OVER_CAP_N:format(over))
     elseif J:FloorLevel(f, f.journey.chapters[cur]) > 1 then parts[1] = L.WS_AT_FLOOR end
   end
   local req, done = J:Required(f, cur), 0
@@ -353,8 +355,9 @@ local function refreshStand(pf, f, cur, ch, watching, focus)
       st.room.text:SetText(L.WS_FRIEND); st.room.tip = L.WS_FRIEND_TIP
     else
       local text, color, tip = ns.Room.Answer(room)
-      -- (The colours lifted for the dark foot, as the Night theme's pages lift them.)
-      st.room.text:SetText(("|cff%s%s|r"):format(Theme.DARK_LIFT[color] or color, text))
+      -- (The colours lifted for the dark foot, as the Night theme's pages lift them; the red lighter still, UI.WARN_DARK.)
+      local hex = color == UI.WARN and UI.WARN_DARK or Theme.DARK_LIFT[color] or color
+      st.room.text:SetText(("|cff%s%s|r"):format(hex, text))
       st.room.tip = tip
     end
     st.room:ClearAllPoints(); st.room:SetPoint("TOPLEFT", 16, -y)
@@ -379,16 +382,42 @@ local function refreshStand(pf, f, cur, ch, watching, focus)
   end
 end
 
+-- Whom Invite to group asks: the Adventurers it names who are not in your group yet (T:Invite skips the others).
+local function toInvite(f, names)
+  local here, out = {}, {}
+  for _, n in ipairs(ns.Clears:GroupHeroes(f)) do here[n] = true end
+  for _, n in ipairs(names or {}) do if n ~= ns.Me() and not here[n] then out[#out + 1] = n end end
+  return out
+end
+
 local function refreshFocus(pf, f, cur, watching, focus)
   local fo = pf.focus
+  local b = not watching and focus.button or nil
+  -- Invite to group only with someone to invite, and the card names them where its words do not (the check of 29 Nov
+  -- 2026, shot 45: "Reach level 15" offered it with nobody named). Play together's words name them already.
+  local why = focus.why or ""
+  if b and b.kind == "invite" then
+    local who = toInvite(f, b.names)
+    if #who == 0 then b = nil
+    elseif focus.floor or focus.namesBelow then
+      -- (Only those it does not name already: "Help Corwin to the floor. Corwin is online." said him twice, the review
+      -- of b67dc88.)
+      local said, new = {}, {}
+      for _, n in ipairs(focus.named or {}) do said[n] = true end
+      for _, n in ipairs(who) do if not said[n] then new[#new + 1] = n end end
+      if #new > 0 then
+        local online = (#new == 1 and L.FOCUS_ONLINE_1 or L.FOCUS_ONLINE_N):format(ns.Quests.NameList(new, ns.Quests.JOINERS_MAX))
+        why = why == "" and online or (why .. " " .. online)
+      end
+    end
+  end
   fo.what:SetText(focus.head)
-  fo.why:SetText(focus.why or "")
+  fo.why:SetText(why)
   local y = fo.top
   fo.what:ClearAllPoints(); fo.what:SetPoint("TOPLEFT", PAD, -y)
   y = y + fo.what:GetStringHeight() + 8
   fo.why:ClearAllPoints(); fo.why:SetPoint("TOPLEFT", PAD, -y)
   y = y + fo.why:GetStringHeight() + 14
-  local b = not watching and focus.button or nil
   pf.focusButton = b
   fo.btn:SetShown(b ~= nil)
   if b then
@@ -409,20 +438,8 @@ local function refreshSince(pf, f)
   local si = pf.since
   local d = ns.Since:Digest(f)
   ns.Since:Shown(f)
-  local lines = {}
-  if d then
-    if d.chapter then lines[#lines + 1] = { "hist_chapter", d.chapter } end
-    -- Everyone who levelled on one line (U169), so a fall or a clear is not pushed behind "more in the Chronicle".
-    local lv = d.levels
-    if #lv == 1 then
-      lines[#lines + 1] = { "since_level", L.SINCE_REACHED:format(ns.Short(lv[1].name), lv[1].to) }
-    elseif #lv > 1 then
-      local parts = {}
-      for i, x in ipairs(lv) do parts[i] = L.SINCE_LEVEL_ONE:format(ns.Short(x.name), x.to) end
-      lines[#lines + 1] = { "since_level", L.SINCE_LEVELS:format(table.concat(parts, "  ·  ")) }
-    end
-    for _, e in ipairs(d.events) do lines[#lines + 1] = { e.icon or "chronicle", e.text, e.time } end
-  end
+  -- (Everyone who levelled on one line, U169, so a fall or a clear is not pushed behind "more in the Chronicle".)
+  local lines = ns.Since:Lines(d)
   local snap = ns.char.since
   si.note:SetText(d and d.ago or "")
   si.noteTip = d and type(snap) == "table" and snap.t and L.SINCE_NOTE_TIP:format(date(L.G_DATE_FORMAT, snap.t)) or nil
@@ -469,17 +486,30 @@ local function refreshComing(pf, f, cur, maxView)
     co.prep:ClearAllPoints(); co.prep:SetPoint("TOPLEFT", 16, -y)
     y = y + h + 12
   end
-  -- The next two Gatherings.
+  -- Then the next chapter (or the raids): its words first, to know the room it takes.
+  local count = #f.journey.chapters
+  local text
+  if cur >= count then text = L.COMING_RAIDS
+  elseif cur + 1 > maxView then text = L.COMING_NEXT_HIDDEN:format(J.Roman(cur + 1))
+  else text = L.COMING_NEXT:format(J.Roman(cur + 1), f.journey.chapters[cur + 1].name) end
+  co.nextCh:SetWidth(inner)
+  co.nextCh:SetText(text)
+  -- The next two Gatherings, as many as fit above the next chapter and the link (the cards end above the page's
+  -- printed foot since the check of 29 Nov 2026 12:16; in a window the second ran into the link, 19:18). The rest are
+  -- one click away, on All Gatherings.
   local G = ns.Gatherings
   local list = G:Upcoming(f)
+  local top, linkTop = co:GetTop(), co.link:GetTop()
+  local room = top and linkTop and top > linkTop and (top - linkTop) - co.nextCh:GetStringHeight() - 6 or nil
   for i, g in ipairs(co.gathers) do
     local x = list[i]
+    if x and room and i > 1 and y + 46 > room then x = nil end
     g:SetShown(x ~= nil)
     if x then
       g.day:SetText(date(L.G_WEEKDAY_FORMAT, x.at))
       g.num:SetText(tonumber(date("%d", x.at)))
       g.title:SetText(G.What(x))
-      g.sub:SetText(L.COMING_GATHER_LINE:format(date(L.G_TIME_FORMAT, x.at), G.Counts(x).yes))
+      g.sub:SetText(L.COMING_GATHER_LINE:format(date(L.G_TIME_FORMAT, x.at), G.Counts(x, f).yes))
       g:ClearAllPoints(); g:SetPoint("TOPLEFT", 16, -y)
       y = y + 46
     end
@@ -489,14 +519,6 @@ local function refreshComing(pf, f, cur, maxView)
     co.noGather:ClearAllPoints(); co.noGather:SetPoint("TOPLEFT", 16, -y)
     y = y + 26
   end
-  -- Then the next chapter (or the raids).
-  local count = #f.journey.chapters
-  local text
-  if cur >= count then text = L.COMING_RAIDS
-  elseif cur + 1 > maxView then text = L.COMING_NEXT_HIDDEN:format(J.Roman(cur + 1))
-  else text = L.COMING_NEXT:format(J.Roman(cur + 1), f.journey.chapters[cur + 1].name) end
-  co.nextCh:SetWidth(inner)
-  co.nextCh:SetText(text)
   co.nextCh:ClearAllPoints(); co.nextCh:SetPoint("TOPLEFT", 16, -(y + 2))
 end
 

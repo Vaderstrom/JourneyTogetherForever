@@ -11,11 +11,13 @@ local L = ns.L
 local UI, Theme = ns.UI, ns.Theme
 local JE = ns.JourneyEdit
 
-local JED = {}
+local JED = { ROW_X = 56, ROW_CHIPS = 27 } -- a chapter card: where its name and its dungeons start
 ns.JourneyEditor = JED
 
 local FLAT = { bgFile = ns.WHITE, edgeFile = ns.WHITE, edgeSize = 1 }
-local ROLE_NAME = { m = "ROLE_MANDATORY", b = "ROLE_BRIDGE", o = "ROLE_OPTIONAL" }
+-- (The editor shows a dungeon on its own chapter, so the Bridge role reads from that side: "Also in the chapter before";
+-- everywhere else it is "From the next chapter", #74 of the check of 26 Nov 2026.)
+local ROLE_NAME = { m = "ROLE_MANDATORY", b = "ROLE_BRIDGE_OWN", o = "ROLE_OPTIONAL" }
 -- A chip's look by the dungeon's role: Mandatory in dark leather with gold, Bridge with a blue edge, Optional pale.
 local ROLE_LOOK = { m = { "band2", 1, "goldText", "goldText" }, b = { "band2", 0.8, "2E6FA8", "chipText" },
   o = { "page2", 0.95, "line", "ink2" } }
@@ -62,12 +64,19 @@ end
 --   journey() -> the journey to show, edit(fn, quiet) -> fn(journey) on the editable copy, then a redraw unless quiet,
 --   replace(journey) -> a whole new journey (Start over, Import), sel() / setSel(i) -> the chosen chapter,
 --   importHint (optional), afterChapter(stack) and afterJourney(stack) (optional: more in the This chapter and Whole
---   journey tabs, Journey Admin's milestones and Export; their frames go on ed.panes.chapter and ed.panes.journey),
+--   journey tabs, Journey Admin's milestones and its goals button; their frames go on ed.panes.chapter and
+--   ed.panes.journey), wholeLines (optional: { { label, onClick, text } }, more lines like Import's after it: Journey
+--   Admin's Export),
 -- }
 -- src.spread: the ruler runs across both pages (Journey Admin, 28 Oct 2026: wider, easier to drag), and the right
 -- page's content starts under it.
-local SPINE = 52 -- between the left page's area and the right page's (each page keeps a 26 margin)
-local GAP = 14 -- between the ruler's plate and the right page's content
+-- The whole editor at 80% (the owner after the check of 30 Nov 2026, Journey Admin: "Make everything much smaller in
+-- scale so that you don't need to scroll to much"): its ruler, buttons, chapter rows, dungeon chips and the right page's
+-- tabs, in Book and Frame, Create's chapter editor too. Drawn on holders filling the given frames at this scale, as wide
+-- as them in their own units; every length below is in those units.
+JED.SCALE = 0.8
+local SPINE = 52 / JED.SCALE -- between the left page's area and the right page's (each page keeps a 26 margin)
+local GAP = 12 -- between the ruler's plate and the right page's content
 -- The right page's tabs (30 Oct 2026: it was one long scroll, and Journey Admin's Publish lay under every dungeon).
 local TABS = { "chapter", "shelf", "journey" }
 local TABS_H = 28 + 10 -- the tabs and the room under them
@@ -90,15 +99,19 @@ local PLATE_PAD, PLATE_TOP, PLATE_BELOW = 12, 12, 26 -- PLATE_BELOW: room for th
 local FOLD_W = 14 -- each side of the fold's shade
 JED.PLATE_PAD = PLATE_PAD
 
--- The ruler's last level: the game's cap (60), or the journey's last cap when it reaches higher.
+-- The ruler's last level: the game's cap (60), or the journey's last cap when it reaches higher; one more after a last
+-- chapter of one level there (60-60), so its part has room of its own (the check of 26 Nov 2026, #71: it lay on the
+-- end of the chapter before, and its lens hid that chapter).
 function JED.RulerTop(j)
   local last = j.chapters[#j.chapters]
-  return math.max(ns.LevelCap(), last and last.cap or 0)
+  local top = math.max(ns.LevelCap(), last and last.cap or 0)
+  if last and #j.chapters > 1 and last.floor == top and last.cap == top then top = top + 1 end
+  return top
 end
 
-function JED.Plate(parent, width, rulerH)
+function JED.Plate(parent, width, rulerH, below)
   local p = UI.Card(parent)
-  p:SetSize(width, PLATE_TOP + rulerH + PLATE_BELOW)
+  p:SetSize(width, PLATE_TOP + rulerH + (below or PLATE_BELOW))
   local r = CreateFrame("Frame", nil, p)
   r:SetSize(width - 2 * PLATE_PAD, rulerH)
   r:SetPoint("TOPLEFT", PLATE_PAD, -PLATE_TOP)
@@ -141,21 +154,37 @@ function JED.Shine(owner, fill, height)
   return shine, shade
 end
 
-local RULER_H = 20
-local PLATE_H = PLATE_TOP + RULER_H + PLATE_BELOW
+local RULER_H = 12 -- (20 while the numbers stood in the parts; slim since they are on the strip)
+-- The chapters' numbers on a light strip under the track, dark, each under its part; the gold marks on the track only
+-- (suggestion 7 of the check of 29 Nov 2026 19:18, shot 278: on the parts XIII and XIV were pale on purple and blue, and
+-- the narrow ones had no room between the marks' gems). STRIP_GAP: between the track and the strip.
+local STRIP_H, STRIP_GAP, NUM_GAP = 12, 1, 4 -- NUM_GAP: the least room between two numbers
+JED.STRIP_H = STRIP_H
+local BELOW = STRIP_GAP + STRIP_H + PLATE_BELOW - 3 -- the strip, the level marks and numbers under it
+local PLATE_H = PLATE_TOP + RULER_H + BELOW
 local TOOLS_Y = PLATE_H + 12 -- Split / Merge / Remove, under the plate
 
 function JED.New(left, right, lw, rw, src)
   local W = ns.Window
+  local function hold(f)
+    local h = CreateFrame("Frame", nil, f)
+    h:SetScale(JED.SCALE); h:SetPoint("TOPLEFT"); h:SetPoint("BOTTOMRIGHT")
+    return h
+  end
+  left, right, lw, rw = hold(left), hold(right), math.floor(lw / JED.SCALE), math.floor(rw / JED.SCALE)
   local ed = { src = src, lw = lw, rw = rw, spread = src.spread, leftPage = left, rightPage = right }
 
   ---------------------------------------------------------------------------
   -- Left page: the ruler on its plate, Split / Merge / Remove, the chapters.
   ---------------------------------------------------------------------------
-  ed.plate = JED.Plate(left, src.spread and (lw + rw + SPINE) or lw, RULER_H)
+  ed.plate = JED.Plate(left, src.spread and (lw + rw + SPINE) or lw, RULER_H, BELOW)
   ed.plate:SetPoint("TOPLEFT", 0, -2)
   ed.ruler = ed.plate.ruler
   ed.rulerW = ed.ruler:GetWidth()
+  ed.strip = UI.Solid(ed.ruler, "BACKGROUND", "FFF8E6", 0.85)
+  ed.strip:SetPoint("TOPLEFT", ed.ruler, "BOTTOMLEFT", 0, -STRIP_GAP)
+  ed.strip:SetPoint("TOPRIGHT", ed.ruler, "BOTTOMRIGHT", 0, -STRIP_GAP)
+  ed.strip:SetHeight(STRIP_H)
   ed.segs = {}
   for i = 1, ns.Journey.MAX_CHAPTERS do
     local seg = CreateFrame("Button", nil, ed.ruler)
@@ -165,11 +194,15 @@ function JED.New(left, right, lw, rw, src)
     seg.tex = seg:CreateTexture(nil, "ARTWORK")
     seg.tex:SetAllPoints(); seg.tex:SetTexture(ns.WHITE)
     JED.Shine(seg, seg.tex, RULER_H)
-    -- The chapter's number in its part of the ruler, where there is room.
-    seg.n = UI.Text(seg, 11, "white", "title", "CENTER")
-    seg.n:SetPoint("CENTER", 0, 0)
+    -- The chapter's number on the strip under its part: dark ink on the light strip in every theme (not UI.Text, whose
+    -- ink follows the theme's paper).
+    seg.n = seg:CreateFontString(nil, "OVERLAY")
+    seg.n:SetFont(Theme.FONT_TITLE, 11, "")
+    seg.n:SetTextColor(ns.Hex("2A1C10"))
+    seg.n:SetPoint("TOP", seg, "BOTTOM", 0, -(STRIP_GAP + 1))
+    seg.layoutGround = { 1, 0.97, 0.9 } -- (the layout check measures the number against the strip, not the paper)
     seg:SetScript("OnClick", function() src.setSel(seg.i) end)
-    -- Pointing at a part names its chapter and levels (the narrow ones at the end carry no number; U11).
+    -- Pointing at a part names its chapter and levels.
     seg:SetScript("OnEnter", function(self)
       local c = self.c
       if not c then return end
@@ -181,20 +214,7 @@ function JED.New(left, right, lw, rw, src)
     seg:SetScript("OnLeave", function() GameTooltip:Hide() end)
     ed.segs[i] = seg
   end
-  -- The chosen chapter enlarged where the parts are too narrow for its number (chapters XI-XV squeezed together at the
-  -- end of the ruler; U11, 31 Oct 2026): a taller, wider part over the track with its number. It takes no clicks.
-  ed.lens = CreateFrame("Frame", nil, ed.ruler)
-  ed.lens:SetFrameLevel(ed.ruler:GetFrameLevel() + 6)
-  ed.lens.edge = UI.Solid(ed.lens, "BACKGROUND", "FFE08A")
-  ed.lens.edge:SetPoint("TOPLEFT", -1, 1); ed.lens.edge:SetPoint("BOTTOMRIGHT", 1, -1)
-  ed.lens.fill = ed.lens:CreateTexture(nil, "ARTWORK")
-  ed.lens.fill:SetAllPoints(); ed.lens.fill:SetTexture(ns.WHITE)
-  ed.lens.fill:SetVertexColor(ns.Hex(Theme.ACCENT.leader))
-  ed.lens.n = UI.Text(ed.lens, 13, "white", "title", "CENTER")
-  ed.lens.n:SetPoint("CENTER", 0, 0)
-  ed.lens.n:SetShadowOffset(1, -1); ed.lens.n:SetShadowColor(0, 0, 0, 0.8)
-  ed.lens:Hide()
-  -- Level marks under the ruler: a short one every 5 levels, a long one every 10, up to the game's cap (marks past
+  -- Level marks under the strip: a short one every 5 levels, a long one every 10, up to the game's cap (marks past
   -- the ruler's end are hidden).
   ed.marks = {}
   for v = 5, ns.LevelCap(), 5 do
@@ -206,12 +226,14 @@ function JED.New(left, right, lw, rw, src)
   ed.handles = {}
   for i = 1, ns.Journey.MAX_CHAPTERS - 1 do
     local h = CreateFrame("Button", nil, ed.ruler)
-    h:SetSize(14, 30)
+    -- (On the track only, clear of the numbers' strip under it.)
+    h:SetSize(14, 20) -- (the grip taller than the mark it holds)
     h:SetFrameLevel(ed.ruler:GetFrameLevel() + 5)
-    local mark = UI.RulerMark(h, "goldText", 30)
+    local mark = UI.RulerMark(h, "goldText", RULER_H)
+    h.mark = mark
     mark:SetPoint("CENTER"); mark:SetFrameLevel(h:GetFrameLevel() - 1) -- (under the handle's light on hover)
     local hl = h:CreateTexture(nil, "HIGHLIGHT")
-    hl:SetSize(14, 30); hl:SetPoint("CENTER"); hl:SetColorTexture(1, 0.9, 0.5, 0.35)
+    hl:SetSize(14, RULER_H + 2); hl:SetPoint("CENTER"); hl:SetColorTexture(1, 0.9, 0.5, 0.35)
     h:RegisterForDrag("LeftButton")
     h:SetScript("OnDragStart", function() ed:BeginDrag({ boundary = h.i }) end)
     h:SetScript("OnDragStop", function() ed:EndDrag() end)
@@ -238,31 +260,33 @@ function JED.New(left, right, lw, rw, src)
   ed.remove = UI.TextButton(left, L.ED_REMOVE, function()
     src.edit(function(j) JE.RemoveChapter(j, src.sel()) end)
     src.setSel(math.max(1, src.sel() - 1))
-  end, "danger", 12)
+  end, "plain", 12) -- (the dark game button as Split and Merge: its light red words on dark red did not read, shot 145)
   ed.remove:SetPoint("LEFT", ed.merge, "RIGHT", 4, 0)
   ed.hint = UI.WrapText(left, 12, "ink2", lw, "book")
   ed.hint:SetPoint("TOPLEFT", 0, -(TOOLS_Y + 34))
   ed.hint:SetText(L.ED_HINT)
   ed.list = UI.Scroll(left)
   ed.list:SetPoint("TOPLEFT", 0, -(TOOLS_Y + 38 + math.max(16, ed.hint:GetStringHeight()) + 6)); ed.list:SetPoint("BOTTOMRIGHT")
+  -- Each chapter a light card, as the Chapter page's To do rows (the owner after the check of 28 Nov 2026 19:09, shot
+  -- 155: "Very dark background. You need to add lighter frames for each chapter ... like picture 156"); the chosen one
+  -- the card's chosen look, the one under a dragged dungeon tinted gold.
   ed.rows = UI.Pool(function()
-    local row = CreateFrame("Button", nil, ed.list.child)
+    local row = UI.Card(ed.list.child, "line", "Button")
     row:SetWidth(lw - 10)
-    row.bg = row:CreateTexture(nil, "BACKGROUND")
-    row.bg:SetAllPoints(); row.bg:SetTexture(ns.WHITE)
-    local line = UI.Solid(row, "BORDER", "line", 0.6)
-    line:SetHeight(1); line:SetPoint("BOTTOMLEFT"); line:SetPoint("BOTTOMRIGHT")
+    row.bg = row:CreateTexture(nil, "BACKGROUND", nil, 1)
+    row.bg:SetPoint("TOPLEFT", 3, -3); row.bg:SetPoint("BOTTOMRIGHT", -3, 3); row.bg:SetTexture(ns.WHITE)
     row.sw = row:CreateTexture(nil, "ARTWORK")
-    row.sw:SetSize(10, 10); row.sw:SetPoint("TOPLEFT", 4, -7); row.sw:SetTexture(ns.WHITE)
+    row.sw:SetSize(10, 10); row.sw:SetPoint("TOPLEFT", 9, -10); row.sw:SetTexture(ns.WHITE)
     row.n = UI.Text(row, 12, "ink2")
-    row.n:SetPoint("TOPLEFT", 20, -5)
+    row.n:SetPoint("TOPLEFT", 25, -8)
     row.name = UI.Text(row, 13, "ink")
-    row.name:SetPoint("TOPLEFT", 52, -4); row.name:SetWidth(lw - 150)
+    row.name:SetPoint("TOPLEFT", JED.ROW_X, -7); row.name:SetWidth(lw - 150)
     row.range = UI.Text(row, 12, "ink2", "body", "RIGHT")
-    row.range:SetPoint("TOPRIGHT", -6, -5)
+    row.range:SetPoint("TOPRIGHT", -10, -8)
     row.none = UI.Text(row, 12, "ink2")
-    row.none:SetPoint("TOPLEFT", 52, -24); row.none:SetText(L.ED_NO_DUNGEONS)
+    row.none:SetPoint("TOPLEFT", JED.ROW_X, -JED.ROW_CHIPS); row.none:SetText(L.ED_NO_DUNGEONS)
     row.chips = UI.Pool(function() return chip(row, ed, function() src.setSel(row.i) end) end)
+    row:SetSelected(true); row:SetSelected(false) -- (its chosen look made now: never in a fight, when a redraw picks it)
     row:SetScript("OnClick", function() src.setSel(row.i) end)
     return row
   end)
@@ -317,7 +341,7 @@ function JED.New(left, right, lw, rw, src)
   ed.dHead:SetText(L.DUNGEONS_IN_CHAPTER)
   ed.drows = UI.Pool(function()
     local c = UI.Card(R, "line", "Button")
-    c:SetSize(rw, 84)
+    c:SetWidth(rw)
     -- The dungeon's picture, small and square, beside it (the owner, 6 Nov 2026).
     c.edge = UI.Solid(c, "BORDER", "line", 1)
     c.edge:SetSize(48, 48); c.edge:SetPoint("TOPLEFT", 5, -5)
@@ -337,15 +361,17 @@ function JED.New(left, right, lw, rw, src)
     c.x:SetSize(24, 24)
     c.x:SetPoint("TOPRIGHT", -2, -2)
     c.x:SetScript("OnClick", function() src.edit(function(j) JE.Unplace(j, c.key) end) end)
-    c.roles = UI.Choice(c, { { L.ROLE_MANDATORY, "m" }, { L.ROLE_BRIDGE, "b" }, { L.ROLE_OPTIONAL, "o" } },
+    c.roles = UI.Choice(c, { { L.ROLE_MANDATORY, "m" }, { L.ROLE_BRIDGE_OWN, "b" }, { L.ROLE_OPTIONAL, "o" } },
       function() local j = src.journey(); local p = j and j.place[c.key]; return p and p.role end,
       function(v) src.edit(function(j) JE.SetRole(j, c.key, v) end) end)
     c.roles:SetPoint("TOPLEFT", 60, -28)
     -- Which bosses are needed for a clear (every boss until it is chosen).
     c.bosses = UI.TextButton(c, "", function() ed:PickBosses(c.key) end, "plain", 11)
-    c.bosses:SetPoint("TOPLEFT", c.roles, "BOTTOMLEFT", 0, -4) -- its own line: no room beside "From the next chapter"
+    c.bosses:SetPoint("TOPLEFT", c.roles, "BOTTOMLEFT", 0, -4) -- its own line: no room beside "Also in the chapter before"
     -- A place the game has no boss list for: a short label (the long one ran out of the card; check of 6 Nov 2026).
     UI.Tooltip(c.bosses, function() return c.unknown and L.BOSSES_UNKNOWN or nil end)
+    -- As tall as its lines (84 left the Bosses button hanging past the edge: the owner, 21 Nov 2026).
+    c:SetHeight(28 + c.roles:GetHeight() + 4 + c.bosses:GetHeight() + 6)
     c:RegisterForDrag("LeftButton")
     c:SetScript("OnDragStart", function() ed:BeginDrag({ key = c.key }, c.name:GetText()) end)
     c:SetScript("OnDragStop", function() ed:EndDrag() end)
@@ -406,6 +432,11 @@ function JED.New(left, right, lw, rw, src)
     end)
   end, "plain", 12)
   ed.whole[#ed.whole + 1] = { b = ed.import, about = L.IMPORT_TEXT }
+  -- (Export a line like Import's, under it: the check of 26 Nov 2026, #75, under its own heading at the tab's foot it
+  -- sat in the page's lower fade.)
+  for _, x in ipairs(src.wholeLines or {}) do
+    ed.whole[#ed.whole + 1] = { b = UI.TextButton(J, x[1], x[2], "plain", 12), about = x[3] }
+  end
   -- The buttons in one column as wide as the widest, what each does beside it.
   ed.wholeW = 0
   for _, w in ipairs(ed.whole) do ed.wholeW = math.max(ed.wholeW, w.b:GetWidth()) end
@@ -577,7 +608,8 @@ function JED:Paint()
   for i, row in ipairs(self.rows.items) do
     if row:IsShown() then
       local hover = self.hover == row
-      row.bg:SetVertexColor(Theme:RGBA(hover and "gold" or "accent", hover and 0.45 or (i == sel and 0.16 or 0)))
+      row.bg:SetVertexColor(Theme:RGBA("gold", hover and 0.45 or 0))
+      if row.selected ~= (i == sel) then row:SetSelected(i == sel) end
     end
   end
   local dragging = self.drag ~= nil and not self.drag.boundary
@@ -635,47 +667,39 @@ function JED:Refresh()
       seg:ClearAllPoints(); seg:SetPoint("TOPLEFT", self.ruler, "TOPLEFT", seg.x, 0)
       seg:SetSize(w, RULER_H)
       seg.c = c
-      seg.n:SetText(w >= 22 and ns.Journey.Roman(i) or "")
-      if i == sel then
-        -- Too narrow for its number: the lens, centred on it and kept on the ruler.
-        local lensW = math.max(w, 40)
-        self.lens:SetShown(w < 34)
-        if w < 34 then
-          local cx = math.min(xOf(c.floor), rulerW - w) + w / 2
-          self.lens:SetSize(lensW, RULER_H + 8)
-          self.lens:ClearAllPoints()
-          self.lens.x = ns.Clamp(cx - lensW / 2, 0, rulerW - lensW)
-          self.lens:SetPoint("LEFT", self.ruler, "LEFT", self.lens.x, 0)
-          self.lens.n:SetText(ns.Journey.Roman(i))
-          -- Its own part under the lens carries no number: "XV" stood twice (check of 31 Oct 22:14).
-          seg.n:SetText("")
-        end
-      end
-      -- Dark numbers on the pale chapters, white on the chosen one (white on yellow could not be read; 28 Oct 2026).
+      seg.n:SetText(ns.Journey.Roman(i))
       -- The chosen one lies above its neighbours, so its bright edge shows on both sides.
       seg:SetFrameLevel(self.ruler:GetFrameLevel() + (i == sel and 2 or 1))
       seg.ring:SetShown(i == sel)
       if i == sel then
         seg.tex:SetVertexColor(ns.Hex(Theme.ACCENT.leader)); seg.tex:SetAlpha(1)
-        seg.n:SetTextColor(1, 1, 1); seg.n:SetShadowColor(0, 0, 0, 0.8)
       else
         seg.tex:SetVertexColor(ns.Hex(c.color or "E2B857")); seg.tex:SetAlpha(0.85)
-        seg.n:SetTextColor(ns.Hex("2A1C10")); seg.n:SetShadowColor(1, 1, 1, 0.35)
       end
-      seg.n:SetShadowOffset(1, -1)
     end
   end
-  -- The lens covers its neighbours' parts: their numbers go under it ("XV" stood beside the lens's "XVI"; check of
-  -- 6 Nov 2026).
-  if self.lens:IsShown() then
-    local a, b = self.lens.x, self.lens.x + self.lens:GetWidth()
-    for i, seg in ipairs(self.segs) do
-      if i ~= sel and seg:IsShown() and seg.x < b and seg.x + seg:GetWidth() > a then seg.n:SetText("") end
-    end
+  -- Every chapter's number on the strip, under its part's middle; one that would touch the number before it moves
+  -- right, and the run of them back left from the strip's end (XI-XV under narrow parts).
+  local xs, prev = {}, -NUM_GAP
+  for i = 1, n do
+    local seg = self.segs[i]
+    local half = (seg.n:GetUnboundedStringWidth() or 0) / 2
+    xs[i] = math.max(seg.x + seg:GetWidth() / 2, prev + half + NUM_GAP)
+    prev = xs[i] + half
+  end
+  local limit = rulerW
+  for i = n, 1, -1 do
+    local half = (self.segs[i].n:GetUnboundedStringWidth() or 0) / 2
+    xs[i] = math.min(xs[i], limit - half)
+    limit = xs[i] - half - NUM_GAP
+  end
+  for i = 1, n do
+    local seg = self.segs[i]
+    seg.n:ClearAllPoints(); seg.n:SetPoint("TOP", self.ruler, "BOTTOMLEFT", xs[i], -(STRIP_GAP + 1))
   end
   for _, m in ipairs(self.marks) do
     m.tex:SetShown(m.v > lo and m.v <= top)
-    m.tex:ClearAllPoints(); m.tex:SetPoint("TOP", self.ruler, "BOTTOMLEFT", xOf(m.v), 0)
+    m.tex:ClearAllPoints(); m.tex:SetPoint("TOP", self.ruler, "BOTTOMLEFT", xOf(m.v), -(STRIP_GAP + STRIP_H))
   end
   for i, h in ipairs(self.handles) do
     h:SetShown(i < n)
@@ -692,7 +716,7 @@ function JED:Refresh()
     if shown then
       t.fs:SetText(v)
       local point = i == 1 and "TOPLEFT" or (t.v == top and "TOPRIGHT" or "TOP")
-      t.fs:ClearAllPoints(); t.fs:SetPoint(point, self.ruler, "BOTTOMLEFT", xOf(v), -7)
+      t.fs:ClearAllPoints(); t.fs:SetPoint(point, self.ruler, "BOTTOMLEFT", xOf(v), -(7 + STRIP_GAP + STRIP_H))
     end
   end
   self.split:SetEnabled(ch.floor < ch.cap and n < ns.Journey.MAX_CHAPTERS)
@@ -713,7 +737,8 @@ function JED:Refresh()
     row.n:SetText(ns.Journey.Roman(i))
     row.name:SetText(c.name)
     row.range:SetText(c.floor .. "-" .. c.cap)
-    local x, y, shown = 52, 24, 0
+    local X = JED.ROW_X
+    local x, y, shown = X, JED.ROW_CHIPS, 0
     for k, pl in ipairs(per[i]) do
       local b = row.chips:Get(k)
       if not b then break end
@@ -723,7 +748,7 @@ function JED:Refresh()
       b.text:SetText(pl.d[2])
       local w = math.ceil(b.text:GetStringWidth()) + 14
       b:SetWidth(w)
-      if x > 52 and x + w > rowW - 4 then x, y = 52, y + 22 end
+      if x > X and x + w > rowW - 8 then x, y = X, y + 22 end
       b:ClearAllPoints(); b:SetPoint("TOPLEFT", row, "TOPLEFT", x, -y)
       b:Show()
       x = x + w + 4
@@ -733,10 +758,10 @@ function JED:Refresh()
     end
     row.chips:HideFrom(shown + 1)
     row.none:SetShown(shown == 0)
-    local h = shown == 0 and 46 or (y + 26)
+    local h = shown == 0 and 50 or (y + 30)
     row:SetHeight(h)
     if i == sel then row.top, row.h = s.y, h end
-    s:Place(row, h, 0)
+    s:Place(row, h, 4)
   end
   self.rows:HideFrom(n + 1)
   self.list:SetContentHeight(s.y)
@@ -787,7 +812,7 @@ function JED:Refresh()
     c.bosses:SetLabel(#bosses > 0 and L.ADMIN_BOSSES:format(#(p.bosses or ns.Clears:DefaultNeeded(pl.key)), #bosses) or L.ADMIN_BOSSES_NONE)
     c.bosses:SetEnabled(#bosses > 0)
     c.unknown = #bosses == 0
-    r:Place(c, 84, 6)
+    r:Place(c, c:GetHeight(), 6)
   end
   self.drows:HideFrom(shown + 1)
   self.empty:SetShown(shown == 0)
@@ -810,7 +835,8 @@ function JED:Refresh()
     for _, c in ipairs(chs) do if c == sel then here = true end end
     local fits = mid >= ch.floor and mid < math.max(ch.cap, ch.floor + 1)
     if here then paint(b, "page2", 0.6, "line", "ink2")
-    elseif fits then paint(b, "gold", 0.3, "gold", "ink")
+    -- (Gold that shows: at 0.3 no row looked gold under "Gold ones fit", the check of 29 Nov 2026, shot 148.)
+    elseif fits then paint(b, "gold", 0.62, "goldText", "ink")
     else paint(b, "page2", 0.95, "bookEdge", #chs > 0 and "ink2" or "ink") end
     b.check:SetShown(here)
     -- The name gets the room the check does not take. A name still too long (check of 30 Oct 2026, 22:00)
@@ -832,14 +858,16 @@ function JED:Refresh()
   local J = self.panes.journey
   r = UI.Stack(J)
   r:Place(self.startLabel, 16, 6)
+  -- (As close as the buttons' own height: the goals line after them fell under the tab's foot, the check of 29 Nov
+  -- 2026 19:18.)
   for _, w in ipairs(self.whole) do
-    local th = w.text:GetStringHeight()
-    local h = math.max(28, th)
-    w.b:ClearAllPoints(); w.b:SetPoint("TOPLEFT", J, "TOPLEFT", 0, -(r.y + (h - 28) / 2))
+    local th, bh = w.text:GetStringHeight(), w.b:GetHeight()
+    local h = math.max(bh, th)
+    w.b:ClearAllPoints(); w.b:SetPoint("TOPLEFT", J, "TOPLEFT", 0, -(r.y + (h - bh) / 2))
     w.text:ClearAllPoints(); w.text:SetPoint("TOPLEFT", J, "TOPLEFT", self.wholeW + 10, -(r.y + (h - th) / 2))
-    r:Skip(h + 6)
+    r:Skip(h + 2)
   end
-  r:Skip(6)
+  r:Skip(4)
   if src.afterJourney then src.afterJourney(r) end
   heights.journey = r.y
 
@@ -848,6 +876,8 @@ function JED:Refresh()
     p:SetShown(k == self.tab)
   end
   self.tabs:Refresh()
-  self.rscroll:SetContentHeight(heights[self.tab] + 8)
+  -- (No room of its own after the last line: SetContentHeight's pad gives it, and is not counted as more to see. Its
+  -- own 8 put "More below" over the goals button, the last line, the check of 30 Nov 2026.)
+  self.rscroll:SetContentHeight(heights[self.tab])
   self:Paint()
 end

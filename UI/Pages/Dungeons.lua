@@ -9,7 +9,16 @@ local UI, Theme = ns.UI, ns.Theme
 
 local COLS, TILE_H, GAP = 4, 96, 10
 
-local function sheetWidth() return 2 * ns.Window.PAGE_W + 52 end
+local function sheetWidth() return 2 * ns.Window.PAGE_W + ns.Window.FLAT_GAP end
+
+-- A chapter's tiles in rows of the same count, as many as COLS, together as wide as the sheet (the check of 29 Nov 2026,
+-- shot 78: four to a row, a chapter's two or three filled only its left half): 5 are 3 and 2, 7 are 4 and 3. Returns
+-- the tiles in a row and their width.
+function ns.DungeonTiles(n, width)
+  local rows = math.ceil(math.max(1, n) / COLS)
+  local cols = math.ceil(math.max(1, n) / rows)
+  return cols, math.floor((width - (cols - 1) * GAP) / cols)
+end
 
 local function build(pf)
   local width = sheetWidth()
@@ -18,27 +27,23 @@ local function build(pf)
   pf.scroll:SetPoint("BOTTOMRIGHT", pf.right, "BOTTOMRIGHT")
   local C = pf.scroll.child
   pf.heads = UI.Pool(function() return UI.SectionHeader(C, width) end)
-  local tw = math.floor((width - (COLS - 1) * GAP) / COLS)
-  pf.tileW = tw
+  pf.width = width
   pf.tiles = UI.Pool(function()
     local t = CreateFrame("Button", nil, C)
-    t:SetSize(tw, TILE_H)
+    t:SetHeight(TILE_H)
     t.tex = t:CreateTexture(nil, "ARTWORK")
     local hl = t:CreateTexture(nil, "HIGHLIGHT")
     hl:SetColorTexture(1, 0.9, 0.6, 0.12)
     UI.FramePicture(t, t.tex, hl)
-    local p = UI.PIC_INSET
-    local fade = t:CreateTexture(nil, "ARTWORK", nil, 2)
-    fade:SetPoint("BOTTOMLEFT", p, p); fade:SetPoint("BOTTOMRIGHT", -p, p); fade:SetHeight(TILE_H * 0.65)
-    UI.SetGradient(fade, "VERTICAL", { 0.05, 0.03, 0.01, 0.92 }, { 0.05, 0.03, 0.01, 0 })
-    t.name = UI.Text(t, 14, "goldText", "fancy")
+    -- The name and levels outlined straight on the picture, so they read on any picture (the owner's pick on the check
+    -- of 29 Nov 2026 19:18, note 1: "Outlined words", for every page's words on a picture; a dark band before).
+    t.name = UI.Outlined(UI.Text(t, 14, "titleGold", "fancy"))
     -- (Two lines at most, growing upwards: "Scarlet Monastery: Cathedral" is wider than a tile.)
-    t.name:SetPoint("BOTTOMLEFT", 10, 24); t.name:SetWidth(tw - 20); if t.name.SetMaxLines then t.name:SetMaxLines(2) end
-    t.levels = UI.Text(t, 11, "chipText", "body")
+    t.name:SetPoint("BOTTOMLEFT", 10, 24); if t.name.SetMaxLines then t.name:SetMaxLines(2) end
+    t.levels = UI.Outlined(UI.Text(t, 11, "chipText", "body"), "white")
     t.levels:SetPoint("BOTTOMLEFT", 10, 9)
     t.mark = UI.Mark(t, 14)
     t.mark:SetPoint("BOTTOMRIGHT", -10, 9)
-    for _, fs in ipairs({ t.name, t.levels }) do fs:SetShadowOffset(1, -1); fs:SetShadowColor(0, 0, 0, 1) end
     t:SetScript("OnClick", function() if t.key then ns.DungeonPage:Open(t.key) end end)
     return t
   end)
@@ -48,8 +53,9 @@ end
 -- Settings → Dungeons page (U164, the owner, 9 Nov 2026): every dungeon, or only those open to the fellowship.
 local function showAll() return ns.Settings:Get("dungeonsShow") ~= "open" end
 
--- The groups to show: { head, gold, list = { { key, name, sub, n } } }, a chapter's dungeons each.
-local function groups(f, me)
+-- The groups to show: { head, gold, list = { { key, name, sub, n } } }, a chapter's dungeons each (the map window's
+-- Dungeons tab shows the same, SPEC §10.4).
+function ns.DungeonGroups(f, me)
   local J, all = ns.Journey, showAll()
   local cur, view = J:CurrentIndex(f), J:MaxView(f, me)
   local byChapter, out = {}, {}
@@ -76,21 +82,24 @@ local function refresh(pf, ctx)
   if not f then return end
   local J = ns.Journey
   local s = UI.Stack(pf.scroll.child)
-  local gs = groups(f, ctx.me)
+  local gs = ns.DungeonGroups(f, ctx.me)
   local none = #gs == 0
   pf.none:SetText(showAll() and L.DGS_NONE or L.DGS_NONE_OPEN)
   pf.none:SetShown(none)
   if none then s:Place(pf.none, pf.none:GetStringHeight(), 10) end
   local nh, nt, stop = 0, 0, false
-  local tw, ih = pf.tileW, TILE_H - 2 * UI.PIC_INSET
+  local ih = TILE_H - 2 * UI.PIC_INSET
   for _, g in ipairs(gs) do
+    local cols, tw = ns.DungeonTiles(#g.list, pf.width)
     if stop then break end
     local head = pf.heads:Get(nh + 1)
     -- (In combat both are made after it, UI.Pool: no heading without a tile to go under it; the release review of 10
     -- Nov 2026.)
     if not head or not pf.tiles:Get(nt + 1) then break end
     nh = nh + 1
-    head:SetText(g.head)
+    -- The current chapter after the mark the Chapter page gives it (its darkened gold alone read as ink: the check of
+    -- 29 Nov 2026, shot 78).
+    head:SetText(g.gold and (ns.InlineTexture(ns.MARKS.current, 14) .. " " .. g.head) or g.head)
     head.text:SetTextColor(Theme:RGBA(g.gold and "accentText" or "ink"))
     s:Skip(nh > 1 and 6 or 0)
     s:Place(head, 29, 6)
@@ -99,23 +108,25 @@ local function refresh(pf, ctx)
       -- In combat (made after it): the row so far is closed, and nothing comes under it (a heading landed on a
       -- half-drawn row; the release review of 10 Nov 2026).
       if not t then
-        if (i - 1) % COLS > 0 then s:Skip(TILE_H + GAP) end
+        if (i - 1) % cols > 0 then s:Skip(TILE_H + GAP) end
         stop = true
         break
       end
       nt = nt + 1
       t.key = x.key
+      t:SetWidth(tw)
       local ok, generic = ns.SetDungeonArt(t.tex, x.key, tw - 2 * UI.PIC_INSET, ih)
       if not ok or generic then
         ns.Pages:SetChapterArt(t.tex, x.n and ns.Pages:ArtOf(f, x.n), tw - 2 * UI.PIC_INSET, ih, 0.5)
       end
+      t.name:SetWidth(tw - 20)
       t.name:SetText(x.name)
       t.levels:SetText(x.sub)
       t.mark:SetMark(J:Cleared(f, x.key) and "cleared" or nil)
-      local col = (i - 1) % COLS
+      local col = (i - 1) % cols
       t:ClearAllPoints(); t:SetPoint("TOPLEFT", col * (tw + GAP), -s.y)
       t:Show()
-      if col == COLS - 1 or i == #g.list then s:Skip(TILE_H + GAP) end
+      if col == cols - 1 or i == #g.list then s:Skip(TILE_H + GAP) end
     end
   end
   pf.heads:HideFrom(nh + 1)

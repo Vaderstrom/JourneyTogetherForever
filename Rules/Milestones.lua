@@ -90,11 +90,13 @@ function M:HeroDone(f, m, name)
   return false
 end
 
--- { done, have, of } (every counted Hero), or for a tick { done, by }.
+-- { done, have, of } (every counted Hero), or for a tick { done, by }. A camp goal (U332, Fellowship/Camp.lua) is done as
+-- soon as the fellowship has done it, before the Leader's addon ticks it: { done, by, camp = its line }.
 function M:Progress(f, m)
   if m.kind == "tick" then
     local t = f.ticks and f.ticks[m.id]
-    return { done = t ~= nil, by = t and t.by }
+    local camp = ns.Camp and ns.Camp:Goal(f, m.id)
+    return { done = t ~= nil or (camp ~= nil and camp.done), by = t and t.by, camp = camp and camp.text }
   end
   local counted, have = ns.Journey:Pacing(f), 0
   for _, name in ipairs(counted) do if self:HeroDone(f, m, name) then have = have + 1 end end
@@ -111,6 +113,7 @@ end
 -- "3 of 4 Heroes" or "Ticked by Lea" / "Not ticked yet".
 function M:ProgressText(f, m)
   local p = self:Progress(f, m)
+  if p.camp then return p.camp end
   if m.kind == "tick" then return p.done and L.MS_TICKED_BY:format(ns.Short(p.by or "?")) or L.MS_NOT_TICKED end
   return L.MS_HEROES:format(p.have, p.of)
 end

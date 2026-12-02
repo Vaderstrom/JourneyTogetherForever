@@ -9,13 +9,14 @@ local W = ns.Window
 
 -- (Rows 28 high since Full screen joined The book: the left page still fits without scrolling.)
 local ROW, GRID, GAP = 28, 22, 10
+local DROP_W = 170 -- (the dropdowns)
+local CMD_LINE = 17 -- (a command's line in Help and commands, at the grey ink's 13)
 
 -- One page's column: folding sections (U10, 31 Oct 2026: the page read as a wall of checkboxes), each a heading and
 -- a body of rows and grids placed from the top down. A click on a heading opens or folds its section; folded, the
 -- heading says in a few words what is set ("10 of 12 on"). Sections of one group (the right page's toasts and
 -- tracker) take turns: opening one folds the other, so a page never needs scrolling. What is open is kept for the
 -- character (ns.char.setFold).
-local FOLD_ICON = UI.FOLD_ICON
 local function column(pf, parent, width)
   local c = { sections = {} }
   -- A heading with its fold button; the section's body follows. sum() gives the folded line, foldedAtFirst the start.
@@ -27,7 +28,7 @@ local function column(pf, parent, width)
     h.icon = h:CreateTexture(nil, "ARTWORK")
     h.icon:SetSize(16, 16); h.icon:SetPoint("LEFT", 0, 1)
     if help then h:SetHelp(help) end
-    h.sum = UI.Text(h, 12, "ink2")
+    h.sum = UI.Text(h, 13, "ink2")
     h.sum:SetPoint("LEFT", h.help or h.text, "RIGHT", 8, 0)
     -- The fold button covers the icon and the title (the "?" and what sits at the right keep their own clicks).
     h.click = CreateFrame("Button", nil, h)
@@ -42,7 +43,8 @@ local function column(pf, parent, width)
     return h
   end
   -- A row: the label (and its "?") on the left, the control at the right.
-  function c:Row(label, control, help)
+  -- under: the control on its own line under the label (Where it lives' two long names).
+  function c:Row(label, control, help, under)
     local sec = self.cur
     local r = CreateFrame("Frame", nil, sec.body)
     r:SetSize(width, ROW)
@@ -58,9 +60,9 @@ local function column(pf, parent, width)
     -- On the row, so it folds away with its section.
     control:SetParent(r)
     control:ClearAllPoints()
-    control:SetPoint("RIGHT", r, "RIGHT", 0, 0)
+    if under then control:SetPoint("TOPLEFT", r, "BOTTOMLEFT") else control:SetPoint("RIGHT", r, "RIGHT", 0, 0) end
     pf.controls[#pf.controls + 1] = control
-    sec.y = sec.y + ROW
+    sec.y = sec.y + ROW + (under and control:GetHeight() + 6 or 0)
     return r
   end
   -- A small checkbox with its label after it: the toasts' and the tracker's lists, two to a line.
@@ -82,32 +84,39 @@ local function column(pf, parent, width)
     return f
   end
   function c:Grid(items)
-    local sec, out = self.cur, {}
+    local sec, out, slot = self.cur, {}, 0
     for i, it in ipairs(items) do
       local f = tick(it[1], it[2], it[3])
-      f:SetPoint("TOPLEFT", ((i - 1) % 2) * width / 2, -(sec.y + math.floor((i - 1) / 2) * GRID))
-      -- (Alone on the last line, it has the whole line: the check of 16 Nov 2026, A challenge: a fall, ... the Ring.)
-      if i == #items and i % 2 == 1 then f:SetWidth(width) end
+      -- The whole line for words longer than half of it (For later: dungeon quests and milestones ran into Clears this
+      -- chapter, the check of 22 Nov 2026 17:52), and alone on the last line (the check of 16 Nov 2026, A challenge).
+      local whole = f.label:GetStringWidth() + 22 > width / 2 or (i == #items and slot % 2 == 0)
+      if whole and slot % 2 == 1 then slot = slot + 1 end
+      f:SetPoint("TOPLEFT", (slot % 2) * width / 2, -(sec.y + math.floor(slot / 2) * GRID))
+      if whole then f:SetWidth(width) end
+      slot = slot + (whole and 2 or 1)
       out[it.key or i] = f
     end
-    sec.y = sec.y + math.ceil(#items / 2) * GRID
+    sec.y = sec.y + math.ceil(slot / 2) * GRID
     return out
   end
   function c:Tick(label, get, set, help)
     local sec = self.cur
     local f = tick(label, get, set, help)
     f:SetWidth(width)
-    f:SetPoint("TOPLEFT", 0, -(sec.y + 1))
-    sec.y = sec.y + GRID + 2
+    f:SetPoint("TOPLEFT", 0, -sec.y)
+    -- (As close as the grid's lines: the tracker's five ticks ran the right page past its foot in the game, the check
+    -- of 29 Nov 2026 19:18.)
+    sec.y = sec.y + GRID
     return f
   end
   function c:Skip(n) self.cur.y = self.cur.y + n end
   -- A small heading inside a section (the toasts' three groups, U86). With get and set, a tick before it that turns
-  -- the whole group on or off (U116), in line with the ticks under it.
+  -- the whole group on or off (U116), in line with the ticks under it. At the rows' size in ink: its small capitals
+  -- were the smallest words on the sheet (the check of 29 Nov 2026, shots 278, 283, 301).
   function c:Sub(text, get, set)
     local sec = self.cur
-    local t = UI.Text(sec.body, 11, "accentText", "title")
-    t:SetPoint("TOPLEFT", get and 21 or 0, -(sec.y + 6)); t:SetText(text:upper())
+    local t = UI.Text(sec.body, 13, "ink", "title")
+    t:SetPoint("TOPLEFT", get and 21 or 0, -(sec.y + 6)); t:SetText(text)
     if get then
       t.box = UI.Checkbox(sec.body, get, set)
       t.box:SetSize(22, 22); t.box:SetPoint("RIGHT", t, "LEFT", -2, 0)
@@ -131,7 +140,7 @@ local function column(pf, parent, width)
       -- One open per group, also from a fold saved before a section joined one (1.4's "Other addons", U165).
       if sec.group and not shut then shut = openIn[sec.group] or false; openIn[sec.group] = true end
       h:ClearAllPoints(); h:SetPoint("TOPLEFT", parent, "TOPLEFT", 0, -y)
-      if not h.icon:SetTexture(FOLD_ICON[shut]) then h.icon:SetColorTexture(0, 0, 0, 0) end
+      if not UI.SetFold(h.icon, not shut) then h.icon:SetColorTexture(0, 0, 0, 0) end
       -- (Dev/Layout.lua checks only an open section for something under it, as UI.FoldHeader; the check of 10 Nov
       -- 2026 called the folded Dungeons and raids at the page's foot empty.)
       h.layoutHeading = not shut or nil
@@ -167,13 +176,20 @@ end
 
 local function build(pf)
   local width = W.PAGE_W - 8
-  pf.controls, pf.sections = {}, {}
-  local function check(key) return function() return Settings:Get(key) end, function(v) Settings:Set(key, v) end end
+  -- pf.keys: every setting and button in the page's order, held against the game's Settings (UI/GameWays.lua, U301).
+  pf.controls, pf.sections, pf.keys = {}, {}, {}
+  local function note(key) pf.keys[#pf.keys + 1] = key end
+  local function check(key)
+    note(key)
+    return function() return Settings:Get(key) end, function(v) Settings:Set(key, v) end
+  end
   local function dropdown(parent, options, key)
-    return UI.Dropdown(parent, 150, options, function() return Settings:Get(key) end, function(v) Settings:Set(key, v) end)
+    note(key)
+    return UI.Dropdown(parent, DROP_W, options, function() return Settings:Get(key) end, function(v) Settings:Set(key, v) end)
   end
   -- Back to the page you came from (the gear does the same).
-  pf.back = UI.TextButton(pf, "‹ " .. L.BACK, function() W:CloseSettings() end, "link", 13)
+  pf.back = UI.TextButton(pf, "‹ " .. L.BACK, function() W:CloseSettings() end, "link", 15)
+  ns.Theme:TextColor(pf.back.text, "ink") -- (in ink, at 15: small and faint, the check of 29 Nov 2026, shots 169-172, 301)
   -- (Over the left column, also when the full screen's wider sheet moves the columns in.)
   pf.back:SetPoint("TOPLEFT", pf.left, "TOPLEFT", 0, 52)
 
@@ -181,24 +197,57 @@ local function build(pf)
   local Lp = pf.left
   local left = column(pf, Lp, width)
   local THEMES = { journal = L.THEME_JOURNAL, night = L.THEME_NIGHT, faction = L.THEME_FACTION }
-  left:Head("book", L.SET_BOOK, nil, { sum = function() return THEMES[Settings:Get("theme")] or "" end })
+  -- The book, In the game and Help and commands take turns, as the right page's sections do (the owner, 21 Nov 2026:
+  -- Where it lives made The book too tall for the page). Full screen is the header's button only (U301).
+  left:Head("book", L.SET_BOOK, nil, { group = "left", sum = function() return THEMES[Settings:Get("theme")] or "" end })
   left:Row(L.THEME, dropdown(Lp, { { L.THEME_JOURNAL, "journal" }, { L.THEME_NIGHT, "night" }, { L.THEME_FACTION, "faction" } }, "theme"), L.THEME_HINT)
-  local function langNote() return Settings:Get("lang") == "sv" and L.LANG_NOTE_SV or L.LANG_NOTE_EN end
-  pf.lang = left:Row(L.LANGUAGE, UI.Dropdown(Lp, 150, { { L.LANG_EN, "en" }, { L.LANG_SV, "sv" } }, function() return Settings:Get("lang") end,
-    function(v) Settings:Set("lang", v); pf.lang.help:SetHelp(L.LANGUAGE, langNote()) end), langNote())
-  pf.fullBox = UI.Checkbox(Lp, check("fullscreen"))
-  left:Row(L.FULLSCREEN, pf.fullBox, L.FULLSCREEN_HINT)
+  left:Row(L.WINDOW, dropdown(Lp, { { L.WINDOW_BOOK, "book" }, { L.WINDOW_FRAME, "frame" } }, "window"), L.WINDOW_HINT)
   left:Row(L.SOUNDS, UI.Checkbox(Lp, check("sounds")), L.SOUNDS_HINT)
   left:Row(L.REDUCE_EFFECTS, UI.Checkbox(Lp, check("reduce")), L.REDUCE_EFFECTS_HINT)
+  -- In the game (U301): what changes the game's own windows, in one group. Where it lives (U277, SPEC §10.1): the book
+  -- alone or Part of the game, and the game's places one by one, faded while it lives in the book (redrawn: the ticks
+  -- fade or not with the choice); then the quest log's marks (U268) and the tracker under the game's (not faded).
+  local LIVES = {}
+  for _, o in ipairs(ns.Lives.OPTIONS) do LIVES[o[2]] = o[1] end
+  left:Head("ingame", L.SET_INGAME, nil, { group = "left", folded = true, sum = function() return LIVES[Settings:Get("lives")] or "" end })
+  note("lives")
+  -- Setup's and the sheet's two buttons (a 150-wide box cut the long name, found after the check of 22 Nov 2026 17:52).
+  pf.lives = UI.Choice(Lp, ns.Lives.OPTIONS, function() return Settings:Get("lives") end,
+    function(v) Settings:SetLives(v); W:Refresh() end, width)
+  left:Row(L.LIVES, pf.lives, L.LIVES_HINT, true)
+  local places = {}
+  for _, k in ipairs(Settings.GAME_PLACES) do
+    note("place:" .. k)
+    places[#places + 1] = { L["LIVES_" .. k:upper()], function() return Settings.data.gamePlaces[k] ~= false end,
+      function(v) Settings:SetGamePlace(k, v) end, key = k }
+  end
+  pf.places = {}
+  for key, f in pairs(left:Grid(places)) do pf.places[key] = f end
+  left:Skip(2)
+  left:Tick(L.SET_QLOG, check("questLog"), function(v) Settings:Set("questLog", v) end, L.SET_QLOG_HINT)
+  -- By the fire (U333; the owner, 27 Nov 2026): how the campfire screen opens, whether the interface fades and the camera
+  -- (the hide's size is its own grip since U337). (Messages takes turns since: one heading more and the left page needed
+  -- scrolling.)
+  local OPENS = { { L.FIRE_OPEN_ASK, "ask" }, { L.FIRE_OPEN_AUTO, "auto" }, { L.FIRE_OPEN_OFF, "off" } }
+  local CAMS = { { L.FIRE_CAMERA_CIRCLE, "circle" }, { L.FIRE_CAMERA_STILL, "still" }, { L.FIRE_CAMERA_OFF, "off" } }
+  local function named(list, v) for _, o in ipairs(list) do if o[2] == v then return o[1] end end return "" end
+  left:Head("fire", L.SET_FIRE, nil, { group = "left", folded = true, sum = function()
+    return L.SET_SUM_FIRE:format(named(OPENS, Settings:Get("fireOpen")), named(CAMS, Settings:Get("fireCamera")))
+  end })
+  left:Row(L.FIRE_OPEN, dropdown(Lp, OPENS, "fireOpen"), L.FIRE_OPEN_HINT)
+  left:Row(L.FIRE_FADE, UI.Checkbox(Lp, check("fireFade")), L.FIRE_FADE_HINT)
+  left:Row(L.FIRE_CAMERA, dropdown(Lp, CAMS, "fireCamera"), L.FIRE_CAMERA_HINT)
+  left:Row(L.FIRE_OTHERS, UI.Checkbox(Lp, check("fireOthers")), L.FIRE_OTHERS_HINT) -- (U368)
   local CHATS = { all = L.CHAT_ALL, important = L.CHAT_IMPORTANT, off = L.CHAT_OFF }
-  left:Head("messages", L.SET_MESSAGES, nil,
-    { sum = function() return L.SET_SUM_CHAT:format(CHATS[Settings:Get("chat")] or "") end })
+  left:Head("messages", L.SET_MESSAGES, nil, { group = "left", folded = true,
+    sum = function() return L.SET_SUM_CHAT:format(CHATS[Settings:Get("chat")] or "") end })
   left:Row(L.CHAT_MESSAGES, dropdown(Lp, { { L.CHAT_ALL, "all" }, { L.CHAT_IMPORTANT, "important" }, { L.CHAT_OFF, "off" } }, "chat"))
   -- The cap warning and when it comes, on one line: the slider, then the box that turns it on.
   local warn = CreateFrame("Frame", nil, Lp)
   warn:SetSize(206, 26)
   warn.box = UI.Checkbox(warn, check("warnCap"))
   warn.box:SetPoint("RIGHT")
+  note("warnPct")
   warn.slider = UI.Slider(warn, 170, 50, 95, 5, function() return Settings:Get("warnPct") end,
     function(v) Settings:SetWarn(v) end, function(v) return v .. "%" end)
   warn.slider:SetPoint("RIGHT", warn.box, "LEFT", -8, 0)
@@ -207,8 +256,9 @@ local function build(pf)
   pf.controls[#pf.controls] = warn.box
   pf.controls[#pf.controls + 1] = warn.slider
   left:Row(L.PICTURE_PROMPT, UI.Checkbox(Lp, check("picture")), L.PICTURE_PROMPT_HINT)
-  left:Head("help", L.SET_HELP)
+  left:Head("help", L.SET_HELP, nil, { group = "left", folded = true })
   -- The setup guide and the walkthrough again (only in a fellowship: they are part of the book).
+  note("button:setup"); note("button:walk")
   pf.setupAgain = UI.TextButton(Lp, L.SETUP_AGAIN, function()
     if not ns.Fellowship:Real() then return end
     ns.SetupGuide:Open(W.beforeSettings)
@@ -226,19 +276,28 @@ local function build(pf)
   left:Row(L.KEY_PAGE, dropdown(Lp, { { L.NAV_CHAPTER, "chapter" }, { L.NAV_OVERVIEW, "overview" }, { L.NAV_HEROES, "heroes" },
     { L.NAV_QUESTS, "quests" }, { L.NAV_GATHERINGS, "gatherings" }, { L.NAV_CHRONICLE, "chronicle" }, { L.NAV_RAIDS, "raids" } },
     "keyPage"), L.KEY_PAGE_HINT)
-  -- The commands, two to a line: the command in the accent colour, what it does after it.
+  -- The commands, one to a line as a little table: the command in the accent colour, what it does in a column after the
+  -- longest one (two to a line, "/jtf adventurers  Open the Adventurers" ran into "/jtf quests": the check of 29 Nov
+  -- 2026, shot 171).
   left:Skip(4)
   local helpSec = left.cur
+  pf.commands = {}
+  local col = 0
   for i, cmd in ipairs(ns.COMMANDS) do
-    local x, y = ((i - 1) % 2) * width / 2, -(helpSec.y + math.floor((i - 1) / 2) * 15)
     local code = UI.Text(helpSec.body, 12, "accentText")
-    code:SetPoint("TOPLEFT", x, y)
     code:SetText(cmd[1])
+    col = math.max(col, code:GetStringWidth())
     local what = UI.Text(helpSec.body, 12, "ink2")
-    what:SetPoint("LEFT", code, "RIGHT", 8, 0)
     what:SetText(cmd[2])
+    pf.commands[i] = { code, what }
   end
-  left:Skip(math.ceil(#ns.COMMANDS / 2) * 15)
+  for i, row in ipairs(pf.commands) do
+    local y = -(helpSec.y + (i - 1) * CMD_LINE)
+    row[1]:SetPoint("TOPLEFT", 0, y)
+    row[2]:SetPoint("TOPLEFT", math.ceil(col) + 12, y)
+    row[2]:SetWidth(width - math.ceil(col) - 12)
+  end
+  left:Skip(#ns.COMMANDS * CMD_LINE)
 
   -- Right: the progress toasts and the tracker.
   local Rp = pf.right
@@ -258,6 +317,7 @@ local function build(pf)
   local tsec = right.cur
   pf.toastRows, pf.toastHeads = {}, {}
   for gi, g in ipairs(Settings.TOAST_GROUPS) do
+    note("toastgroup:" .. gi)
     pf.toastHeads[#pf.toastHeads + 1] = right:Sub(L[g[1]], function()
       for _, kind in ipairs(g[2]) do if not Settings:ToastOn(kind) then return false end end
       return true
@@ -267,6 +327,7 @@ local function build(pf)
     end)
     local items = {}
     for _, kind in ipairs(g[2]) do
+      note("toast:" .. kind)
       -- (Redrawn, so the group's tick and the count in the heading follow.)
       items[#items + 1] = { L["TOAST_" .. kind:upper()], function() return Settings:ToastOn(kind) end,
         function(v) Settings:SetToast(kind, v); ns.Window:Refresh() end, key = kind }
@@ -289,7 +350,7 @@ local function build(pf)
     end
     head.icon = tsec.body:CreateTexture(nil, "ARTWORK")
     head.icon:SetSize(14, 14); head.icon:SetPoint("LEFT", head, "RIGHT", 4, 0)
-    head.sum = UI.Text(tsec.body, 11, "ink2")
+    head.sum = UI.Text(tsec.body, 13, "ink2")
     head.sum:SetPoint("LEFT", head.icon, "RIGHT", 4, 0)
     head.click = CreateFrame("Button", nil, tsec.body)
     head.click:SetPoint("TOPLEFT", head, "TOPLEFT", -2, 4); head.click:SetPoint("BOTTOMRIGHT", head.icon, "BOTTOMRIGHT", 2, -4)
@@ -297,6 +358,7 @@ local function build(pf)
   end
   right:Skip(2)
   -- Toast position: Move shows a banner to drag; Done ends it; Reset puts it back at the top.
+  note("button:toastMove"); note("button:toastReset")
   local place = CreateFrame("Frame", nil, Rp)
   place.move = UI.TextButton(place, L.TOAST_MOVE, function()
     if ns.Toasts.moving then ns.Toasts:StopMove() else ns.Toasts:StartMove() end
@@ -318,13 +380,18 @@ local function build(pf)
     if v == nil then return true end
     return v
   end
-  -- Places the toasts' groups from the top down, open or folded; the section's height follows (maxY: all open).
+  -- Places the toasts' groups from the top down, open or folded; the section's height follows (maxY: the tallest group
+  -- open, as they take turns: pf:FoldToasts).
   function tsec.relayout()
-    local y, full = 0, 0
+    local y, full, most, open = 0, 0, 0, false
+    local st = ns.char and ns.char.setFold
     for gi, head in ipairs(pf.toastHeads) do
+      -- (Several open from before they took turns, in saved settings: the first stays open.)
+      if st and open and not toastsShut(gi) then st["toasts" .. gi] = true end
       local shut = toastsShut(gi)
+      open = open or not shut
       head:ClearAllPoints(); head:SetPoint("TOPLEFT", 21, -(y + 6))
-      if not head.icon:SetTexture(FOLD_ICON[shut]) then head.icon:SetColorTexture(0, 0, 0, 0) end
+      if not UI.SetFold(head.icon, not shut) then head.icon:SetColorTexture(0, 0, 0, 0) end
       head.sum:SetText(shut and toastSum(head.kinds) or "")
       y = y + 22
       local rows = math.ceil(#head.frames / 2) * GRID
@@ -333,13 +400,14 @@ local function build(pf)
         fr:ClearAllPoints(); fr:SetPoint("TOPLEFT", ((i - 1) % 2) * width / 2, -(y + math.floor((i - 1) / 2) * GRID))
       end
       if not shut then y = y + rows end
-      full = full + 22 + rows
+      full, most = full + 22, math.max(most, rows)
     end
     placeRow:ClearAllPoints(); placeRow:SetPoint("TOPLEFT", 0, -(y + 2))
-    tsec.y, tsec.maxY = y + 2 + ROW, full + 2 + ROW
+    tsec.y, tsec.maxY = y + 2 + ROW, full + most + 2 + ROW
   end
   tsec.relayout()
-  -- Opens or folds toast group gi (a click on its heading toggles it).
+  -- Opens or folds toast group gi (a click on its heading toggles it). The groups take turns, as the right page's
+  -- sections do: all three open ran Sharing 54 below the sheet's foot (the check of 30 Nov 2026).
   function pf:FoldToasts(gi, open)
     if not ns.char then return end
     local st = ns.char.setFold or {}
@@ -347,6 +415,7 @@ local function build(pf)
     local shut = not toastsShut(gi)
     if open ~= nil then shut = not open end
     st["toasts" .. gi] = shut
+    if not shut then for gj = 1, #self.toastHeads do if gj ~= gi then st["toasts" .. gj] = true end end end
     self.layout()
   end
   -- The tracker: turned on at the heading; its lines and how it behaves under it, faded while it is off. Folded at
@@ -361,44 +430,58 @@ local function build(pf)
   pf.controls[#pf.controls + 1] = pf.trackerBox
   local lines = {}
   for _, key in ipairs(Settings.TRACKER_LINES) do
+    note("line:" .. key)
     lines[#lines + 1] = { L["TRACK_LINE_" .. key:upper()], function() return Settings:TrackerLineOn(key) end,
       function(v) Settings:SetTrackerLine(key, v) end, key = key }
   end
   pf.trackerRows, pf.trackerParts = {}, {}
   for key, f in pairs(right:Grid(lines)) do pf.trackerRows[key] = f.box; pf.trackerParts[#pf.trackerParts + 1] = f end
-  right:Skip(4)
+  right:Skip(2)
   local function opt(label, key, help, default)
+    note(key)
     local get = default and function() return Settings:Get(key) ~= false end or function() return Settings:Get(key) end
     local f = right:Tick(label, get, function(v) Settings:Set(key, v) end, help)
     pf.trackerParts[#pf.trackerParts + 1] = f
     return f.box
   end
+  -- Where it sits, with how it behaves (the owner after the check of 28 Nov 2026: it was under In the game).
   pf.trackerDock = opt(L.TRACKER_DOCK, "trackerDock", L.TRACKER_DOCK_HINT)
   pf.trackerHover = opt(L.TRACKER_HOVER, "trackerHover", L.TRACKER_HOVER_HINT)
   pf.trackerPeek = opt(L.TRACKER_PEEK, "trackerPeek", L.TRACKER_PEEK_HINT, true)
   pf.trackerCombat = opt(L.TRACKER_HIDE_COMBAT, "trackerHideCombat")
   pf.trackerInstance = opt(L.TRACKER_HIDE_INSTANCE, "trackerHideInstance", L.TRACKER_HIDE_INSTANCE_HINT)
-  -- Everything the addon adds to the game's quest log and world map (U268, the owner: "add a setting to toggle it off"),
-  -- beside the tracker's place under the game's quest tracker; not faded with the tracker (the left page had no room).
-  right:Tick(L.SET_QLOG, check("questLog"), function(v) Settings:Set("questLog", v) end, L.SET_QLOG_HINT)
   -- Dungeons and raids (U164, U165; "Other addons" until then: the left page had no room): what the Dungeons and Raids
   -- pages show, and whose stories the dungeons' story button tells (6 Nov 2026). It takes turns with the toasts and
   -- the tracker, so the page still needs no scrolling. (The id stays "addons": what is folded is kept by it.)
   local SHOW = { all = L.SHOW_SUM_ALL, open = L.SHOW_SUM_OPEN }
   local CHOICES = { { L.DUNGEONS_SHOW_ALL, "all" }, { L.DUNGEONS_SHOW_OPEN, "open" } }
+  -- "all  ·  open ones" in the heading's order, one word when both are the same ("dungeons" stood twice on the line
+  -- after "Dungeons and raids": the check of 29 Nov 2026 19:18, shot 276).
   right:Head("addons", L.SET_DUNGEONS, nil, { group = "right", folded = true, sum = function()
-    return L.SET_SUM_SHOW:format(SHOW[Settings:Get("dungeonsShow")] or "", SHOW[Settings:Get("raidsShow")] or "")
+    local d, r = SHOW[Settings:Get("dungeonsShow")] or "", SHOW[Settings:Get("raidsShow")] or ""
+    return d == r and d or L.SET_SUM_SHOW:format(d, r)
   end })
   right:Row(L.DUNGEONS_SHOW, dropdown(Rp, CHOICES, "dungeonsShow"), L.DUNGEONS_SHOW_HINT)
   right:Row(L.RAIDS_SHOW, dropdown(Rp, CHOICES, "raidsShow"), L.RAIDS_SHOW_HINT)
   right:Row(L.STORY_FROM, dropdown(Rp, { { L.SPOKEN, "spoken" }, { L.LORE_FOREVER, "lore" } }, "storyFrom"), L.STORY_FROM_HINT)
-  -- Gatherings (U122): whether the others see when you play. (Taking turns too: the left page was full.)
-  right:Head("gatherings", L.NAV_GATHERINGS, nil, { group = "right", folded = true, sum = function()
-    return Settings:Get("sharePlay") and L.SET_SUM_PLAY_ON or L.SET_SUM_PLAY_OFF
+  -- Sharing ("Gatherings" until Share my gear joined it, the owner after the check of 26 Nov 2026; a heading more and
+  -- the page needed scrolling): whether the others see when you play (U122) and what you wear. (Taking turns too: the
+  -- left page was full. The id stays "gatherings": what is folded is kept by it.)
+  local SHARES = { "sharePlay", "shareGear" }
+  right:Head("gatherings", L.SET_SHARING, nil, { group = "right", folded = true, sum = function()
+    return L.SET_SUM_ON:format(count(SHARES, function(k) return Settings:Get(k) end), #SHARES)
   end })
   right:Row(L.SHARE_PLAY, UI.Checkbox(Rp, check("sharePlay")), L.SHARE_PLAY_HINT)
+  right:Row(L.SHARE_GEAR, UI.Checkbox(Rp, check("shareGear")), L.SHARE_GEAR_HINT)
   pf.heights = { left = left:MaxHeight(), right = right:MaxHeight() }
-  function pf.layout() left:Layout(); right:Layout() end
+  -- A page that ends early ends in its sketch (the owner's style guide pick, 28 Nov 2026 evening; shots 169 and 280:
+  -- both columns ended a third of the way down): one across the sheet, under the taller column.
+  pf.art = UI.PageArt(pf, "Companions")
+  function pf.layout()
+    left:Layout(); right:Layout()
+    local top, colTop = pf:GetTop(), pf.left:GetTop()
+    if top and colTop then pf.art:Fit(top - colTop + math.max(left.y, right.y)) else pf.art:Hide() end
+  end
   -- Opens or folds a section; opening one of a group folds the others.
   function pf:Fold(id, open)
     local sec = self.sections[id]
@@ -419,9 +502,10 @@ end
 local function refresh(pf)
   for _, c in ipairs(pf.controls) do c:Refresh() end
   pf.toastPlace:Refresh()
-  pf.lang.help:SetHelp(L.LANGUAGE, Settings:Get("lang") == "sv" and L.LANG_NOTE_SV or L.LANG_NOTE_EN)
   local on = Settings:Get("tracker") and true or false
-  for _, f in ipairs(pf.trackerParts) do f:SetAlpha(on and 1 or 0.45) end
+  for _, f in ipairs(pf.trackerParts) do UI.Dim(f, on and 1 or 0.45) end -- (its words read while off: 2.2 to 1 at 0.45, the check of 28 Nov 2026 16:32)
+  local game = Settings:Get("lives") == "game"
+  for _, f in pairs(pf.places) do UI.Dim(f, game and 1 or 0.45) end
   pf.layout()
 end
 

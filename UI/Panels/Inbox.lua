@@ -9,7 +9,9 @@ ns.Inbox = Inbox
 -- A button that closes the Inbox and opens a page.
 local function go(page) return function() ns.Window:HidePanels(); ns.Window:ShowPage(page) end end
 
--- { text, important, actions = { { label, fn, style } }, notice } items: what waits for your answer first (invitations,
+-- { text, important, actions = { { label, fn, style } }, notice } items (style "primary", red, only for what costs
+-- something; else the dark button in gold words: Accept, Coming, Yes and Join too, the owner's pick on the check of 29
+-- Nov 2026 19:18, shots 162 and 227): what waits for your answer first (invitations,
 -- Gatherings, votes, asks to group up, the size's rules, your next duel), counted until answered; then the notices,
 -- dimmed, with a button to where each is handled and never on the count (U212, the owner, 15 Nov 2026: "Only
 -- answers"; their Seen, U105, came back on the badge with each new level).
@@ -25,20 +27,22 @@ end
 
 function Inbox:Gather()
   local items = {}
+  -- (Over the Join page, which has the same invitation with Accept and Decline: its line alone, U306.)
+  local onJoin = ns.Window:IsOpen() and ns.Window.current == "join"
   for _, item in ipairs(ns.Fellowship:MyInvites()) do
     -- Accept / Decline here too (the item was text only; seen in the tour). The role is the Join page's choice.
     local fid = item.fid
     items[#items + 1] = { text = (item.inv.friend and L.INBOX_INVITE_FRIEND or L.INBOX_INVITE):format(ns.Short(item.inv.leader or item.inv.from), item.inv.name), important = true,
-      actions = { { L.ACCEPT, function() ns.Fellowship:AcceptInvite(fid, ns.CreateState.role) end, "primary" },
-        { L.DECLINE, function() ns.Fellowship:DeclineInvite(fid) end, "plain" } } }
+      actions = not onJoin and { { L.ACCEPT, function() ns.Fellowship:AcceptInvite(fid, ns.CreateState.role) end, "plain" },
+        { L.DECLINE, function() ns.Fellowship:DeclineInvite(fid) end, "plain" } } or nil }
   end
   -- Gatherings I have not answered.
   local cur = ns.Fellowship:Current()
   for _, g in ipairs(cur and ns.Gatherings:Unanswered(cur) or {}) do
-    local G = ns.Gatherings
-    items[#items + 1] = { text = L.INBOX_GATHER:format(ns.Short(g.by), G.What(g), G.When(g.at)), important = true, actions = {
-      { L.G_YES, function() G:Answer(g.id, "yes") end }, { L.G_MAYBE, function() G:Answer(g.id, "maybe") end },
-      { L.G_NO, function() G:Answer(g.id, "no") end } } }
+    local G, acts = ns.Gatherings, {}
+    -- (Coming / Maybe / Can't come, as the Gathering's own card.)
+    for i, a in ipairs(ns.GATHER_ANSWERS) do acts[i] = { a[1], function() G:Answer(g.id, a[2]) end } end
+    items[#items + 1] = { text = L.INBOX_GATHER:format(ns.Short(g.by), G.What(g), G.When(g.at)), important = true, actions = acts }
   end
   -- Rule votes I have not voted on.
   for _, v in ipairs(cur and ns.Votes:Unvoted(cur) or {}) do
@@ -49,7 +53,7 @@ function Inbox:Gather()
   end
   for _, a in ipairs(ns.Quests:Asks()) do
     items[#items + 1] = { text = L.GROUP_ASKED_TEXT:format(ns.Short(a.from), a.q), important = true, actions = {
-      { L.JOIN_GROUP, function() ns.Quests:Answer(a.from, true) end, "primary" },
+      { L.JOIN_GROUP, function() ns.Quests:Answer(a.from, true) end, "plain" },
       { L.NOT_NOW, function() ns.Quests:Answer(a.from, false) end, "plain" } } }
   end
   -- The Captain: rules for the fellowship's new size?
@@ -78,7 +82,7 @@ function Inbox:Gather()
   if t then
     local me = ns.Me()
     local open = { { L.INBOX_OPEN_TOURNEY, go("tourney"), "primary" } }
-    if t.phase == "signup" and not t.signed[me] then
+    if t.phase == "signup" and not t.signed[me] and not ns.Fellowship:IsFriend(f, me) and not ns.Tourney:OverCap(f, ns.Hero:Level(f, me)) then
       items[#items + 1] = { notice = true, text = L.INBOX_T_SIGNUP, important = false, actions = open }
     end
     local m, other = ns.Tourney:MyMatch(f, me)
@@ -94,9 +98,15 @@ function Inbox:Gather()
   return items
 end
 
+-- Yours, also on the header's badge while the book draws another character's fellowship (it counted that one's,
+-- #123, the check of 26 Nov 2026); the tour's sample is drawn as yours, its Inbox too.
 function Inbox:Count()
+  local Wt = ns.Watch
+  local was = Wt.rendering
+  if not Wt.demo then Wt.rendering = false end
   local n = 0
   for _, item in ipairs(self:Gather()) do if not item.notice then n = n + 1 end end
+  Wt.rendering = was
   return n
 end
 
@@ -108,9 +118,11 @@ local function build(p)
     r.bar:SetPoint("TOPLEFT", 4, -4); r.bar:SetPoint("BOTTOMLEFT", 4, 4); r.bar:SetWidth(4)
     r.text = UI.WrapText(r, 14, "ink", p.width - 24)
     r.text:SetPoint("TOPLEFT", 14, -12)
-    r.buttons = {}
+    -- Each answer its own style: the dark buttons, and one red for an answer marked "primary" (the style was ignored:
+    -- the first answer was always red, shot 162).
+    r.buttons, r.red = {}, UI.TextButton(r, "", function(b) if b.fn then b.fn() end end, "primary", 12)
     for i = 1, 3 do
-      r.buttons[i] = UI.TextButton(r, "", function(b) if b.fn then b.fn() end end, i == 1 and "primary" or "plain", 12)
+      r.buttons[i] = UI.TextButton(r, "", function(b) if b.fn then b.fn() end end, "plain", 12)
     end
     return r
   end)
@@ -132,11 +144,13 @@ local function refresh(p)
     r.bar:SetColorTexture(Theme:RGBA(item.important and not item.notice and "C0392B" or "line"))
     local h = r.text:GetStringHeight() + 24
     local x = 14
-    for j, b in ipairs(r.buttons) do
+    r.red:Hide()
+    for j, plain in ipairs(r.buttons) do
       local a = item.actions and item.actions[j]
-      b:SetShown(a ~= nil)
+      local b = a and a[3] == "primary" and r.red or plain
+      plain:SetShown(a ~= nil and b == plain)
       if a then
-        b.fn = a[2]
+        b.fn = a[2]; b:Show()
         b:SetLabel(a[1])
         b:ClearAllPoints(); b:SetPoint("TOPLEFT", r, "TOPLEFT", x, -(h - 6))
         x = x + b:GetWidth() + 8

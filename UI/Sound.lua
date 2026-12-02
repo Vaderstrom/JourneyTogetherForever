@@ -10,6 +10,11 @@ local KIT = {
   choose = { "IG_MAINMENU_OPTION_CHECKBOX_ON", 856 },
   fill = { "U_CHAT_SCROLL_BUTTON", 1115 }, -- a name filled in as you type (the soft click of the game's lists)
   ring = { "UI_EPICLOOT_TOAST", 31578 }, -- the Ring passes on (a soft shimmer, the game's epic loot toast)
+  -- By the fire (U333): a challenge as the game's invite, the start and the countdown as a battleground's, a die or
+  -- a card landing as a coin, the win as the epic loot toast, a loss as a failed quest.
+  challenge = { "IG_PLAYER_INVITE", 880 }, start = { "UI_BATTLEGROUND_COUNTDOWN_FINISHED", 25478 },
+  count = { "UI_BATTLEGROUND_COUNTDOWN_TIMER", 25477 }, land = { "LOOT_WINDOW_COIN_SOUND", 120 },
+  win = { "UI_EPICLOOT_TOAST", 31578 }, lose = { "IG_QUEST_FAILED", 847 },
 }
 
 -- The bell for the Fallen (SPEC §9): the toll of the fellowship's side, the game's own BellTollAlliance and

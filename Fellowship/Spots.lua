@@ -18,7 +18,7 @@ local function inside() return (IsInInstance()) and true or false end
 function S.Mine(map)
   if not (C_Map and C_Map.GetPlayerMapPosition) or inside() then return nil end
   local ok, v = pcall(C_Map.GetPlayerMapPosition, map, "player")
-  if not ok or v == nil or ns.Secret(v) then return nil end
+  if not ok or ns.Secret(v) or v == nil then return nil end
   local x, y = v:GetXY()
   if ns.Secret(x) or ns.Secret(y) or type(x) ~= "number" or type(y) ~= "number" then return nil end
   if x <= 0 or y <= 0 or x >= 1 or y >= 1 then return nil end

@@ -25,14 +25,14 @@ local function build(pf)
     function()
       if ns.CreateState.solo then ns.CreateState:Reset() end -- (after a look at On your own: a fellowship's Create)
       W.startView = "create"; W:Refresh()
-    end)
+    end, nil, true)
   pf.found:Set(L.FOUND, L.FOUND_TILE)
   pf.found:SetPoint("TOP", 0, TILE_TOP)
   -- The Join tile shows your side's hall (a Horde character saw the Alliance throne room; seen in game).
   pf.join = UI.PictureTile(left, width, TILE_H, function(tex, w, h)
     local hall = (ns.Theme:Horde() and ns.Pages.ART_HORDE or ns.Pages.ART).hall
     tex:SetTexture(ns.MEDIA .. hall[1]); UI.Cover(tex, hall[2], w, h, 0.5)
-  end, function() W.startView = "join"; W:Refresh() end)
+  end, function() W.startView = "join"; W:Refresh() end, nil, true)
   pf.join:Set(L.JOIN, L.JOIN_TILE)
   pf.join:SetPoint("TOP", pf.found, "BOTTOM", 0, -TILE_GAP)
   -- On your own (U241): the journey by your level, never sent; on it, back to it. It starts with Create for one
@@ -41,7 +41,7 @@ local function build(pf)
     if ns.Fellowship:Current() then W:ShowPage("chapter") return end
     ns.CreateState:StartSolo()
     W.startView = "create"; W:Refresh()
-  end)
+  end, nil, true)
   pf.solo:SetPoint("TOP", pf.join, "BOTTOM", 0, -TILE_GAP)
   -- A link to the Join page (it was pale gold text that did nothing; seen in the tour).
   pf.invites = UI.TextButton(left, "", function() W.startView = "join"; W:Refresh() end, "link", 13)
@@ -49,7 +49,6 @@ local function build(pf)
   -- A trial account (ns.Trial): what will not work, where the invites line would be.
   pf.trial = UI.WrapText(left, 12, "B0321E", width, "book")
   pf.trial:SetPoint("TOP", pf.solo, "BOTTOM", 0, -6)
-  pf.trial:SetText(L.TRIAL)
   -- What the addon does, below the two ways in.
   local y = TILE_TOP - 3 * TILE_H - 2 * TILE_GAP - 36
   for i, key in ipairs({ "overview", "tourney", "quests" }) do
@@ -74,25 +73,24 @@ local function build(pf)
   local hh = UI.SectionHeader(how, width)
   hh:SetText(L.HOW_HEAD)
   hh:SetPoint("TOPLEFT")
-  -- The picture in its frame (UI.FramePicture), the steps written on it.
+  -- The picture in its frame (UI.FramePicture), the steps written on it: white words with the game's outline, no fade
+  -- behind them (the owner's pick on the check of 29 Nov 2026 19:18, note 1).
   local box = CreateFrame("Frame", nil, how)
   how.box = box
   box:SetPoint("TOPLEFT", 0, -34); box:SetPoint("BOTTOMRIGHT")
   local pic = box:CreateTexture(nil, "ARTWORK")
   how.pic = pic
-  local shade = box:CreateTexture(nil, "ARTWORK", nil, 2)
-  UI.FramePicture(box, pic, shade)
+  UI.FramePicture(box, pic)
   ns.Pages:SetChapterArt(pic, 1, width - 2 * UI.PIC_INSET, 196 - 2 * UI.PIC_INSET, 0.5)
-  UI.SetGradient(shade, "HORIZONTAL", { 0.05, 0.03, 0.01, 0.9 }, { 0.05, 0.03, 0.01, 0.2 })
+  how.steps = {}
   for i = 1, 3 do
-    local n = UI.Text(box, 22, "goldText", "title")
+    local n = UI.Outlined(UI.Text(box, 22, "goldText", "title"))
     n:SetPoint("TOPLEFT", how, "TOPLEFT", 14, -34 - 14 - (i - 1) * 58)
     n:SetText(i)
-    n:SetShadowOffset(1, -1); n:SetShadowColor(0, 0, 0, 1)
-    local t = UI.WrapText(box, 13, "chipText", width * 0.62, "book")
+    local t = UI.Outlined(UI.WrapText(box, 13, "chipText", width * 0.62, "book"), "white")
     t:SetPoint("TOPLEFT", how, "TOPLEFT", 40, -34 - 16 - (i - 1) * 58)
     t:SetText(L["HOW_" .. i])
-    t:SetShadowOffset(1, -1); t:SetShadowColor(0, 0, 0, 1)
+    how.steps[i] = t
   end
   pf.scroll = UI.Scroll(pf.right)
   pf.scroll:SetPoint("TOPLEFT", 0, -(head:GetHeight() + 6)); pf.scroll:SetPoint("BOTTOMRIGHT", how, "TOPRIGHT", 0, 10)
@@ -103,6 +101,7 @@ local function refresh(pf, ctx)
   local n = #ns.Fellowship:MyInvites()
   local trial = ns.Trial()
   pf.trial:SetShown(trial)
+  if trial then pf.trial:SetText(UI.Warn(L.TRIAL)) end -- (red words on the paper after their mark: Q2 of the check of 29 Nov 2026)
   if ctx and ctx.solo then pf.solo:Set(L.SOLO_BACK, L.SOLO_BACK_TILE) else pf.solo:Set(L.SOLO, L.SOLO_TILE) end
   -- (The invites line goes under the trial warning.)
   pf.invites:ClearAllPoints()
@@ -127,4 +126,5 @@ local function refresh(pf, ctx)
 end
 
 ns.Pages:Register({ id = "welcome", label = L.ADDON_NAME, header = "none", build = build, refresh = refresh,
+  top = "page", -- (its logo, a picture, over the printed band: W:PlaceTitle)
   title = function(ctx) return L.TITLE_WELCOME:format(ctx.playerName or ""), L.ADDON_NAME end })

@@ -24,12 +24,19 @@ function UI.RulesForm(left, right, width, o)
     form.controls[#form.controls + 1] = s
     return s
   end
-  local function add(side, item) item.side = side; form.items[#form.items + 1] = item; return item end
+  -- A rule's label, hint and buttons are one row at a list's edge, shown only whole (UI.Whole; the check of 29 Nov 2026
+  -- 19:18, shots 12, 116 and 117: "Hold the tournament" over its cut buttons).
+  local function add(side, item)
+    item.side = side; form.items[#form.items + 1] = item
+    if #item.frames > 1 then for _, f in ipairs(item.frames) do f.wholeGroup = item end end
+    return item
+  end
 
-  -- A heading.
+  -- A heading (never alone at a list's foot).
   local function head(side, text)
     local parent = side == "left" and left or right
     local fs = UI.Text(parent, 17, "ink", "title")
+    fs.wholeHead = true
     fs:SetText(text)
     return add(side, { frames = { fs }, layout = function(stack) stack:Skip(8); stack:Place(fs, 22, 6) end })
   end
@@ -123,6 +130,7 @@ function UI.RulesForm(left, right, width, o)
   block("right", L.R_BO, nil, choice(right, { { L.BO_1, 1 }, { L.BO_3, 3 }, { L.BO_5, 5 } }, "tBo"), gm)
   block("right", L.R_SEED, L.R_SEED_HINT, choice(right, { { L.SEED_LEVEL, "level" }, { L.SEED_RANDOM, "random" } }, "tSeed"), gm)
   row("right", L.R_TMIN, L.R_TMIN_HINT, choice(right, nums({ 2, 4, 6, 8 }), "tMin"), gm)
+  row("right", L.R_TCAP, L.R_TCAP_HINT, onOff(right, "tCap"), gm)
   local function durStep(key) return stepper(right, function() o.set(key, R.StepDur(get(key), -1)); form:Refresh() end,
     function() o.set(key, R.StepDur(get(key), 1)); form:Refresh() end, function() return R.DurLabel(get(key)) end) end
   row("right", L.R_SIGNUP, L.R_SIGNUP_HINT, durStep("tSignup"), gm)

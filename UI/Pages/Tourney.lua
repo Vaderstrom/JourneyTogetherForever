@@ -7,8 +7,11 @@ local UI, Theme = ns.UI, ns.Theme
 local T, Tn, Hr, R = ns.Tournament, ns.Tourney, ns.Hero, ns.Rules
 
 -- Cards 60 high with a class icon and level on each line (U17, 31 Oct 2026: the small cards left most of the page
--- empty); in a drawn bracket each column is half the page, its cards 18 px narrower for the bracket lines (U134).
-local CARD_W, CARD_H, GAP = 178, 60, 10
+-- empty); in a drawn bracket the rounds share the page's width, LINK_GAP between them for the bracket lines (U134).
+local CARD_W, CARD_H, GAP, LINK_GAP = 178, 60, 10, 28
+-- Sign up greyed out (over the cap, U320): a lock before its words in a light grey, the button half faded (it looked
+-- usable, the check of 29 Nov 2026, shot 160).
+local SIGN_GREY, SIGN_FADE = { 0.82, 0.8, 0.76 }, 0.6
 
 local function who(x, f)
   if x == false then return L.T_BYE end
@@ -27,10 +30,16 @@ local function build(pf)
   pf.card:SetWidth(width)
   pf.phase = UI.Text(pf.card, 16, "ink", "title")
   pf.phase:SetPoint("TOPLEFT", 12, -10)
-  pf.lines = UI.Pool(function() return UI.WrapText(pf.card, 13, "ink", width - 24, "book") end)
+  pf.lines = UI.Pool(function()
+    local fs = UI.WrapText(pf.card, 13, nil, width - 24, "book")
+    -- Its own colour kept when the book repaints (the red why you can't sign up went back to ink: the check of 29 Nov
+    -- 2026, shot 160).
+    Theme:Register(function() fs:SetTextColor(Theme:Readable(Theme:RGBA(fs.role or "ink"))) end)
+    return fs
+  end)
   pf.signUp = UI.TextButton(pf.card, L.T_SIGN_UP, function() Tn:SignUp(true) end, "primary")
   pf.withdraw = UI.TextButton(pf.card, L.T_WITHDRAW, function() Tn:SignUp(false) end, "plain")
-  pf.start = UI.TextButton(pf.card, L.T_START, function() Tn:Start() end, "primary")
+  pf.start = UI.TextButton(pf.card, L.T_START, function() Tn:Start() end, "plain") -- (Sign up is the card's red one)
   -- The Guild Master hands over by typing /gleader: the button puts it in the chat box, Enter sends it. (It was a
   -- secure button; one secure button in the book made the whole book protected, so it could not open in combat;
   -- seen in game.)
@@ -174,9 +183,11 @@ local function stages(B, format, seeds, done)
       local order, wins, losses, gDone = B.GroupTable(g)
       local rows = {}
       for i, n in ipairs(order) do
-        rows[i] = { name = n, w = wins[n], l = losses[n], adv = i <= 2 and (gDone and L.T_ADVANCES or L.T_TOP2) or "" }
+        rows[i] = { name = n, w = wins[n], l = losses[n], adv = (i <= 2 and gDone) and L.T_ADVANCES or "" }
       end
-      tables[g] = { name = L.T_GROUP:format(string.char(64 + g)), rows = rows }
+      -- How many go through, once beside the group's name until it is played (the check of 26 Nov 2026, #93: on the
+      -- first two rows at 0-0 it read as if they had advanced).
+      tables[g] = { name = L.T_GROUP:format(string.char(64 + g)) .. (gDone and "" or "  ·  " .. L.T_TOP2), rows = rows }
     end
     out[1] = { title = L.T_STAGE_GROUPS, tables = tables }
     out[2] = { title = L.T_STAGE_KNOCKOUT, columns = columns("ko"), champion = true }
@@ -227,6 +238,8 @@ local function refresh(pf, ctx)
     for _, n in ipairs(sample.seeds) do t.signed[n] = true end
   end
   local function level(n) return sample and sample.levels and sample.levels[n] or Hr:Level(f, n) end
+  -- (The pretend entrants' classes too: only your own card had a class icon, the check of 29 Nov 2026, shot 168.)
+  local function classOf(n) return sample and sample.classes and sample.classes[n] or select(2, Hr:ClassName(f, n)) end
   local phase = t and t.phase or "none"
   local signed = sample and sample.seeds or (t and Tn:Signed(f, t) or {})
   local seeds = t and t.seeds or T.Seed(signed, r.tSeed, level, t and tostring(t.id) or "")
@@ -251,12 +264,19 @@ local function refresh(pf, ctx)
     end
   end
   if phase == "done" and t.champion then lines[#lines + 1] = { L.T_CHAMPION:format(ns.Short(t.champion)), "amberText" } end
+  -- (Red words with their mark before them, the cross or a lock: no red reads alone on the paper, Q2 of the check of
+  -- 29 Nov 2026; the over-the-cap line was plain ink, shot 160.)
   if (phase == "signup" or phase == "cancelled") and #signed < (t and t.min or r.tMin) then
-    lines[#lines + 1] = { L.T_FEW:format(t and t.min or r.tMin), "B0321E" }
+    lines[#lines + 1] = { UI.Warn(L.T_FEW:format(t and t.min or r.tMin)), "B0321E" }
   end
   -- A Friend of the fellowship watches (SPEC §1.1).
   local friend = ns.Fellowship:IsFriend(f, me)
   if friend and phase == "signup" then lines[#lines + 1] = { L.T_FRIEND, ns.Hero.FRIEND } end
+  -- Over the cap (U320): Sign up greyed out, and why.
+  local isSigned = t ~= nil and t.signed and t.signed[me] ~= nil
+  local myLevel = ns.Hero:Level(f, me)
+  local most = phase == "signup" and not friend and not isSigned and not sample and Tn:OverCap(f, myLevel)
+  if most then lines[#lines + 1] = { UI.Warn(L.T_SIGN_OVER_CAP:format(myLevel, most), ns.MARKS.locked), "B0321E" } end
   if r.tStart == "auto" and phase ~= "signup" and phase ~= "running" then
     local nextAt = (f.tourneyLast or now) + Tn.AUTO_EVERY
     lines[#lines + 1] = { L.T_AUTO_NEXT:format(nextAt <= now and L.TIME_JUST_NOW or L.TIME_IN:format(ns.TimeLeft(nextAt - now))), "ink2" }
@@ -265,14 +285,20 @@ local function refresh(pf, ctx)
   for i, ln in ipairs(lines) do
     local fs = pf.lines:Get(i)
     if not fs then break end
-    fs:SetText(ln[1]); fs:SetTextColor(Theme:RGBA(ln[2]))
+    fs.role = ln[2]
+    fs:SetText(ln[1]); fs:SetTextColor(Theme:Readable(Theme:RGBA(ln[2])))
     fs:ClearAllPoints(); fs:SetPoint("TOPLEFT", 12, -y); fs:Show()
     y = y + fs:GetStringHeight() + 6
   end
   pf.lines:HideFrom(#lines + 1)
-  local isSigned = t ~= nil and t.signed and t.signed[me] ~= nil
   local canSign = phase == "signup" and not friend
   pf.signUp:SetShown(canSign and not isSigned); pf.withdraw:SetShown(canSign and isSigned)
+  pf.signUp:SetEnabled(not most)
+  -- Greyed, its words still read: the game's grey on its grey button measured 1 to 1 (the check of 29 Nov 2026, shot
+  -- 160). (Enabled again, the button's own font gives back its gold.)
+  pf.signUp:SetLabel(most and ("|T" .. ns.MARKS.locked .. ":0|t " .. L.T_SIGN_UP) or L.T_SIGN_UP)
+  if most then pf.signUp.text:SetTextColor(unpack(SIGN_GREY)) end
+  pf.signUp:SetAlpha(most and SIGN_FADE or 1)
   pf.start:SetShown(not sample and Tn:CanStart(f, me))
   local bx = 12
   for _, b in ipairs({ pf.signUp, pf.withdraw, pf.start }) do
@@ -284,7 +310,7 @@ local function refresh(pf, ctx)
   local handover = phase == "done" and t.champion ~= nil and t.champion ~= me and rankIndex == 0
   pf.handover:SetShown(handover); pf.handoverHow:SetShown(handover)
   if handover then
-    pf.handover.cmd = "/gleader " .. Ambiguate(t.champion, "none")
+    pf.handover.cmd = "/gleader " .. ns.WhisperTarget(t.champion) -- (the check of 26 Nov 2026, #89: "-RPPvP" read as a surname)
     pf.handover:SetLabel(L.T_HANDOVER:format(ns.Short(t.champion)))
     pf.handover:ClearAllPoints(); pf.handover:SetPoint("TOPLEFT", 12, -(y + 2))
     pf.handoverHow:SetText(L.T_HANDOVER_HOW:format(pf.handover.cmd))
@@ -302,9 +328,7 @@ local function refresh(pf, ctx)
     if not row then break end
     row.seed:SetText(i .. ".")
     row.name:SetText(ns.Short(n))
-    local _, token = Hr:ClassName(f, n)
-    if sample and sample.classes then token = sample.classes[n] or token end
-    local ink = ns.ClassHex(token, light)
+    local ink = ns.ClassHex(classOf(n), light)
     if ink then row.name:SetTextColor(ns.Hex(ink)) else row.name:SetTextColor(Theme:RGBA("ink")) end
     row.level:SetText(level(n))
     s:Place(row, 20, 0)
@@ -338,12 +362,13 @@ local function refresh(pf, ctx)
   local rs = UI.Stack(pf.rscroll.child)
   local nHead, nLab, nCard, nRow, nText, nLink = 0, 0, 0, 0, 0, 0
   local Rc = pf.rscroll.child
-  -- A line from (x1, y1) to (x2, y2), straight across or down (y grows downward).
+  -- A line from (x1, y1) to (x2, y2), straight across or down (y grows downward), in the page's ink (the light "line"
+  -- colour hardly showed on parchment: the check of 29 Nov 2026, shot 161).
   local function link(x1, y1, x2, y2, gold)
     nLink = nLink + 1
     local ln = pf.links:Get(nLink)
     if not ln then return end
-    ln:SetColorTexture(Theme:RGBA(gold and "gold" or "line", gold and 1 or 0.9))
+    ln:SetColorTexture(Theme:RGBA(gold and "gold" or "ink2", gold and 1 or 0.6))
     ln:ClearAllPoints()
     ln:SetPoint("TOPLEFT", Rc, "TOPLEFT", math.min(x1, x2), -math.min(y1, y2))
     ln:SetSize(math.max(2, math.abs(x2 - x1)), math.max(2, math.abs(y2 - y1)))
@@ -389,19 +414,21 @@ local function refresh(pf, ctx)
       local won, lost = decided and m.w == n, decided and known and m.w ~= n
       -- The winner as large as the others: the gold band, gold and the tick mark them (a larger name was cut
       -- beside its icon and You; check of 1 Nov 2026).
-      l.name:SetFont(Theme.FONT_TITLE, 14, "")
-      local icon = known and ns.ClassIconMarkup(select(2, Hr:ClassName(f, n)), 14) or ""
+      l.name:SetFont(Theme.FONT_TITLE, UI.Size(14), "")
+      local icon = known and ns.ClassIconMarkup(classOf(n), 14) or ""
       l.name:SetText((icon ~= "" and (icon .. " ") or "") .. who(n, f))
       l.level:SetText(known and level(n) or "")
-      l.level:SetAlpha(lost and 0.45 or 1)
-      l.name:SetTextColor(Theme:RGBA(not known and "ink2" or (won and winInk or "ink")))
-      l.name:SetAlpha(lost and 0.45 or 1)
-      l.score:SetAlpha(lost and 0.45 or 1)
+      -- Who lost in the grey ink at full strength, the winner's band and tick telling them apart (at 0.45 their names
+      -- read 1.4 to 1, the check of 28 Nov 2026 19:09).
+      l.name:SetTextColor(Theme:RGBA(not known and "ink2" or (won and winInk or (lost and "ink2" or "ink"))))
       l.band:SetShown(won)
       l.mark:SetShown(won)
+      -- A pooled card keeps no gleam of the duel it showed before (the check of 26 Nov 2026, #90: undecided lines on
+      -- a gold band, a gleam held where the page was hidden mid-way).
+      if not won or l.gleamKey ~= m.key then l.gleam.anim:Stop(); l.gleam:SetAlpha(0); l.gleamKey = nil end
       if won and pf:IsVisible() and not seen.keys[m.key] then
         seen.keys[m.key] = true
-        if not ns.Settings:Get("reduce") then l.gleam.anim:Stop(); l.gleam.anim:Play(); pf.gleamed = m.key end
+        if not ns.Settings:Get("reduce") then l.gleam.anim:Play(); l.gleamKey = m.key; pf.gleamed = m.key end
       end
       l.score:SetText(view.bo > 1 and known and (wins[n] or 0) or "")
       -- Without a score (one duel a round) the level moves into its place and the name gets the room.
@@ -420,46 +447,67 @@ local function refresh(pf, ctx)
     c:ClearAllPoints(); c:SetPoint("TOPLEFT", Rc, "TOPLEFT", x, -top); c:Show()
   end
 
-  -- Up to 8 entrants in a stage: the drawn bracket, columns two by two joined by bracket lines, across the page's
-  -- whole width; with four or fewer the cards stand further apart too (U134, the roadmap review of 17 Nov 2026: four
-  -- entrants were a small bracket in the page's corner).
-  local function bracket(st, cols)
-    local colW = math.floor((ns.Window.PAGE_W - 8) / 2)
-    local cardW = colW - 18
-    local gap = #st.columns[cols[1]].matches <= 2 and GAP * 4 or GAP
-    for i = 1, #cols, 2 do
+  -- Up to 8 entrants in a stage: a drawn bracket across the page's whole width, each round a column (up to three side
+  -- by side; more in bands of two), its cards as wide as the column, each card of the next round between the two it
+  -- comes from, joined to them by bracket lines in ink (gold on the winner's way). fill: the height the stage may take
+  -- (a single bracket, the page's one stage): its first round spreads down it, so the bracket fills the page (U134;
+  -- the owner's pick after the check of 29 Nov 2026, shots 161 and 168: small cards in the page's top left, no lines).
+  -- Without it, as close as the cards allow: where stages stack on the page (the check of 26 Nov 2026, #91: a double
+  -- elimination of four ran its Grand final off the page).
+  local function bracket(st, cols, fill)
+    local W = ns.Window.PAGE_W - 8
+    local per = #cols <= 3 and #cols or 2
+    for i = 1, #cols, per do
+      local n = math.min(per, #cols - i + 1)
+      local cardW = n == 1 and math.min(W, CARD_W + 80) or math.floor((W - (n - 1) * LINK_GAP) / n)
       local top, tallest = rs.y, 0
-      local prev -- the left column's card centres, to draw the bracket lines to the right column
-      for k = 0, 1 do
+      local labelled = false
+      for k = 0, n - 1 do if st.columns[cols[i + k]].label ~= st.title then labelled = true end end
+      -- (Not the stage's own name again: "Grand final" under "Grand final", #92.)
+      local y0 = top + (labelled and 18 or 0)
+      local first = #st.columns[cols[i]].matches
+      -- (Four or fewer in a single bracket stand further apart at least, U134.)
+      local slot = CARD_H + ((view.format == "single" and first <= 2) and GAP * 4 or GAP)
+      if fill and n == #cols then slot = math.min(CARD_H * 4, math.max(slot, (fill - (y0 - top)) / first)) end
+      local prev -- the column before's card centres, to draw the bracket lines to the next
+      for k = 0, n - 1 do
         local col = st.columns[cols[i + k]]
-        if col then
-          local x, yy = k * colW, top
-          label(col.label, x, yy)
-          yy = yy + 18
-          local centres = {}
-          -- The right column feeds from two matches each: its card sits between them, as in a drawn bracket.
-          local feeds = k == 1 and prev and #prev >= 2 * #col.matches - 1
-          for j, m in ipairs(col.matches) do
-            if feeds then
-              local a, b = prev[2 * j - 1], prev[2 * j] or prev[2 * j - 1]
-              yy = (a.y + b.y) / 2 - CARD_H / 2
-              local mid = x - (colW - cardW) / 2
-              for _, src in ipairs({ a, b }) do
-                link(src.x + cardW, src.y, mid, src.y, src.w ~= nil)
-              end
-              link(mid, a.y, mid + 2, b.y, a.w ~= nil or b.w ~= nil)
-              link(mid, yy + CARD_H / 2, x, yy + CARD_H / 2, m.w ~= nil)
-            end
-            centres[j] = { x = x, y = yy + CARD_H / 2, w = m.w }
-            card(m, x, yy, cardW)
-            yy = yy + CARD_H + gap
+        local x = k * (cardW + LINK_GAP)
+        if col.label ~= st.title then label(col.label, x, top) end
+        local centres = {}
+        -- Fed by two matches each: between them; by one: beside it; else (a losers' round) down from the top.
+        local feeds = prev and #prev >= 2 * #col.matches - 1 and #prev > #col.matches
+        local beside = prev and #prev == #col.matches
+        local mid = x - LINK_GAP / 2
+        for j, m in ipairs(col.matches) do
+          local yy = y0 + (j - 1) * slot + (slot - CARD_H) / 2
+          if feeds then
+            local a, b = prev[2 * j - 1], prev[2 * j] or prev[2 * j - 1]
+            yy = (a.y + b.y) / 2 - CARD_H / 2
+            for _, src in ipairs({ a, b }) do link(src.x + cardW, src.y, mid, src.y, src.w ~= nil) end
+            link(mid, a.y, mid, b.y, a.w ~= nil or b.w ~= nil)
+            link(mid, yy + CARD_H / 2, x, yy + CARD_H / 2, m.w ~= nil)
+          elseif beside then
+            local a = prev[j]
+            yy = a.y - CARD_H / 2
+            link(a.x + cardW, a.y, x, a.y, a.w ~= nil)
           end
-          prev = centres
-          tallest = math.max(tallest, yy - top)
+          centres[j] = { x = x, y = yy + CARD_H / 2, w = m.w }
+          card(m, x, yy, cardW)
+          tallest = math.max(tallest, yy + CARD_H - top)
         end
+        prev = centres
       end
       rs:Skip(tallest + 6)
     end
+  end
+
+  -- The right page's height left under the stage's heading for a single bracket, room kept for the Champion's box
+  -- once there is one (nil: the page's height is not known yet).
+  local function room()
+    local h = pf.rscroll:GetHeight() or 0
+    if h < 100 then return nil end
+    return h - rs.y - 12 - (type(B.champion) == "string" and 72 or 0)
   end
 
   -- More than 8 (29 Oct 2026; 20 Adventurers made a bracket too tall to follow): round by round. Finished rounds as
@@ -510,7 +558,8 @@ local function refresh(pf, ctx)
       for c in pairs(st.columns) do cols[#cols + 1] = c end
       table.sort(cols)
       local first = st.columns[cols[1]]
-      if first and #first.matches > 4 then roundByRound(st, cols) else bracket(st, cols) end
+      if first and #first.matches > 4 then roundByRound(st, cols)
+      else bracket(st, cols, view.format == "single" and room() or nil) end
     elseif st.tables then
       for _, tb in ipairs(st.tables) do
         label(tb.name)

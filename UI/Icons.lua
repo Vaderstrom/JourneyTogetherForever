@@ -20,6 +20,8 @@ ns.ICONS = {
   dungeons = I .. "Achievement_Dungeon_ClassicDungeonMaster", -- (the painted set: the clears' cell)
   heroes = I .. "INV_Misc_GroupNeedMore",
   gatherings = I .. "Spell_Fire_Fire",
+  campfire = I .. "INV_Misc_Food_Wheat_01", -- By the fire (U333): the tracker's Campfire games
+  crafting = I .. "Trade_BlackSmithing", -- Crafting & trade (U276): the game's icon, no painted cell for it
   lore = I .. "INV_Misc_Book_07", -- Lore Forever: a dungeon's story
   listen = I .. "INV_Misc_Horn_01", -- Spoken: a quest read aloud
   manage = I .. "INV_Misc_Gear_01",
@@ -27,6 +29,9 @@ ns.ICONS = {
   admin = I .. "INV_Feather_05",
   rules = I .. "INV_Misc_Book_11",
   rulesadmin = I .. "INV_Misc_Book_11",
+  -- Create or join, on your own (where Adventurers is not in the sidebar): the Adventurers' own, not the Rules' scales
+  -- it fell back to (the check of 26 Nov 2026).
+  welcome = I .. "INV_Misc_GroupNeedMore",
   -- Header buttons
   characters = I .. "INV_Misc_GroupLooking",
   inbox = I .. "INV_Letter_15",
@@ -127,7 +132,7 @@ ns.CANDLES = { ns.ICONS.chal_shared, I .. "INV_Misc_Candle_03", I .. "INV_Misc_C
 ns.ICON_SET_READY = true
 ns.ICON_SET = {
   -- The Chronicle is the journey's book; the hourglass is the fellowship's History (29 Oct 2026).
-  overview = 1, chapter = 2, quests = 3, history = 4, chronicle = 14, raids = 5, heroes = 6, manage = 7, tourney = 8, admin = 9,
+  overview = 1, chapter = 2, quests = 3, history = 4, chronicle = 14, raids = 5, heroes = 6, welcome = 6, manage = 7, tourney = 8, admin = 9,
   rules = 10, rulesadmin = 10, characters = 11, inbox = 12, settings = 13,
   toast_chapter = 14, toast_default = 14, bn_done = 14, hist_chapter = 14, toast_floor = 14,
   toast_clear = 15, bn_open = 15, hist_run = 15, dungeons = 15,
@@ -150,8 +155,13 @@ end
 -- its own round frames, and at 18 pixels the whole medallion would leave the symbol tiny.
 ns.ICON_DISC = { 29 / 128, 94 / 128 }
 
--- The texture and coordinates of an icon: a cell of our set, or a game icon with its border trimmed.
-function ns.IconArt(path)
+-- The book's ribbons (U358): each one's icon a disc in a deep shade of its ribbon's dye, on both sides
+-- (Media\IconSetRed, Green, Blue, made by tools/convert-art.ps1 from the set; UI/Book.lua, B.DYE).
+ns.ICON_DYES = { journey = "IconSetRed", fellowship = "IconSetGreen", admin = "IconSetBlue" }
+
+-- The texture and coordinates of an icon: a cell of our set, or a game icon with its border trimmed. dye: a ribbon's
+-- (ns.ICON_DYES), for a cell of our set.
+function ns.IconArt(path, dye)
   local cell = type(path) == "string" and tonumber(path:match("IconSet#(%d+)$"))
   if cell then
     local col, row = (cell - 1) % 4, math.floor((cell - 1) / 4)
@@ -159,7 +169,7 @@ function ns.IconArt(path)
     -- The Horde: the same set with crimson discs instead of blue (Media\IconSetHorde, made by
     -- tools/convert-art.ps1; the blue looked out of place in red; 27 Oct 2026). They follow the side of the header
     -- art, in every theme: a Horde character in the Journal theme had blue icons under Horde art (30 Oct 2026).
-    local file = (ns.Theme and ns.Theme:Horde()) and "IconSetHorde" or "IconSet"
+    local file = ns.ICON_DYES[dye] or ((ns.Theme and ns.Theme:Horde()) and "IconSetHorde" or "IconSet")
     return ns.MEDIA .. file, (col + a) / 4, (col + z) / 4, (row + a) / 4, (row + z) / 4
   end
   return path, 0.08, 0.92, 0.08, 0.92
@@ -172,6 +182,8 @@ ns.EJ_BOOK_BOX = { 0, 0.766601562, 0, 0.830078125 }
 -- ribbon or wood).
 ns.SPELL_BOOK = "Interface\\SPELLBOOK\\SpellbookBackgroundEvergreen"
 ns.SPELL_PAGES = { left = { 0, 796 / 2048, 70 / 1024, 866 / 1024 }, right = { 928 / 2048, 1720 / 2048, 70 / 1024, 866 / 1024 } }
+-- A page's plain middle, without the ornaments in its corners (they would stretch on a narrow insert or pane).
+ns.SPELL_MIDDLE = { 1086 / 2048, 1562 / 2048, 229 / 1024, 707 / 1024 }
 
 -- Small state marks in lists (the mockup's ✓ ◆ 🔒).
 ns.MARKS = {

@@ -78,10 +78,21 @@ function Pa.ToLevel(level, xp, xpMax, target, pace)
   return need, (pace and pace > 0) and need / pace * 3600 or nil
 end
 
--- Levels still to go as a number with one decimal: level 15 at 40% to 17 is 1.6.
+-- Levels still to go as a number with one decimal: level 15 at 40% to 17 is 1.6. Never 0 below target: the last
+-- twentieth of the level under it is 0.1 (it rounded to "0 to the floor" while the Adventurer still held the fellowship
+-- there; the review of 26 Nov 2026).
 function Pa.LevelsTo(level, xp, xpMax, target)
   local frac = (xpMax and xpMax > 0) and ns.Clamp((xp or 0) / xpMax, 0, 1) or 0
-  return math.max(0, math.floor(((target - level) - frac) * 10 + 0.5) / 10)
+  return math.max(level < target and 0.1 or 0, math.floor(((target - level) - frac) * 10 + 0.5) / 10)
+end
+
+-- A Hero's levels to target, two values: the number (2.6, as LevelsTo) and the same for a line ("2.6", or "3" at a
+-- level's start). One number on every page (a card said "3 to the floor" where the Chapter page said 2.6; #128 of the
+-- check of 26 Nov 2026).
+function Pa.LevelsLeft(f, name, target)
+  local h = ns.Hero:Get(f, name) or {}
+  local n = Pa.LevelsTo(ns.Hero:Level(f, name), h.xp, h.xpMax, target)
+  return n, n == math.floor(n) and ("%d"):format(n) or ns.L.LEVELS_NUM:format(n)
 end
 
 ---------------------------------------------------------------------------

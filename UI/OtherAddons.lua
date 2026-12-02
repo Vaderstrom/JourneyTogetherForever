@@ -19,6 +19,14 @@ function OA:LoreCommand() return ns.SlashCommand("/lore") end
 
 function OA:HasLore() return self:LoreCommand() ~= nil end
 
+-- Lore Forever on a subject by name (the Lore quiz's Read more, U334); without it, a banner says what it would give.
+function OA:LoreAbout(subject)
+  local ask = self:LoreCommand()
+  if ask then ask(subject) return true end
+  ns:Toast(nil, L.STORIES, L.FS_LORE_MISSING:format(subject))
+  return false
+end
+
 -- The name Lore Forever knows a place by: ours shortens Scarlet Monastery's wings ("SM: Library").
 function OA.LoreName(name) return (name:gsub("^SM: ", "Scarlet Monastery ")) end
 

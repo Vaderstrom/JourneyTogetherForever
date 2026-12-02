@@ -10,8 +10,9 @@
 --   /jtf check quick            checks only, no screenshots (about 3 minutes)
 --   /jtf check shots [areas]    screenshots only (all, or those areas; all of them also takes the README's pictures)
 --   /jtf check areas            the areas, with how many checks and screenshots each has
--- Each run turns Lua errors on and reloads first, then goes on by itself; at the end it puts the setting back and shows
--- a button that reloads, which saves the results (the owner, 17 Nov 2026: a check ran with Lua errors off).
+-- Each run turns Lua errors and the game's taint log on and reloads first, then goes on by itself; at the end it puts
+-- both back and shows a button that reloads, which saves the results (the owner, 17 Nov 2026: a check ran with Lua
+-- errors off; 21 Nov 2026: "I just want one cmd to test", so the taint log for Part of the game is the check's too).
 local _, ns = ...
 local L = ns.L
 local C = {}
@@ -37,8 +38,10 @@ end
 
 C.RESUME = 5 -- seconds after the reload's login before the check starts
 
--- Lua errors back as they were before the check (as the tour does with HDR).
+-- Lua errors and the taint log back as they were before the check (as the tour does with HDR). The taint log stays in
+-- the game's Logs folder (taint.log), read with the report.
 function C:ErrorsBack()
+  if ns.db.taintWas then pcall(C_CVar.SetCVar, "taintLog", ns.db.taintWas); ns.db.taintWas = nil end
   if not ns.db.errorsWas then return end
   pcall(C_CVar.SetCVar, "scriptErrors", ns.db.errorsWas)
   ns.db.errorsWas = nil
@@ -77,8 +80,10 @@ function C:Finish()
   C:GameErrors()
   r.finished = time()
   self.running = false
+  ns.Dev:Trace(false)
   C:SoloBack()
   C:ErrorsBack()
+  ns.SelfTest:SkipLate("the tour did not reach the Professions pictures") -- (a step still waiting for them)
   ns:Print(L.CHECK_DONE:format(counts(r)), true)
   r.tell = true
   C:SaveButton()
@@ -114,6 +119,33 @@ ns:On("LOGIN", function()
   end)
 end)
 
+-- Copies of the check's own fellowships from runs before each run dropped its own (21 Nov 2026): 148 in the saved data
+-- of 22 Nov 2026, about 7 MB the game read at every login and reload (the check that froze the game). Only this
+-- character's, by the names the self-test, the tour and the README's pictures give them, and only where nobody but
+-- you and the pretend Heroes ever was (a real fellowship of that name stays); never while you are in one.
+local PRETEND = { Brannic = true, Elyra = true, Corwin = true }
+local function onlyUs(f, me)
+  for name in pairs(type(f.members) == "table" and f.members or {}) do
+    if name ~= me and not PRETEND[tostring(name):match("^[^%-]+")] then return false end
+  end
+  return true
+end
+
+function C:Prune()
+  local guid, me = UnitGUID("player"), ns.Me()
+  if type(guid) ~= "string" or ns.Fellowship:Real() then return 0 end
+  local names, n = { [L.SAMPLE_NAME] = true, [ns.Tour.TOUR_LOOK.name] = true }, 0
+  for id, f in pairs(ns.db.fellowships) do
+    if type(id) == "string" and id:sub(1, #guid + 1) == guid .. "-" and type(f) == "table"
+      and (names[f.name] or tostring(f.name):find("^Selftest")) and onlyUs(f, me) then
+      ns.db.fellowships[id] = nil
+      if ns.db.oplog then ns.db.oplog[id] = nil end
+      n = n + 1
+    end
+  end
+  return n
+end
+
 function C:Run(text, resumed)
   if self.running or ns.SelfTest.running or ns.Tour.running then return end
   local w = words(text)
@@ -124,7 +156,12 @@ function C:Run(text, resumed)
   local areas, unknown = ns.CheckAreas:Parse(table.concat(w, " "))
   if #unknown > 0 then ns:Print(L.CHECK_UNKNOWN:format(table.concat(unknown, ", ")), true) return end
   if ns.Combat:InCombat() then ns:Print(L.SELFTEST_COMBAT, true) return end
+  -- A check that stopped in its clean-up left the self-test's fellowship behind (22 Nov 2026): it goes first.
+  local left = ns.Fellowship:Real()
+  if left and ns.SelfTest.Ours(left) then ns.Guard("selftest", ns.SelfTest.DropFellowship, ns.SelfTest) end
   if ns.Fellowship:Real() then ns:Print(L.SELFTEST_IN_FELLOWSHIP, true) return end
+  local pruned = self:Prune()
+  if pruned > 0 then ns:Print(L.CHECK_PRUNED:format(pruned), true) end
   -- A window over the screen would be in every picture (the check of 10 Nov 2026, 14:31): closed first.
   local ok, cover = true, nil
   if shots then ok, cover = pcall(ns.Tour.Covering, ns.Tour) end
@@ -133,6 +170,8 @@ function C:Run(text, resumed)
   if not resumed then
     ns.db.errorsWas = ns.db.errorsWas or C_CVar.GetCVar("scriptErrors")
     pcall(C_CVar.SetCVar, "scriptErrors", "1")
+    ns.db.taintWas = ns.db.taintWas or C_CVar.GetCVar("taintLog") or "0"
+    pcall(C_CVar.SetCVar, "taintLog", "1")
     ns.db.checkNext = { text = text or "", t = time() }
     ns:Print(L.CHECK_RELOADING, true)
     return ReloadUI()
@@ -147,6 +186,7 @@ function C:Run(text, resumed)
   -- login when the check stopped there.
   if ns.char.solo then ns.char.soloKept, ns.char.solo = ns.char.solo, nil end
   self.running = true
+  ns.Dev:Trace(true) -- (the long frames, Dev/Debug.lua)
   local count = shots and ns.Tour:Count(areas) or 0
   -- A whole check also takes the README's pictures, so a release needs one run, not two (the owner, 10 Nov 2026).
   -- They are taken on an Alliance character only (TR:Brand).
@@ -155,6 +195,12 @@ function C:Run(text, resumed)
   local which = only and L.CHECK_WITH_SELFTEST_ONLY or areas and L.CHECK_WITH_SELFTEST_TO or L.CHECK_WITH_SELFTEST
   ns:Print(L.CHECK_START:format(selftest and which or "", count,
     #list > 0 and table.concat(list, ", ") or L.CHECK_ALL_AREAS, brand and L.CHECK_WITH_BRAND:format(#ns.Tour.BRAND) or ""), true)
+  -- (The Professions window opens only on a profession you know: its two screenshots wait for one. Said only where
+  -- this run takes them.)
+  if shots and (not areas or ns.CheckAreas:ForShot("game-prof-tab", areas)) then
+    local prof = ns.Tour.CraftProf()
+    ns:Print(prof and L.CHECK_PROF_CLICK:format(prof.n) or L.CHECK_NO_PROFESSION, true)
+  end
   local function tour()
     if not shots then return C:Finish() end
     ns.Tour:Run("", { areas = areas, only = only, onDone = function(stopped)
