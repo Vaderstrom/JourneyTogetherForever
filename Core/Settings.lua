@@ -43,7 +43,7 @@ S.DEFAULTS = {
   gamePlaces = { questlog = true, social = true, professions = true, popups = true, menus = true, esc = true },
   trackerDock = false, -- under the game's quest tracker, as one more section of it (off: its own panel, the default
   -- since the owner's word of 8 Nov 2026; the setup guide offers both)
-  trackerLines = { status = true, you = true, bar = true, next = true, clears = true, run = true, quests = false,
+  trackerLines = { status = true, you = true, bar = true, next = true, clears = true, run = true, quests = true,
     online = true, gather = true, duel = true, inbox = true },
   toasts = { chapter = true, floor = true, clear = true, heroFloor = true, heroCap = true, overCap = true, gathering = true,
     attune = true, version = true, -- version: your addon is older than another Adventurer's (once per session)
@@ -93,6 +93,11 @@ function S:Init(char, db)
   -- A new player starts with Book, nothing to offer; nor one who already picked it (the review of 28 Nov 2026).
   if acc.bookOffer == nil then
     if before and acc.window ~= "book" then acc.window, acc.bookOffer = "book", "due" else acc.bookOffer = "seen" end
+  end
+  -- The tracker's quests line became On your quest here (U372, on by default; it was a count, off by default): on once.
+  if acc.nearLine == nil then
+    if type(acc.trackerLines) == "table" then acc.trackerLines.quests = true end
+    acc.nearLine = true
   end
   for k, v in pairs(self.DEFAULTS) do
     local t = self.CHAR[k] and own or acc

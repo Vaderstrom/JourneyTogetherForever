@@ -1,5 +1,32 @@
 # Changelog
 
+## 3.1.0 (6 December 2026)
+
+### New
+- Dungeon page, Quests: The run, the first row. Its card says whether all the dungeon's quests fit one run and from what level ("All 7 quests in one run once everyone is level 16."), then the way there, a numbered stop per zone with each quest giver and what to take, the dungeon last; one Show on map marks every stop. After the run it is the way to hand them in ("Hand in 7 quests, in 2 stops.").
+- Quests: where everyone stands shows each objective's count for each Adventurer ("Pata · Gnoll Paw 1/4 · Riverpaw Gnoll slain 6/8"), on the quest's page and in the game's quest log.
+- Quests: a quest you could join says who can share it with you ("Brannic can share it with you: group up."), and Ask to group up asks them to share it. A group quest says "Group quest for 3".
+- On your quest here too: a banner when an Adventurer online, not in your group, is in your zone on one of your quests ("Brannic is on Gnoll Paws here too."), with Invite. It is a Company and campfires banner.
+- The Lore quiz: Earlier questions on its card, and The round's questions after the last one, list each question of the round with its right answer and Read more in Lore Forever, to read the story behind it.
+
+### Changed
+- The tracker's quests line names who is on one of your quests in your zone now ("Brannic: Gnoll Paws, here"), and a click invites them. It is on for everyone, once; it was the count of shared quests, off by default.
+- Dungeon page, Quests: opened on its own it picks The run; a link to a quest still opens at that quest.
+- By the fire: the camera sways twice as far to each side before it turns back.
+- The Lore quiz asks about each zone's story and Warcraft's: who fought there, what happened and why. At most two questions a zone are trivia, such as who runs a town. A zone's quiz needs this version on everyone at the fire: an Adventurer still on 3.0 is told their questions are not the host's.
+
+### Fixed
+- WoW Forever: Barrow Deeps, Hyjal Summit and Onyxia's Lair open on 9 December at 3:00 pm PST, as Blizzard announced.
+- Dungeon quests: the Paladin class quest in Stratholme is listed, and The Restless Souls starts at its new spot.
+- By the fire: the games no longer end and start again every minute. The fire's one-minute timer comes and goes, and that counted as walking away; now you leave the fire only when you walk away. When your Camp Benefits come, one toast says they are ready.
+- By the fire: Adventurers of your fellowship who come to one fire together, not in a group, see each other and can play.
+- By the fire: a player with the addon and no fellowship can sit at a fire and play with the others there, as a player from outside the fellowship.
+- Camp: the Come to my camp banner goes again to the Adventurers in your group or zone, not to every one online; By the fire still hears of your fire from every one online.
+- By the fire: the Lore quiz's Read about link to Lore Forever can be read on the dark board; it was in the page's dark ink.
+- The game's quest log: the Journey Together section scrolls up clear of the Rewards box. On a long quest its last line (Ask to group up) stayed behind the box.
+- Dungeon quests: For later dungeons lists later chapters only. A dungeon from an earlier chapter the fellowship skipped (Wailing Caverns in Chapter IV) shows only the quests you hold or the chains under way there, under From earlier chapters; the tracker's For the journey lists them last.
+- Quests: a quest the quest giver already offered before you handed one in is no longer taken for the next step of a chain (The Defias Brotherhood showed The People's Militia as its next step), and such steps are dropped.
+
 ## 3.0.0 (2 December 2026)
 What's New shows once after this update: the book, by the fire, and in the game's windows.
 

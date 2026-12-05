@@ -36,7 +36,7 @@ local L = ns.L
 local F, Comm, Hr, Cp = ns.Fellowship, ns.Comm, ns.Hero, ns.Camp
 local Fs = { NEAR = 1.0, ASK = 30, JOIN = 15, QTIME = 15, QUESTIONS = 10, ROLL_WAIT = 3, OLD = 15 * 60, TURN = 45,
   at = {}, games = {}, n = 0, extra = {}, base = {}, lastFirst = {}, dealt = 0, replied = {},
-  CHANNEL = "JTFCampfire", REPLY = 60 }
+  CHANNEL = "JTFCampfire", REPLY = 60, GRACE = 15 }
 ns.Fireside = Fs
 Fs.GAMES = { "dice", "death", "rps", "ttt", "four", "quiz", "liar", "bj", "race" }
 Fs.KNOWN = {}
@@ -49,6 +49,12 @@ Fs.LIAR = 5 -- Liar's dice: dice each
 Fs.RACE = { len = 30, jump = { [3] = 8, [10] = 15, [17] = 23 }, slip = { [13] = 7, [21] = 16, [27] = 20 } }
 Fs.DECK = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz" -- Twenty-one: the 52 cards, a letter each
 Fs.DEATH = { 2, 1000 } -- where a Deathroll may start
+-- A zone's quiz: added to its count in the go (zn), for the questions of 3.1.0 (the release review of 6 Dec 2026: every
+-- zone's 10 were new, so 3.0's count matched and its other questions were graded by number). 3.0 reads 1010 as another
+-- count and ends the game as old; the next change of a zone's questions makes it 2000. The 100 of Warcraft I to III
+-- ("*") are 3.0's: their count as before.
+Fs.QUIZ_SET = 1000
+function Fs.QuizCount(z, set) return #set + (z ~= "*" and Fs.QUIZ_SET or 0) end
 Fs.BEATS = { sword = "spell", shield = "sword", spell = "shield" } -- Sword stops Spell, Shield blocks Sword, ...
 Fs.CARDS = { "sword", "shield", "spell" }
 Fs.LINES = { { 1, 2, 3 }, { 4, 5, 6 }, { 7, 8, 9 }, { 1, 4, 7 }, { 2, 5, 8 }, { 3, 6, 9 }, { 1, 5, 9 }, { 3, 5, 7 } }
@@ -60,10 +66,14 @@ local function fire(what, g)
   ns:Fire("FIRESIDE", what, g)
 end
 -- My fellowship, when I play it myself (not another character's, not the sample).
+-- With no fellowship, one of nobody: everyone at the fire is a guest (the owner, 3 Dec 2026: "You should be able to play
+-- with players outside your fellowship also. As long as they have the addon installed"; picked before 3.0.1).
+local NOBODY = { members = {} }
 local function fellowship()
+  if ns.Me() ~= ns.Self() then return nil end
   local f = F:Current()
-  if f and not f.sample and ns.Me() == ns.Self() then return f end
-  return nil
+  if not f then return NOBODY end
+  return not f.sample and f or nil
 end
 
 ---------------------------------------------------------------------------
@@ -77,17 +87,19 @@ function Fs:ByFire()
   return false, nil
 end
 
--- Where I am: { map, x, y } (x and y 0-100), or {} where the game does not say.
+-- Where I am: { map, x, y } (x and y 0-100) and my zone, the map's parts missing where the game does not say.
 function Fs.Where()
   local map, x, y = Cp.Here()
-  return { map = map, x = x, y = y }
+  return { map = map, x = x, y = y, z = GetZoneText and GetZoneText() or nil }
 end
 
 -- Two places at one fire: on one map, within NEAR. A place not known: the zone decides (FIRE goes to those in it).
 -- shortcut: map percent, not yards (about 20 to 60 yards in the levelling zones); yards from C_Map if two fires that
 -- close ever mix.
 function Fs.Near(a, b)
-  if not (a and b and a.map and b.map) then return true end
+  -- (A map not known: the same zone, where both say one. Every Adventurer online hears of my fire since 3 Dec 2026, not
+  -- only those in my zone; an older addon sends no zone.)
+  if not (a and b and a.map and b.map) then return not (a and b and a.z and b.z) or a.z == b.z end
   if a.map ~= b.map then return false end
   if not (a.x and a.y and b.x and b.y) then return true end
   return (a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 <= Fs.NEAR ^ 2
@@ -99,14 +111,14 @@ end
 -- with them (U368).
 local function word(f, at, ask)
   local w = at and Fs.Where() or {}
-  local d = { fid = f.id, at = at and 1 or nil, ask = ask and 1 or nil, map = w.map, x = w.x, y = w.y, t = GetServerTime() }
+  local d = { fid = f.id, at = at and 1 or nil, ask = ask and 1 or nil, map = w.map, x = w.x, y = w.y, z = w.z, t = GetServerTime() }
   if Fs:Open() then d.o, d.c = 1, select(2, UnitClass("player")) end
   return d
 end
 function Fs:Announce(at, to, ask, also)
   local f = fellowship()
   if not f or (ns.Dev and ns.Dev.fire ~= nil) then return end
-  local list = to and { to } or Cp:Near(f)
+  local list = to and { to } or Cp:Near(f, true)
   for _, n in ipairs(also or {}) do if not has(list, n) then list[#list + 1] = n end end
   if at and not to then
     local t = GetServerTime()
@@ -140,10 +152,12 @@ end
 -- A guest at my fire; their class (from their word, for their face).
 function Fs:Guest(n) local p = self.at[n]; return p ~= nil and p.out == true end
 function Fs:ClassOf(n) local p = self.at[n]; return p and p.c or nil end
--- A win counts (its notch, the card's count, the Chronicle, a moment) only in a game of the fellowship alone.
+-- A win counts (its notch, the card's count, the Chronicle, a moment) only in a game of the fellowship alone: its host
+-- too, who decides it (the release review of 6 Dec 2026: a guest's go could name only members).
 function Fs:Counts(g)
   local f = F:Current()
-  for _, n in ipairs(g.p or {}) do if not (f and f.members[n]) then return false end end
+  if not (f and f.members[g.host]) then return false end
+  for _, n in ipairs(g.p or {}) do if not f.members[n] then return false end end
   return true
 end
 -- Do I hear every player of g (a member, or a guest I play with)? Only then do I watch it: a guest I do not hear
@@ -222,7 +236,28 @@ end
 -- My aura changed: I came to a fire or left it. The first check after a login or reload goes by whether I sat at one
 -- before it (fireAt, kept for the character), so a leave is told then too.
 function Fs:Check()
-  local now = self:ByFire() and true or false
+  local now, by = self:ByFire()
+  now = now and true or false
+  -- The fire's auras come and go: Welcoming Campfire is a minute's timer that starts again (the players of 3.0.0, 3 Dec
+  -- 2026: every minute the games ended and the fire asked us to sit down again). At a fire, Campfire Nearby keeps me
+  -- there, and a moment without any is no leave: gone only when none is back GRACE seconds on. (Not at the check's
+  -- pretend fire: it leaves at once.)
+  if not now and self.here and by ~= "dev" then
+    for _, id in ipairs(ns.CAMP_STAY_AURAS) do if Cp.Aura(id) ~= nil then self.lost = nil; return end end
+    self.lost = self.lost or GetTime()
+    if GetTime() - self.lost < self.GRACE then
+      C_Timer.After(self.GRACE, function() if Fs.lost and not InCombatLockdown() then Fs:Check() end end)
+      return
+    end
+  end
+  self.lost = nil
+  -- Camp Benefits came while I sit here: said once (the owner, 3 Dec 2026: "just notify about that the buffs are
+  -- ready. Nothing else").
+  local b = Cp.Aura(ns.CAMP_BENEFITS) ~= nil
+  if now and self.here and b and self.benefits == false then
+    ns:Toast(nil, L.FS_BENEFITS, L.FS_BENEFITS_READY:format(self:Benefits().min))
+  end
+  self.benefits = b
   local was = self.here
   if was == nil then was = ns.char and ns.char.fireAt or false end
   -- (Nothing changed; the first check at a fire still asks who is there.)
@@ -260,7 +295,8 @@ function Fs:HeardFire(sender, d, guest)
   if t and t > now + 300 then return end
   if d.at then
     if t and now - t > self.OLD then return end -- (a fire lasts 15 minutes)
-    local p = { map = tonumber(d.map), x = tonumber(d.x), y = tonumber(d.y), t = t or now }
+    local p = { map = tonumber(d.map), x = tonumber(d.x), y = tonumber(d.y), t = t or now,
+      z = type(d.z) == "string" and #d.z < 80 and d.z or nil }
     if guest then
       local mine = self.Where()
       if not (self.here and p.map and p.x and p.y and mine.map and Fs.Near(mine, p)) then
@@ -272,7 +308,9 @@ function Fs:HeardFire(sender, d, guest)
     end
     if d.ask then self:Gone(sender) end -- (they came to a fire just now, or reloaded: they are in no game)
     self.at[sender] = p
-    if d.ask and self.here and (not guest or now - (self.replied[sender] or 0) >= self.REPLY) then
+    -- (Answered, and my games replayed, only at my fire: every Adventurer online hears an ask, and one at another fire
+    -- would watch my game frozen, its moves going only to mine; the release review of 6 Dec 2026.)
+    if d.ask and self.here and Fs.Near(self.Where(), p) and (not guest or now - (self.replied[sender] or 0) >= self.REPLY) then
       if guest then self.replied[sender] = now end
       self:Announce(true, sender); self:Catch(sender)
     end
@@ -623,7 +661,7 @@ function Fs:Go(g, players)
     d.p = players
     if g.game == "quiz" then
       d.z, d.q, d.o = Fs.QuizPick(GetZoneText and GetZoneText() or "")
-      d.zn = #(ns.LORE_QUIZ and ns.LORE_QUIZ[d.z] or {})
+      d.zn = Fs.QuizCount(d.z, ns.LORE_QUIZ and ns.LORE_QUIZ[d.z] or {})
     elseif g.game == "bj" then
       d.deck = Fs.Shuffled()
     end
@@ -696,7 +734,7 @@ function Fs:Start(g, d)
       end
     end
     -- (Another version of the addon, with other questions: the same numbers would be other questions here, or none.)
-    if #g.qs == 0 or (tonumber(d.zn) and tonumber(d.zn) ~= #set) then
+    if #g.qs == 0 or (tonumber(d.zn) and tonumber(d.zn) ~= Fs.QuizCount(g.zone, set)) then
       g.state, g.why, g.by = "off", "old", me
       if has(p, me) then self:Send(g, { k = "end", why = "old", by = me }) end
       fire("off", g)

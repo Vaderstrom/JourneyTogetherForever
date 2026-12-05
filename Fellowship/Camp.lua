@@ -129,13 +129,17 @@ local function here()
 end
 Cp.Here = here
 
--- Who gets it: the others online in my party or raid, or in my zone (as of their last state).
-function Cp:Near(f)
+-- Who gets it: the others online in my party or raid, or in my zone (as of their last state). wide: every other
+-- Adventurer online, for By the fire's word (Fs:Announce): a zone is as of their last state, up to five minutes old, so
+-- two who came to one fire together, not grouped, never heard of each other (the players of 3.0.0, 3 Dec 2026); where
+-- they sit decides at their end (Fs:Present). The Come to my camp banner stays with party, raid and zone.
+function Cp:Near(f, wide)
   local out, zone, group = {}, GetZoneText and GetZoneText(), {}
-  for _, n in ipairs(ns.Clears:GroupHeroes(f)) do group[n] = true end
+  if not wide then for _, n in ipairs(ns.Clears:GroupHeroes(f)) do group[n] = true end end
   for _, n in ipairs(Hr:Reachable(f)) do
     local h = Hr:Get(f, n)
-    if Hr:Online(f, n) and not ns.Challenges:Fallen(f, n) and (group[n] or (h and h.zone ~= nil and h.zone == zone)) then
+    if Hr:Online(f, n) and not ns.Challenges:Fallen(f, n)
+      and (wide or group[n] or (h and h.zone ~= nil and h.zone == zone)) then
       out[#out + 1] = n
     end
   end

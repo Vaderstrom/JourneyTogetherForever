@@ -156,6 +156,7 @@ function TK:Build()
     b:SetScript("OnClick", function()
       -- (Someone up for company, U274: the online line invites them.)
       if b.key == "online" and TK.invite and #TK.invite > 0 then return ns.Together:Invite(TK.invite) end
+      if b.key == "quests" and TK.near then return ns.Together:Invite(TK.near) end
       ns.Watch:Leave() -- (the tracker is yours: your own pages, not another character's)
       if b.page == "inbox" then ns.Window:OpenPanel("inbox")
       elseif b.page == "fire" then ns.FiresideUI:Enter()
@@ -568,12 +569,15 @@ function TK:Content(f)
       end
     end
   end
-  -- Quests you share with others now: only for its line (off by default; the whole quest list was most of a redraw).
+  -- On your quest here (U372): who is on one of your quests in your zone now; a click invites them. Only for its line.
   local quests
+  TK.near = nil
   if Settings:TrackerLineOn("quests") then
-    local together = {}
-    for _, x in ipairs(ns.Quests:Items(f)) do if x.together and not x.chain and not x.dungeon then together[#together + 1] = x.name end end
-    quests = #together > 0 and L.TRACK_QUESTS:format(#together, together[1]) or nil
+    local e = ns.Quests:Nearby(f)[1]
+    if e then
+      TK.near = e.names
+      quests = L.TRACK_QUESTS:format(ns.Quests.NameList(e.names), ns.Quests.NearName(e))
+    end
   end
   -- The tournament: your next duel.
   local duel, rival
@@ -619,6 +623,7 @@ function TK:RowTip(key)
   if key == "online" and self.invite and #self.invite > 0 then
     t = (t and (t .. "\n") or "") .. L.COMPANY_LINE_TIP:format(ns.Quests.NameList(self.invite))
   end
+  if key == "quests" and self.near then t = (t and (t .. "\n") or "") .. L.NEAR_LINE_TIP:format(ns.Quests.NameList(self.near)) end
   return t
 end
 

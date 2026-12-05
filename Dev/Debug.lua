@@ -15,6 +15,39 @@ function D.FakeChain()
     { id = -2, status = "done", lvl = 1, name = "Report to Gryan Stoutmantle", start = start },
     { id = -3, status = "no", lvl = 1, name = "The Defias Brotherhood", start = start } } } } }
 end
+-- A dungeon's first quest, for the checks and pictures of a quest's card: opened on its own, its Quests tab picks
+-- The run (U369), whose card has no quest.
+function D.FirstQuest(key)
+  local g = ns.QuestLists:Groups(ns.Fellowship:Current(), key) or {}
+  local q = (g.earlier or {})[1] or (g.pick or {})[1] or (g.inside or {})[1]
+  return q and q.id
+end
+-- QuestLists:Groups as after a run (U369's second picture): each quest of the dungeon in your log with its objectives
+-- done, its chain behind it; fresh: before it, none of them taken yet (a character who has done them all has no The
+-- run, the check of 5 Dec 2026 21:39). real: the real Groups. Copies: the real lists are made once and kept.
+function D.FakeRun(real, fresh)
+  return function(self, f, key, who)
+    local g = real(self, f, key, who)
+    if not g then return nil end
+    local out = {}
+    for k, v in pairs(g) do out[k] = v end
+    for _, part in ipairs({ "earlier", "pick", "inside" }) do
+      out[part] = {}
+      for i, q in ipairs(g[part] or {}) do
+        local c, steps = {}, {}
+        for k, v in pairs(q) do c[k] = v end
+        for n, s in ipairs(q.steps or {}) do
+          steps[n] = {}
+          for k, v in pairs(s) do steps[n][k] = v end
+          steps[n].status = fresh and "no" or "done"
+        end
+        c.status, c.complete, c.steps = fresh and "no" or "log", not fresh or nil, q.steps and steps or nil
+        out[part][i] = c
+      end
+    end
+    return out
+  end
+end
 -- The same chain, its last step in your log with its objectives done: to hand in (the tracker's Hand in line).
 function D.FakeHandIn()
   local g = D.FakeChain()

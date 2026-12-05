@@ -305,10 +305,10 @@ function ns.PlainName(s) return (s:lower():gsub("^the ", ""):gsub("[^%w]", "")) 
 -- true: open at launch (4 November 2026); a time: opens then, or earlier when the game shows it open (ns.IsOpen). Not
 -- here: not shown in WoW Forever. Sources: Blizzard's "Explore the New Dungeons of World of Warcraft: Forever" (the nine
 -- new dungeons), "World of Warcraft: Forever Raid Overview" ("Barrow Deeps, Hyjal Summit, and Onyxia's Lair unlock on
--- December 9"; no hour, so midnight Pacific); the Classic dungeons, which the game's data has with their bosses, as
+-- December 9"; no hour, so midnight Pacific; then "Forever Raids Go Live December 9": 3:00 pm PST); the Classic dungeons, which the game's data has with their bosses, as
 -- the guides list them. The daily routine reads Blizzard's news for more (docs/GAME-UPDATES.md, tools/forever-news.txt).
 -- The same list, for people: docs/FOREVER-CONTENT.md (change both together; tests/test_games.lua compares them).
-local DEC_9 = 1796803200 -- 9 December 2026, 00:00 PST
+local DEC_9 = 1796857200 -- 9 December 2026, 15:00 PST (Blizzard, "Forever Raids Go Live December 9")
 ns.FOREVER_SCHEDULE = {
   rfc = true, dm = true, wc = true, sfk = true, bfd = true, stocks = true, rfk = true, gnomer = true, smgy = true,
   smlib = true, smarm = true, smcath = true, rfd = true, ulda = true, zf = true, mara = true, st = true, brd = true,

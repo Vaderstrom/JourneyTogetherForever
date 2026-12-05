@@ -448,7 +448,8 @@ end
 -- The tracker's For the journey (U217, the owner, 15 Nov 2026; it was one Prequest line, U124): up to three things to
 -- do next, in the Dungeon quests tab's order (QL:Plan; the release review of 17 Nov 2026: two orders for one log):
 -- this chapter's quests under way, then this chapter's next quest milestone you have not done (one: chapter III has
--- three, which left no line for the dungeons), then this chapter's to start, then Start early's, under way first.
+-- three, which left no line for the dungeons), then this chapter's to start, then Start early's, under way first,
+-- then an earlier chapter's under way (QL:Plan's past, 3 Dec 2026).
 -- { text, key, id }; a goal has no key.
 T.FOR_JOURNEY = 3
 function T:ForJourney(f)
@@ -478,7 +479,7 @@ function T:ForJourney(f)
   for _, m in ipairs(M:List(f, J:CurrentIndex(f))) do
     if m.kind == "quest" and not M:HeroDone(f, m, me) then add(L.TRACK_J_GOAL:format(m.name)); break end
   end
-  rows(plan.first, false); rows(plan.early, true); rows(plan.early, false)
+  rows(plan.first, false); rows(plan.early, true); rows(plan.early, false); rows(plan.past, true)
   return out
 end
 

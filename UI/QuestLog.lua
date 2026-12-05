@@ -81,7 +81,7 @@ function QM.Rows(f, x)
       local v, n = x.at[name] or 0, #x.steps
       done = v >= n and L.QLOG_FINISHED or L.QLOG_STEP:format(v + 1, n)
     else
-      done = L.QLOG_HAVE:format(x.have[name] or 0, x.goal or 0)
+      done = ns.Quests.ObjectivesText(x.each and x.each[name]) or L.QLOG_HAVE:format(x.have[name] or 0, x.goal or 0)
     end
     local seen
     if Hr:Online(f, name) then
@@ -394,13 +394,19 @@ function QM.Room(s)
   local child = sc and sc:GetScrollChild()
   -- (On the screen: each frame's own units times its scale.)
   local function at(fr, v) return v and v * fr:GetEffectiveScale() end
-  local top, foot, sb = child and at(child, child:GetTop()), at(s, s:GetBottom()), sc and at(sc, sc:GetBottom())
-  if not (top and foot and sb) then return nil end
+  local foot, sb = at(s, s:GetBottom()), sc and at(sc, sc:GetBottom())
+  if not (child and foot and sb) then return nil end
   local D = QuestMapFrame and QuestMapFrame.DetailsFrame
   local rw = D and (D.RewardsFrameContainer or D.RewardsFrame)
   local rt = type(rw) == "table" and rw:IsVisible() and at(rw, rw:GetTop())
-  local cover = rt and math.max(0, rt - sb) or 0
-  return child, (top - foot + cover) / child:GetEffectiveScale() + QM.REACH_PAD, sc
+  -- The line the foot must end above, the scroll's foot or the box's top, and from the scroll alone: scrolled to its
+  -- end (its child's height less its own), the foot has moved up by what is left to scroll. Not from where the child
+  -- says it starts: WoW Forever's starts about 100 below the scroll's top, and the check of 4 Dec 2026 22:54 found the
+  -- section's last line 31 under the box at the end. The range is in plain numbers (the child's height less the
+  -- scroll's) and each step moves the child at its own scale: WoW Forever draws the quest text at about 1.2 times its
+  -- scroll's, and the check of 5 Dec 2026 21:39 found the room 690 from the scroll's scale, 793 needed.
+  local line = math.max(sb, rt or sb)
+  return child, sc:GetHeight() + sc:GetVerticalScroll() + (line - foot) / child:GetEffectiveScale() + QM.REACH_PAD, sc
 end
 -- The scroll child made that long (the game's height kept to go back to); back to the game's own height when the section
 -- goes (s nil or hidden), unless the game has set one since. shortcut: sizes a frame of the game's (not protected, and

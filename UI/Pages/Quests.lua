@@ -335,12 +335,13 @@ local function logHead(parent, width)
   return b
 end
 
--- One part of the log in c (1: First, 2: Start early): its heading, its empty line, its dungeons' headings and rows.
+-- One part of the log in c (1: First, 2: Start early, 3: From earlier chapters): its heading, its empty line, its
+-- dungeons' headings and rows.
 local function newPart(c, width, i)
   local part = { head = UI.SectionHeader(c, width), none = UI.SketchLine(c, width, "EmptyQuests"),
     rows = UI.Pool(function() return ns.DungeonPage.QuestRow(c, width, logOpen) end),
     heads = UI.Pool(function() return logHead(c, width) end) }
-  part.head:SetHelp(i == 1 and L.DQL_FIRST_HELP or L.DQL_EARLY_HELP:format(ns.QuestLists.SOON))
+  part.head:SetHelp(i == 1 and L.DQL_FIRST_HELP or (i == 2 and L.DQL_EARLY_HELP:format(ns.QuestLists.SOON) or L.DQL_PAST_HELP))
   return part
 end
 
@@ -356,18 +357,19 @@ local function buildLog(pf, width)
     pf.log[i].scroll = sc
     pf.log[i].art = UI.PageArt(sc, LOG_ART[i])
   end
+  pf.log.past = newPart(pf.log[2].scroll.child, width, 3)
 end
 
 -- Places part i of the plan (QL:Plan) of who, with its rows, on the stack s. Part 1's heading names its chapter, so
 -- its dungeons' do not.
 local function placePart(s, part, i, plan, who)
   local J = ns.Journey
-  local list = i == 1 and plan.first or plan.early
+  local list = i == 1 and plan.first or (i == 2 and plan.early or plan.past)
   -- Its count: the quests open to you, as its dungeons' lines count them (one that opens at a later level is no quest
   -- to do yet: "For later dungeons · 23" over lines adding up to 13, the check of 29 Nov 2026, 19:18).
   local open = 0
   for _, row in ipairs(list) do if not row.at then open = open + 1 end end
-  part.head:SetText((i == 1 and L.DQL_FIRST_PART:format(L.CHAPTER_ROMAN:format(J.Roman(plan.n))) or L.DQL_EARLY)
+  part.head:SetText((i == 1 and L.DQL_FIRST_PART:format(L.CHAPTER_ROMAN:format(J.Roman(plan.n))) or (i == 2 and L.DQL_EARLY or L.DQL_PAST))
     .. (open > 0 and ("  ·  " .. open) or ""))
   s:Place(part.head, 29, 6)
   part.none:SetShown(#list == 0)
@@ -389,7 +391,7 @@ local function placePart(s, part, i, plan, who)
       local hd = part.heads:Get(nh + 1)
       if not hd then break end
       nh, last, first = nh + 1, row.key, true
-      local d, early = ns.Dungeon(row.key), i == 2
+      local d, early = ns.Dungeon(row.key), i >= 2
       hd.key, hd.early = row.key, early
       -- (A heading over its rows goes with them at a list's foot, UI.Whole; folded under Start early it is a line.)
       hd.wholeHead = not early or logOpen.early[row.key] == true
@@ -397,8 +399,9 @@ local function placePart(s, part, i, plan, who)
       if early then
         local k, chap = count[row.key], L.CHAPTER_ROMAN:format(J.Roman(row.n))
         local DP, lv = ns.DungeonPage, at[row.key]
-        hd.text:SetText(DP.Join(name, chap, k and (k == 1 and L.DQL_EARLY_OPEN_1 or L.DQL_EARLY_OPEN_N:format(k))
-          or DP.Locked(L.DQ_OPENS_AT:format(lv))))
+        local one, many = L.DQL_EARLY_OPEN_1, L.DQL_EARLY_OPEN_N
+        if i == 3 then one, many = L.DQL_PAST_OPEN_1, L.DQL_PAST_OPEN_N end
+        hd.text:SetText(DP.Join(name, chap, k and (k == 1 and one or many:format(k)) or DP.Locked(L.DQ_OPENS_AT:format(lv))))
         -- (Cut short in the Overview's narrower panel, "4 quests ope...": the count alone there, #43 of the check of
         -- 26 Nov 2026; the level alone.)
         if hd.text:IsTruncated() then
@@ -414,7 +417,7 @@ local function placePart(s, part, i, plan, who)
       if nh > 1 then s:Skip(4) end
       s:Place(hd, 20, 4)
     end
-    if not (i == 2 and not logOpen.early[row.key]) then
+    if not (i >= 2 and not logOpen.early[row.key]) then
       local r = part.rows:Get(n + 1)
       if not r then break end
       n = n + 1
@@ -435,11 +438,20 @@ local function placePart(s, part, i, plan, who)
   part.heads:HideFrom(nh + 1)
 end
 
+-- From earlier chapters, under For later dungeons: only while who has started one of an earlier chapter's dungeon
+-- quests (3 Dec 2026), else nothing of it shows.
+local function placePast(s, part, plan, who)
+  local any = #plan.past > 0
+  part.head:SetShown(any); part.none:Hide()
+  if any then s:Skip(8); placePart(s, part, 3, plan, who) else part.rows:HideFrom(1); part.heads:HideFrom(1) end
+end
+
 local function refreshLog(pf, f, me)
   local plan = ns.QuestLists:Plan(f, me)
   for i, part in ipairs(pf.log) do
     local s = UI.Stack(part.scroll.child)
     placePart(s, part, i, plan, me)
+    if i == 2 then placePast(s, pf.log.past, plan, me) end
     part.scroll:SetContentHeight(s.y + 8)
     part.art:Fit(s.y)
   end
@@ -449,15 +461,16 @@ end
 -- the same log, First above Start early. (Registered once loaded: Window.lua loads after this file; the window is
 -- built at login.)
 ns:On("DB_READY", function() ns.Window:RegisterPanel("dquests", { title = L.TAB_DQUESTS, icon = "dungeons",
-  build = function(p) p.parts = { newPart(p.body, p.width, 1), newPart(p.body, p.width, 2) } end,
+  build = function(p) p.parts = { newPart(p.body, p.width, 1), newPart(p.body, p.width, 2), newPart(p.body, p.width, 3) } end,
   refresh = function(p)
     local ctx = ns.Pages:Context()
-    local plan = ctx.f and ns.QuestLists:Plan(ctx.f, ctx.me) or { n = 1, first = {}, early = {} }
+    local plan = ctx.f and ns.QuestLists:Plan(ctx.f, ctx.me) or { n = 1, first = {}, early = {}, past = {} }
     local s = UI.Stack(p.body)
     s:Skip(6)
     placePart(s, p.parts[1], 1, plan, ctx.me)
     s:Skip(8)
     placePart(s, p.parts[2], 2, plan, ctx.me)
+    placePast(s, p.parts[3], plan, ctx.me)
     p.scroll:SetContentHeight(s.y + 10)
   end }) end)
 
@@ -601,6 +614,9 @@ local function build(pf)
     o.bar:SetPoint("LEFT", 116, 0)
     o.text = UI.Text(o, 12, "ink", "body", "RIGHT")
     o.text:SetPoint("RIGHT")
+    -- Each objective's count (U370), in the bar's place, where their addon sends it.
+    o.each = UI.WrapText(o, 12, "ink", width - 116, "body")
+    o.each:SetPoint("TOPLEFT", 116, -4)
     return o
   end)
   -- A chain: the step track (U264), each step a ring joined to the next by the book's bar (U262), the faces at its
@@ -884,10 +900,19 @@ local function refresh(pf, ctx)
         row.name:SetText(o.name == me and L.YOU_LABEL or ns.Short(o.name))
         row.name:SetTextColor(inkFor(f, o.name))
         local goal = o.goal or 0
-        row.bar:Set(width - 116 - 60, goal > 0 and o.have / goal or 0, goal > 0 and o.have >= goal,
-          goal > 0 and goal <= UI.BAR_PIPS_MAX and goal or nil)
-        row.text:SetText(goal > 0 and (o.have .. " / " .. goal) or "")
-        r:Place(row, 22, 4)
+        local each = Q.ObjectivesText(o.each)
+        row.bar:SetShown(each == nil); row.text:SetShown(each == nil); row.each:SetShown(each ~= nil)
+        local h = 22
+        if each then
+          row.each:SetText(each)
+          h = math.max(22, row.each:GetStringHeight() + 6)
+        else
+          row.bar:Set(width - 116 - 60, goal > 0 and o.have / goal or 0, goal > 0 and o.have >= goal,
+            goal > 0 and goal <= UI.BAR_PIPS_MAX and goal or nil)
+          row.text:SetText(goal > 0 and (o.have .. " / " .. goal) or "")
+        end
+        row:SetHeight(h)
+        r:Place(row, h, 4)
       end
       pf.stands:HideFrom(#d.rows + 1)
     end

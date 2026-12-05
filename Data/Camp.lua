@@ -93,4 +93,7 @@ for _, x in ipairs(ns.CAMP_FEATURES) do ns.CAMP_BY_KEY[x.key] = x end
 -- By a campfire now: Welcoming Campfire (the sit timer) or Campfire (15 yards). Camp Benefits comes once you have sat a
 -- minute and stays an hour after you walk away, so it never says you are at a fire.
 ns.CAMP_NEAR_AURAS = { 1229739, 1229736 }
+-- Campfire Nearby (passive, 100 yards): keeps me at the fire I sat down at while the two above come and go, never a
+-- reason to sit down (Fs:Check).
+ns.CAMP_STAY_AURAS = { 1283391 }
 ns.CAMP_BENEFITS = 1229741

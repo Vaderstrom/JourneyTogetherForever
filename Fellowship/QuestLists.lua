@@ -493,23 +493,167 @@ function QL:HandIns(f, who)
   return out
 end
 
+-- The run (U369, the owner's grilling of 5 Dec 2026, SPEC §4.5b): one dungeon's plan for who, from the shipped data and
+-- who's shared log. { mode ("before", or "hand" once a quest of it in the log has its objectives done), total (its
+-- quests not done), fit (those that open by the cap of its chapter), level (the highest level they open at), late
+-- ({ name, at }: the lowest level of those that open later), hand (how many to hand in), stops = { { zone, inside,
+-- givers = { { by, acts = { text } } }, lines = { text } (In the dungeon), st (a spot for its mark) } }, unknown (names of
+-- quests whose start our data does not know yet) }, or nil (no list, or nothing left to do or hand in).
+function QL:Run(f, key, who)
+  local g = self:Groups(f, key, who)
+  if not g then return nil end
+  -- The cap of the dungeon's chapter, or of the chapter the fellowship is on once past it (the release review of 6 Dec
+  -- 2026: a dungeon of an earlier chapter not cleared said "after this chapter" of a cap already lifted).
+  local placed = ns.DungeonPage.Placed(f, key)
+  local ch = placed and f.journey.chapters[math.max(placed.n, math.min(ns.Journey:CurrentIndex(f), #f.journey.chapters))]
+  local cap = ch and ns.Journey:CapLevel(f, ch) or math.huge
+  local from = (ns.Dungeon(key) or {})[3] or 0
+  local e = ns.DUNGEON_ENTRANCES and ns.DUNGEON_ENTRANCES[ns.BaseKey(key)]
+  local home = e and e.zone
+  local out = { mode = "before", total = 0, fit = 0, level = 0, hand = 0, stops = {}, unknown = {} }
+  local before, hands, inside, byZone = {}, {}, { zone = L.DG_RUN_INSIDE, inside = true, givers = {}, lines = {}, st = e }, {}
+  local function stop(list, zone, st)
+    local key2 = list .. "|" .. zone
+    local s = byZone[key2]
+    if not s then
+      s = { zone = zone, givers = {}, lines = {}, st = st }
+      byZone[key2] = s
+      local t = list == "hand" and hands or before
+      t[#t + 1] = s
+    end
+    s.st = s.st or st
+    return s
+  end
+  local function act(s, by, text)
+    for _, gv in ipairs(s.givers) do
+      if gv.by == by then
+        for _, a in ipairs(gv.acts) do if a == text then return end end -- (two quests after one chain: its step once)
+        gv.acts[#gv.acts + 1] = text
+        return
+      end
+    end
+    s.givers[#s.givers + 1] = { by = by, acts = { text } }
+  end
+  local function spot(st) return st.x and st.y and st or nil end
+  -- Where it (a quest or a step in the log, its objectives done) is handed in: the stop's zone, the giver, a spot. A
+  -- hand text with no zone ("Raleigh the Devout") by its map's name, not the zone where it starts (Desolace); one
+  -- inside ("Willix the Importer, inside Razorfen Kraul") In the dungeon (the release review of 6 Dec 2026).
+  local function handAt(st)
+    local by, zone = QL.HandParts(st)
+    if not zone and st.hmap and C_Map and C_Map.GetMapInfo then
+      local info = C_Map.GetMapInfo(st.hmap)
+      zone = type(info) == "table" and info.name or nil
+    end
+    if zone and zone:find("^inside ") then zone = L.DG_RUN_INSIDE end
+    zone = zone or st.zone or "?"
+    local hs = st.hmap and st.hx and st.hy and { map = st.hmap, x = st.hx, y = st.hy, zone = zone }
+      or (by == st.by and spot(st)) or nil
+    return zone, by or st.hand, hs
+  end
+  local function once(t, text)
+    for _, x in ipairs(t) do if x == text then return end end -- (two quests after one chain: its step once)
+    t[#t + 1] = text
+  end
+  for _, list in ipairs({ g.earlier, g.pick, g.inside }) do
+    for _, q in ipairs(list) do
+      if q.status ~= "done" then
+        out.total = out.total + 1
+        local at = opensAt(q.start, from)
+        if at > cap then
+          if not out.late or at < out.late.at then out.late = { name = q.name, at = at } end -- (the first to open)
+        else
+          out.fit, out.level = out.fit + 1, math.max(out.level, at)
+          local row = logRow(q, from, math.huge)
+          if row and row.what == "hand" and row.hand == q then
+            local zone, by, hs = handAt(q.start)
+            act(stop("hand", zone, hs), by, q.name)
+            out.hand = out.hand + 1
+          elseif row and row.what == "hand" then -- (a chain's step done: handed in on the way, before the run)
+            local zone, by, hs = handAt(row.hand.start)
+            act(zone == L.DG_RUN_INSIDE and inside or stop("before", zone, hs), by, L.DG_RUN_HAND_IN:format(row.hand.name))
+          elseif row and row.what == "step" and row.step.status == "no" and row.step.start.zone then
+            local st = row.step.start
+            act(stop("before", st.zone, spot(st)), st.by or st.zone, #q.steps > 1
+              and L.DG_RUN_TAKE_STEP:format(row.step.name, row.k, #q.steps) or L.DG_RUN_TAKE:format(row.step.name))
+          elseif row and row.what == "pick" and q.start.zone and q.start.by then
+            act(stop("before", q.start.zone, spot(q.start)), q.start.by, L.DG_RUN_TAKE:format(q.name))
+          elseif row and (row.what == "run" or row.what == "pick") and q.start.inside then
+            inside.lines[#inside.lines + 1] = L.DG_RUN_STARTS_INSIDE:format(q.name)
+          elseif row and row.what == "pick" and q.start.item then
+            inside.lines[#inside.lines + 1] = L.DG_RUN_FROM_ITEM:format(q.name, q.start.item)
+          elseif row and row.what == "step" and row.step.status == "no" and row.step.start.item then
+            once(inside.lines, L.DG_RUN_FROM_ITEM:format(row.step.name, row.step.start.item)) -- (Damp Note's step)
+          elseif row and (row.what == "pick" or (row.what == "step" and row.step.status == "no")) then
+            once(out.unknown, row.what == "step" and row.step.name or q.name) -- (said under the answer)
+          end
+        end
+      end
+    end
+  end
+  if out.total == 0 then return nil end
+  -- Before the run: the zone you are in first, the dungeon's own last, In the dungeon at the end; after it, the
+  -- dungeon's own zone first (its givers are nearest the exit).
+  local Qs = ns.Quests
+  local w = Qs:Whereabouts()
+  -- Another Adventurer's route by where they are (their state's zone), mine by where I am.
+  local h = who and who ~= ns.Me() and f.heroes and f.heroes[who]
+  local theirs = h and type(h.zone) == "string" and not ns.Secret(h.zone) and h.zone or nil
+  local function rank(s, hand)
+    if s.zone == home then return hand and 0 or 2 end
+    if h then return s.zone == theirs and 0 or 1 end
+    return Qs:Nearness(s.zone, w) == "here" and 0 or 1
+  end
+  local function order(t, hand)
+    table.sort(t, function(a, b)
+      local ra, rb = rank(a, hand), rank(b, hand)
+      if ra ~= rb then return ra < rb end
+      return a.zone < b.zone
+    end)
+  end
+  if out.hand > 0 then
+    out.mode = "hand"
+    order(hands, true)
+    out.stops = hands
+  else
+    order(before, false)
+    out.stops = before
+    if #inside.lines + #inside.givers > 0 then out.stops[#out.stops + 1] = inside end
+  end
+  return out
+end
+
+-- The stops before the run (In the dungeon is not one): none left, and the card says Ready.
+function QL.RunAhead(run)
+  local last = run.stops[#run.stops]
+  return #run.stops - (last and last.inside and 1 or 0)
+end
+
 -- The Dungeon quests tab's two pages (the owner, 17 Nov 2026: "a priority of what quests you should finish first but
 -- also be aware of what quests you can start with already"): first, the log's rows of chapter n, to finish first: the
 -- current chapter, or with nothing there and its Required dungeons all cleared (waiting for the cap) the next one that
 -- has any; early, the others, to start already, and in each dungeon after them the ones not open to who yet (row.at;
--- the owner, 27 Nov 2026). Each in the journey's order. (The journey complete: its last chapter.)
+-- the owner, 27 Nov 2026). Each in the journey's order. (The journey complete: its last chapter.) past: an earlier
+-- chapter's dungeon the fellowship did not clear, only its quests who has started (the owner, 3 Dec 2026: "I'm on
+-- chapter 4 ... it still says I should prepare for" Wailing Caverns; picked "Out, unless started").
 function QL:Plan(f, who)
   local J = ns.Journey
   local log, n = self:Log(f, who), math.min(J:CurrentIndex(f), #f.journey.chapters)
+  local cur = n -- (the chapter itself, before a wait for the cap moves n on)
   local here, nextN, cleared = false, nil, true
   for _, r in ipairs(log.all) do
     if r.n == n then here = true elseif r.n > n and (not nextN or r.n < nextN) then nextN = r.n end
   end
   for _, x in ipairs(J:Required(f, n)) do cleared = cleared and J:Cleared(f, x.key) end
   if not here and cleared and nextN then n = nextN end
-  local out = { n = n, first = {}, early = {} }
+  local out = { n = n, first = {}, early = {}, past = {} }
   for _, r in ipairs(log.all) do if r.n == n then out.first[#out.first + 1] = r end end
-  for _, r in ipairs(log.every) do if r.n ~= n then out.early[#out.early + 1] = r end end
+  for _, r in ipairs(log.every) do
+    if r.n < cur then
+      if r.started then out.past[#out.past + 1] = r end
+    elseif r.n ~= n then
+      out.early[#out.early + 1] = r
+    end
+  end
   return out
 end
 
@@ -542,13 +686,17 @@ end
 -- Riftwaker, Blackrock Mountain", which the game's map calls Burning Steppes); a spot in brackets left out. One part, or
 -- two people ("... (Alliance) or ... (Horde)"): the whole text. The card and the tracker.
 local ZONE = { Stormwind = "Stormwind City" } -- (the data's one short name, for a hand-in with no map)
-function QL.HandText(st)
-  local s = st.hand:gsub("%s*%b()", "")
+-- Who takes it back and the zone (The run's stops, U369), or nil for a text of another shape.
+function QL.HandParts(st)
+  local s = (st.hand or ""):gsub("%s*%b()", "")
   local by, zone = s:match("^([^,]+),"), s:match(",%s*([^,]+)$")
-  if not by or s:find(" or ", 1, true) then return st.hand end
+  if not by or s:find(" or ", 1, true) then return nil end
   local info = st.hmap and C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(st.hmap)
-  zone = by == st.by and st.zone or type(info) == "table" and info.name or ZONE[zone] or zone
-  return zone and L.DQ_BY_AT:format(by, zone) or st.hand
+  return by, by == st.by and st.zone or type(info) == "table" and info.name or ZONE[zone] or zone
+end
+function QL.HandText(st)
+  local by, zone = QL.HandParts(st)
+  return by and zone and L.DQ_BY_AT:format(by, zone) or st.hand
 end
 
 -- Opens the dungeon's own page, where its quests are (U96).

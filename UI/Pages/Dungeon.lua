@@ -213,6 +213,7 @@ DP.Join = join
 
 -- The next quest of a dungeon (U292): a gold dot in place of the grey one; done and in-your-log rows keep their own.
 DP.NEXT_ICON = "Interface\\COMMON\\Indicator-Yellow"
+DP.RUN_ICON = "Interface\\Icons\\INV_Misc_Map_01" -- (The run, U369: a route, not a quest status)
 function DP.MarkNext(icon, status)
   if status == "done" or status == "log" then return end
   icon.next = true -- (DP.FillQuest clears it; the self-test reads it)
@@ -419,7 +420,62 @@ local function buildCard(pf, width)
   c.faces = UI.Faces(C, 18)
   c.map = UI.TextButton(C, L.DG_WAYPOINT, function() if c.q then showOnMap(c.q, c.k, c.it) end end, "primary", 12)
   UI.Tooltip(c.map, L.DQ_CARD_MAP_TIP)
+  -- The run's card (U369): the answer, a numbered stop each, one Show on map with every stop.
+  c.runStops = UI.Pool(function() return UI.WrapText(C, 13, "ink", width) end)
+  c.runMap = UI.TextButton(C, L.DG_WAYPOINT, function()
+    if c.runMarks then ns.QuestLists:Pin({}, c.runMarks.title, c.runMarks) end
+  end, "primary", 12)
+  UI.Tooltip(c.runMap, L.DG_RUN_MAP_TIP)
   pf.card = c
+end
+
+-- The run's card (U369, SPEC §4.5b): the answer first, then the stops, each "1. Stormwind City" with a line per giver.
+local function fillRun(pf, run)
+  local QL, c = ns.QuestLists, pf.card
+  local s = UI.Stack(pf.cscroll.child)
+  c.name:SetText(L.DG_RUN)
+  s:Place(c.name, c.name:GetStringHeight(), 4)
+  local answer
+  if run.mode == "hand" then
+    answer = run.hand == 1 and L.DG_RUN_HAND_1 or #run.stops == 1 and L.DG_RUN_HAND_ONE:format(run.hand)
+      or L.DG_RUN_HAND:format(run.hand, #run.stops)
+  elseif run.late then
+    answer = run.total - run.fit > 1 and L.DG_RUN_SOME_N:format(run.fit, run.total, run.total - run.fit, run.late.at)
+      or L.DG_RUN_SOME:format(run.fit, run.total, run.late.name, run.late.at)
+  else
+    answer = run.total == 1 and L.DG_RUN_ALL_1:format(run.level) or L.DG_RUN_ALL:format(run.total, run.level)
+  end
+  if run.mode == "before" and #run.unknown > 0 then
+    answer = answer .. " " .. (#run.unknown == 1 and L.DG_RUN_UNKNOWN_1 or L.DG_RUN_UNKNOWN):format(table.concat(run.unknown, ", "))
+  end
+  -- (Ready only with a quest that fits: none fits, and nothing is ready, the release review of 6 Dec 2026.)
+  if run.mode == "before" and run.fit > 0 and QL.RunAhead(run) == 0 and #run.unknown == 0 then
+    answer = answer .. " " .. L.DG_RUN_READY
+  end
+  c.line:SetText(answer)
+  c.line:Show()
+  s:Place(c.line, c.line:GetStringHeight(), 6)
+  local gold, list = hexOf("goldText"), {}
+  for i, st in ipairs(run.stops) do
+    local t = c.runStops:Get(i)
+    if not t then break end
+    local lines = { ("|cff%s%d.|r  %s"):format(gold, i, st.zone) }
+    for _, gv in ipairs(st.givers) do lines[#lines + 1] = L.DG_RUN_GIVER:format(gv.by, table.concat(gv.acts, ", ")) end
+    for _, x in ipairs(st.lines) do lines[#lines + 1] = x end
+    t:SetText(table.concat(lines, "\n"))
+    s:Skip(4)
+    s:Place(t, t:GetStringHeight(), 4)
+    -- (Each stop numbered on the map as in the list; a stop with no known spot has no mark.)
+    list[i] = { start = st.st or {}, name = st.zone }
+  end
+  c.runStops:HideFrom(#run.stops + 1)
+  c.runMarks = QL:ToastMap(list, L.DG_RUN)
+  c.runMap:SetShown(c.runMarks ~= nil)
+  if c.runMarks then
+    c.runMap:SetLabel(#run.stops > 1 and L.DG_RUN_MAP_N:format(#run.stops) or L.DG_WAYPOINT)
+    s:Skip(8); s:Place(c.runMap, c.runMap:GetHeight(), 8)
+  end
+  pf.cscroll:SetContentHeight(s.y + 8)
 end
 
 -- The picked quest (k: its chain's step k) on the right page: its status, objective, where it starts and is handed in,
@@ -463,7 +519,12 @@ local function fillCard(pf, f, q, k, who, inside)
   if st.xp then rewards[#rewards + 1] = L.DQ_CARD_XP:format(st.xp) end
   if st.rwc and st.rw and #st.rw > 1 then rewards[#rewards + 1] = L.DQ_CARD_CHOOSE end
   local said2 = {}
-  for _, n in ipairs(names) do said2[#said2 + 1] = n == me and L.YOU_LABEL or ns.Short(n) end
+  for _, n in ipairs(names) do
+    -- (U370: each one's count where the quest counts something, "Pata 3/10"; an older addon's too, as it sends h/g.)
+    local label, h = n == me and L.YOU_LABEL or ns.Short(n), f.heroes and f.heroes[n]
+    local lq = h and h.quests and it.id and h.quests[it.id]
+    said2[#said2 + 1] = lq and (lq.g or 1) > 1 and L.Q_OBJ:format(label, lq.h or 0, lq.g) or label
+  end
   local texts = { st.obj, QL.WhereText(st), st.hand and QL.HandText(st), table.concat(rewards, "  ·  "), table.concat(said2, ", ") }
   local items = (st.rw and #st.rw > 0) and st.rw or {}
   local nItems = 0
@@ -870,11 +931,16 @@ local function refreshQuests(pf, f, key)
     list[#list + 1] = { q = x, who = x.names[1], inside = x.start.inside == true, class = true,
       lead = x.mine and L.DQ_CLASS_QUEST:format(cls) or L.DQ_CLASS_FOR:format(cls, table.concat(names, ", ")) }
   end
-  -- The pick: kept while its quest is listed; else the next quest. Auto: at its next step, its chain open.
+  -- The run (U369): a first row, picked when Quests opens on its own.
+  local run = g and QL:Run(f, key, who)
+  local runE = run and { q = { id = "run", name = L.DG_RUN, status = "no", start = {}, others = {} }, who = who, run = run,
+    sec = 0, last = run.mode == "hand" and L.DG_RUN_HAND_ROW:format(run.hand) or nil }
+  if runE then table.insert(list, 1, runE) end
+  -- The pick: kept while its quest is listed; else The run, else the next quest. Auto: at its next step, its chain open.
   local picked
   for _, e in ipairs(list) do if pf.pick and e.q.id == pf.pick.id then picked = e end end
   if not picked then
-    local q = nextQ or (list[1] and list[1].q)
+    local q = runE and runE.q or nextQ or (list[1] and list[1].q)
     for _, e in ipairs(list) do if e.q == q then picked = e end end
     pf.pick = picked and { id = picked.q.id, auto = true } or nil
   end
@@ -894,9 +960,11 @@ local function refreshQuests(pf, f, key)
     local p = pf.quests:Get(nq + 1)
     if not p then return end
     nq = nq + 1
-    r:Place(p, DP.FillQuest(p, e.q, e.who, e.inside, e.lead), 8)
+    r:Place(p, DP.FillQuest(p, e.q, e.who, e.inside, e.lead, e.last), 8)
     if e.q == nextQ then DP.MarkNext(p.icon, e.q.status) end
+    if e.run and p.icon:SetTexture(DP.RUN_ICON) == false then p.icon:SetTexture(DP.NEXT_ICON) end -- (a client without it)
   end
+  if runE then place(runE) end
   for i, grp in ipairs(DP.GROUPS) do
     pf.secs[i]:SetShown(#secs[i] > 0)
     if #secs[i] > 0 then heading(pf.secs[i], grp[3], L[grp[2]]) end
@@ -913,14 +981,15 @@ local function refreshQuests(pf, f, key)
   local c = pf.card
   local on = picked ~= nil
   c.name:SetShown(on); c.map:SetShown(on)
-  if not on then
+  if not on or picked.run then
     for i = 1, #CARD_PARTS do c.heads[i]:Hide(); c.texts[i]:Hide() end
-    c.line:Hide(); c.faces:Hide(); c.items:HideFrom(1)
+    c.line:Hide(); c.faces:Hide(); c.items:HideFrom(1); c.map:Hide()
     if c.mapCard then c.mapCard:Hide() end
     c.q = nil
-    pf.cscroll:SetContentHeight(0)
-    return
   end
+  if not (on and picked.run) then c.runStops:HideFrom(1); c.runMap:Hide(); c.runMarks = nil end
+  if not on then pf.cscroll:SetContentHeight(0) return end
+  if picked.run then return fillRun(pf, picked.run) end
   fillCard(pf, f, picked.q, pf.pick.k, picked.who, picked.inside)
 end
 

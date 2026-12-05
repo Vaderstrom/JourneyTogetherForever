@@ -1,4 +1,4 @@
--- The dungeons' quests and where they start: the addon's own database (source 2.1.9), the one source for
+-- The dungeons' quests and where they start: the addon's own database (source 3.0.2), the one source for
 -- dungeon quests. Generated: do not edit by hand (docs/GAME-UPDATES.md 2.4).
 -- DUNGEON_QUESTS[key] = { { id, name, side ("A", "H" or nil for both) } } (Data/Dungeons.lua keys).
 -- QUEST_STARTS[id] = { by (quest giver or object), zone, map, x, y (0 to 100), item (starts from this item), inside
@@ -737,7 +737,7 @@ ns.QUEST_STARTS = {
     { 5262, "The Truth Comes Crashing Down", inside = true, lvl = 60, obj = "Take the Head of Balnazzar to Duke Nicholas Zverenhoff in the Eastern Plaguelands.", hand = "Duke Nicholas Zverenhoff, Light's Hope Chapel, Eastern Plaguelands", hmap = 1423, hx = 73.7, hy = 50.8 },
   } },
   [5282] = { by = "Egan", zone = "Eastern Plaguelands", map = 1423, x = 10.9, y = 27.2, lvl = 60, min = 55, xp = 17450, obj = "Use Egan's Blaster on the ghostly and spectral citizens of Stratholme. When the restless souls break free from their ghostly shells, use the blaster again - freedom will be theirs! Free 15 Restless Souls and return to Egan.", hand = "Egan, Terrordale, Eastern Plaguelands", hmap = 1423, hx = 10.9, hy = 27.2, rw = { { 13315, "Testament of Hope", 2 } }, after = {
-    { 5281, "The Restless Souls", by = "Caretaker Alen", zone = "Eastern Plaguelands", map = 1423, x = 71.8, y = 54.4, lvl = 60, obj = "Find Egan. You only know that he was last seen around Stratholme.", hand = "Egan, Terrordale, Eastern Plaguelands", hmap = 1423, hx = 10.9, hy = 27.2 },
+    { 5281, "The Restless Souls", by = "Caretaker Alen", zone = "Eastern Plaguelands", map = 1423, x = 69.8, y = 54, lvl = 60, obj = "Find Egan. You only know that he was last seen around Stratholme.", hand = "Egan, Terrordale, Eastern Plaguelands", hmap = 1423, hx = 10.9, hy = 27.2 },
   } },
   [5341] = { by = "Alexi Barov", zone = "Tirisfal Glades", map = 1420, x = 83, y = 71.4, lvl = 60, min = 52, xp = 15700, share = true, obj = "Venture to the Scholomance and recover the Barov family fortune. Four deeds make up this fortune: The Deed to Caer Darrow; The Deed to Brill; The Deed to Tarren Mill; and The Deed to Southshore. Return to Alexi Barov when you have completed this task.", hand = "Alexi Barov, The Bulwark, Tirisfal Glades", hmap = 1420, hx = 83, hy = 71.4 },
   [5343] = { by = "Weldon Barov", zone = "Western Plaguelands", map = 1422, x = 43.4, y = 83.4, lvl = 60, min = 52, xp = 15700, share = true, obj = "Venture to the Scholomance and recover the Barov family fortune. Four deeds make up this fortune: The Deed to Caer Darrow; The Deed to Brill; The Deed to Tarren Mill; and The Deed to Southshore. Return to Weldon Barov when you have completed this task.", hand = "Weldon Barov, Chillwind Camp, Western Plaguelands", hmap = 1422, hx = 43.4, hy = 83.4 },
@@ -1008,6 +1008,10 @@ ns.QUEST_STARTS = {
   } },
   [82062] = { inside = true, lvl = 56, min = 48, xp = 8400, obj = "Speak with the Rugged Traveler.", hand = "Rugged Traveler, Blackrock Depths", rw = { { 221316, "Premo's Poise-Demanding Uniform", 1 }, { 216619, "Student Fodder", 2 }, { 221315, "Traveler's Symbols", 3 } } },
   [82084] = { by = "Garion Wendell", zone = "Stormwind City", map = 1453, x = 48.8, y = 86.6, lvl = 45, min = 42, xp = 3900, obj = "Track down and collect the spellbook materials requested by the librarian.", hand = "Garion Wendell, Stormwind (Alliance) or Owen Thadd, Undercity (Horde)", hmap = 1453, hx = 48.8, hy = 86.6, rw = { { 221344, "Personal Spellbook", 3 } } },
+  [84330] = { by = "Orthas", zone = "Eastern Plaguelands", lvl = 59, min = 55, xp = 16900, obj = "Obtain a Necrotic Runestone from Maleki the Pallid in Stratholme, then find the Rotting Dwarf Corpse near the Undercroft in southwestern Eastern Plaguelands.", hand = "Rotting Dwarf Corpse, near the Undercroft, Eastern Plaguelands", hmap = 1423, hx = 23, hy = 73.5, rw = { { 227935, "Hammer of the Fallen Thane", 3 } }, after = {
+    { 84318, "Oi!", by = "Slack-Jawed Ghoul", zone = "Eastern Plaguelands", map = 1423, x = 24.1, y = 69.3, lvl = 57, obj = "Find Orthas' missing hammer in Corin's Crossing: players find it on the top floor of the easternmost two-story building. Then rub Orthas' Favorite Gold Tooth.", hand = "Orthas (rub Orthas' Favorite Gold Tooth to call him)" },
+    { 84319, "Oh No Ye Don't!", lvl = 58, obj = "Recover Orthas' armor, the Partially-Digested Plate Armor, from an abomination: players get it from the Stitched Horrors around Corin's Crossing.", hand = "Orthas (rub Orthas' Favorite Gold Tooth to call him)" },
+  } },
   [92065] = { by = "Gatekeeper Rageroar", zone = "Azshara", map = 1447, x = 42.4, y = 20.2, lvl = 60, min = 47, xp = 13200, obj = "Bring Varrox Bleakhoof's Head to Gatekeeper Rageroar at Ursolan.", hand = "Gatekeeper Rageroar, Ursolan, Azshara (42.4, 20.2)", hmap = 1447, hx = 42.4, hy = 20.2, rw = { { 260216, "Ouroboros Ring", 3 }, { 260217, "Eagle's Head Signet", 3 }, { 260218, "Malefactor's End", 3 }, { 260219, "Engraved Band", 3 } }, rwc = true, after = {
     { 86746, "The Legashi Threat", by = "Ekkal", zone = "Azshara", map = 1447, x = 42, y = 38.9, lvl = 53, obj = "Kill 5 Legashi Satyrs, 5 Legashi Rogues and 5 Legashi Hellcallers for Ekkal at the Ruins of Eldarath.", hand = "Ekkal, Ruins of Eldarath, Azshara (42.0, 38.9)", hmap = 1447, hx = 42, hy = 38.9 },
     { 86752, "Report to Rageroar", by = "Ekkal", zone = "Azshara", map = 1447, x = 42, y = 38.9, lvl = 53, obj = "Speak with Gatekeeper Rageroar at Ursolan.", hand = "Gatekeeper Rageroar, Ursolan, Azshara (42.4, 20.2)", hmap = 1447, hx = 42.4, hy = 20.2 },
@@ -1431,6 +1435,9 @@ ns.DUNGEON_CLASS_QUESTS = {
     { 8413, "Da Voodoo", nil, "SHAMAN" },
     { 8422, "Trolls of a Feather", nil, "WARLOCK" },
     { 8425, "Voodoo Feathers", nil, "WARRIOR" },
+  },
+  strat = {
+    { 84330, "A Wee Bit O' Necromancy", nil, "PALADIN" },
   },
   ulda = {
     { 1956, "Power in Uldaman", nil, "MAGE" },

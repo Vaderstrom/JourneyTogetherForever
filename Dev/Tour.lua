@@ -538,7 +538,7 @@ local function revealQuest(p, id)
   return bottom(p.qscroll)
 end
 -- The dungeons new in WoW Forever (the owner, 7 Nov 2026): City of Dalaran has quests for both sides.
-shot("quests-dungeons-new", "Dungeon page, Quests (a dungeon new in WoW Forever)", "City of Dalaran's page at its Quests tab (U310): on the left its quests for your side under 1. Prequest chains (Heart of Disruption and Starving Arcane, a row each after An Alarming Request) and 2. Pick up before you go, each a short row with no map button: its status icon, its status in words only when it has one (never Not yet, U292), its level only while it is not open to you (\"Opens at level 30\"), no step count for a chain of one quest; the next quest's dot gold and picked; on the right its card (U311)", function()
+shot("quests-dungeons-new", "Dungeon page, Quests (a dungeon new in WoW Forever)", "City of Dalaran's page at its Quests tab (U310): on the left its quests for your side under 1. Prequest chains (Heart of Disruption and Starving Arcane, a row each after An Alarming Request) and 2. Pick up before you go, each a short row with no map button: its status icon, its status in words only when it has one (never Not yet, U292), its level only while it is not open to you (\"Opens at level 30\"), no step count for a chain of one quest; the next quest's dot gold; above them The run, picked, its route on the right (U369)", function()
   page("dungeons") -- opened from the Dungeons page, so the sidebar marks Dungeons (the check of 10 Nov 2026 showed Quests)
   questsTab("dal")
 end)
@@ -551,12 +551,15 @@ shot("dungeon-page-chain", "Dungeon page, Quests (a prequest chain)", "The Deadm
 end)
 -- U311: the card's map, the zone in the book under its name with the click on the quest, where this game has the zone's
 -- art (the owner, 30 Nov 2026: "That should be on by default so you see it immediately").
-shot("dungeon-card-map", "Dungeon page, Quests (the map in the book)", "As before, nothing pressed, Brannic on the picked step (made up): under the card's name and status the zone's art in a gold frame, a numbered mark where the quest and each step start (the picked step's gold, the others white, the done ones faded), the hand-in place marked too, those on the step at their spots in that zone (you too when you are on it and there), Open the game's map and Set waypoint under it, and Elsewhere: with Brannic, those on it not in that zone; then Objective and the rest, and no Show on map. Where this game has no art for the zone: no picture (the game's map opens instead, the next one)", function()
+-- The README's picture (the owner, 3 Dec 2026: "There are two crosses. Simplify with just one marker. Chose a quest for
+-- that"): Underground Assault, given and taken back by Shoni the Shilent in Stormwind, one mark (the Horde's chain as
+-- before).
+shot("dungeon-card-map", "Dungeon page, Quests (the map in the book)", "As before, nothing pressed, Underground Assault picked (Leaders of the Fang's step for the Horde), Brannic on it (made up): under the card's name and status the zone's art in a gold frame, one mark where Shoni the Shilent gives it and takes it back (the Horde: a numbered mark where the quest and each step start, the picked step's gold, the others white, the done ones faded, the hand-in place marked too), those on it at their spots in that zone (you too when you are on it and there), Open the game's map and Set waypoint under it, and Elsewhere: with Brannic, those on it not in that zone; then Objective and the rest, and no Show on map. Where this game has no art for the zone: no picture (the game's map opens instead, the next one)", function()
   local horde = UnitFactionGroup("player") == "Horde"
-  local p = questsTab(horde and "wc" or "dm", horde and 914 or 92753)
+  local p = questsTab(horde and "wc" or "dm", horde and 914 or 2040)
   local c = p.card
   -- (Nobody else was on the chain: no face and no Elsewhere line, the check of 26 Nov 2026.) Put back after.
-  local x = c.q and c.k and c.q.steps and c.q.steps[c.k]
+  local x = c.q and c.it
   local h = x and x.id and ns.Hero:Get(cur(), full("Brannic"))
   if h then
     h.quests = h.quests or {}
@@ -594,6 +597,28 @@ shot("dungeon-page-class", "Dungeon page, Quests (class quests)", "The Sunken Te
   if not (p.classHead:IsShown() and y and p.qscroll:Reveal(-y, math.huge)) then return bottom(p.qscroll) end
 end)
 prep(function() local p = pf("dungeon"); if p then p.classOthers = nil end end)
+-- U369 (the owner's grilling of 5 Dec 2026, "as drawn"): The run, before the run and after it.
+-- Made up both times (Groups as before or after the run, Dev.FakeRun): a character who has done them all has no The run,
+-- and the check of 5 Dec 2026 21:39 showed a quest's card in all three pictures. Put back after the who shot, or by Finish.
+local function runFake(fresh)
+  TR.runGroups = TR.runGroups or ns.QuestLists.Groups
+  ns.QuestLists.Groups = ns.Dev.FakeRun(TR.runGroups, fresh)
+  local p = pf("dungeon")
+  if p then p.pick = { id = "run" } end
+  W():Refresh()
+end
+local function runBack()
+  if TR.runGroups then ns.QuestLists.Groups, TR.runGroups = TR.runGroups, nil end
+end
+shot("dungeon-run", "Dungeon page, Quests (The run)", "The Deadmines (Wailing Caverns for the Horde) at its Quests tab, none of its quests taken yet (made up): The run the first row, above 1. Prequest chains, with a map icon, picked; on the right its card: The run, then the answer (\"All 7 quests in one run once everyone is level 16.\", or \"5 of 6 in one run: ... opens at 58, after this chapter.\"), then a numbered stop per place, the number in gold: the zone, a line per giver with what to take there (a chain's step with its count), the dungeon's own zone last and In the dungeon at the end (what starts inside, what comes from an item); one Show on map: all N stops at the foot (U369)", function()
+  page("dungeons")
+  questsTab(UnitFactionGroup("player") == "Horde" and "wc" or "dm")
+  runFake(true)
+end)
+shot("dungeon-run-hand", "Dungeon page, Quests (The run, after the run)", "As before, every quest of the dungeon in your log with its objectives done (made up): the row says \"7 to hand in\", the card \"Hand in 7 quests, in 2 stops.\", the dungeon's own zone first, each stop a line per giver with the quests to hand in there, Show on map at the foot (U369)", function()
+  runFake(false)
+end)
+prep(function() runBack(); W():Refresh() end)
 -- The Dungeons page (U157).
 shot("dungeons", "Dungeons", "Every dungeon of the journey on the flat sheet, chapter by chapter under a heading (Chapter I · its name · Level 15-21), the current chapter's in gold; a picture tile each with its name in gold, its levels and a gold check once cleared. A chapter still hidden from Adventurers reads \"A chapter yet to be revealed\", its dungeons shown without their levels (U157); no subtitle (Show all). The whole sheet on the right page of the open book's paper (shot 91), stretched, as light as the two pages (shot 78 of the check of 28 Nov 2026 19:09); the current chapter's heading after its mark", function()
   ns.Settings:Set("dungeonsShow", "all"); page("dungeons"); top(pf("dungeons").scroll)
@@ -616,13 +641,14 @@ shot("dungeon-page-who", "Dungeon page (Show who)", "Show who opened: a row each
   local p = pf("dungeon")
   p.whoOpen = true; W():Refresh()
 end)
-shot("dungeon-page-who-quests", "Dungeon page, Quests (another Adventurer's)", "Brannic's row clicked: the Quests tab with Brannic's status on each row, \"Showing Brannic's quests. Click to see yours.\" over them, and Brannic's next quest's card (U310)", function()
+shot("dungeon-page-who-quests", "Dungeon page, Quests (another Adventurer's)", "Brannic's row clicked: the Quests tab with Brannic's status on each row, none of the quests taken yet (made up), \"Showing Brannic's quests. Click to see yours.\" over them, and The run's card with Brannic's route (U310, U369)", function()
   local p = pf("dungeon")
   local row = p.readyRows.items[2]
   if not (row and row:IsShown()) then return "same" end
   row:GetScript("OnClick")(row)
+  runFake(true)
 end)
-prep(function() local p = pf("dungeon"); p.who, p.whoOpen = nil, nil end)
+prep(function() local p = pf("dungeon"); p.who, p.whoOpen = nil, nil; runBack() end)
 -- Room for the dungeon quests (U78): a made-up chapter total stands in for this character's (its quests' XP may not
 -- be known yet), put back after the three shots.
 prep(function()
@@ -679,6 +705,23 @@ shot("quests-join", "Quests (a quest you could join)", "Another Adventurer's que
   end
   W():Refresh()
 end)
+-- U371, U370 (the owner's grilling of 5 Dec 2026): who can share it with you, a group quest, the counts by objective.
+-- Made up on the quest of the shot before (its Adventurer's copy put back after).
+shot("quests-share", "Quests (one they can share)", "As before, the quest made one its Adventurer can share and a group quest (made up): the type line ends \"Group quest for 3\", the answer's first line \"Elyra can share it with you: group up.\" (the name of who has it), Ask to group up under it; where they stand by objective, \"Gnoll Paw 1/4  ·  Riverpaw Gnoll slain 6/8\" in place of the bar (U370, U371)", function()
+  local f, x = cur(), pf("quests").item
+  local id = x and not x.chain and tonumber((x.id or ""):match("^q:(%d+)$"))
+  local name = x and x.others[1]
+  local h = id and name and f.heroes and f.heroes[name]
+  local e = h and h.quests and h.quests[id]
+  if not e then return "same" end
+  TR.shareWas = { e = e, p = e.p, s = e.s, ob = e.ob }
+  e.p, e.s, e.ob = true, 3, { { 1, 4, "Gnoll Paw" }, { 6, 8, "Riverpaw Gnoll slain" } }
+  W():Refresh()
+end)
+prep(function()
+  local w = TR.shareWas
+  if w then w.e.p, w.e.s, w.e.ob, TR.shareWas = w.p, w.s, w.ob, nil; W():Refresh() end
+end)
 -- (No separate "quest chosen" shot: the Quests tab opens on your own quest's details, the "quests" shot.)
 -- As a level 22 character: the level 2 quests are far off, hidden until Show all (on this low character there were
 -- none, and the shot looked like the one before).
@@ -718,7 +761,15 @@ local function questLogShared(details)
   local id = next(together or {})
   if not WorldMapFrame then return end
   ns.MapMark:Open()
-  if details and id and QuestMapFrame_ShowQuestDetails then QuestMapFrame_ShowQuestDetails(id) end
+  if details and id and QuestMapFrame_ShowQuestDetails then
+    QuestMapFrame_ShowQuestDetails(id)
+    -- (Again a moment later if the list came back: opened in the Deeprun Tram, the map showed its list, the check of
+    -- 5 Dec 2026 21:39.)
+    C_Timer.After(0.2, function()
+      local D = QuestMapFrame and QuestMapFrame.DetailsFrame
+      if WorldMapFrame:IsShown() and D and not D:IsShown() then QuestMapFrame_ShowQuestDetails(id) end
+    end)
+  end
   return QM
 end
 local function chapterDungeons()
@@ -870,6 +921,40 @@ prep(function()
   for _, name in ipairs(PRETEND) do dev("hero " .. name .. " online") end
   W():Refresh()
 end)
+-- A fellowship as it is on an evening (the owner, 3 Dec 2026, for the README: "Retake with actual dummy adventurer data
+-- basen on possible scenarios"): four more pretend Adventurers, each class its own, levels apart, the three roles, and
+-- the states a fellowship has: online, AFK, offline since two days ago, addon not heard, a Friend of the fellowship.
+-- Put straight into the tour's fellowship for this picture (no change sent, nothing in the History), taken out after.
+-- { name, class, role, level, presence, friend }
+TR.CROWD = {
+  { "Fenna", "DRUID", "Healer", 18, "online" },
+  { "Darrow", "ROGUE", "DPS", 19, "afk" },
+  { "Isolde", "PALADIN", "Tank", 16, "offline" },
+  { "Thoren", "HUNTER", "DPS", 21, "quiet", true },
+}
+shot("heroes-fellowship", "Adventurers (a fellowship of eight)", "Seven Adventurers on the left page, a card each: you, Brannic (Warrior), Elyra (Priest), Corwin (Mage), Fenna (Druid, Healer, online), Darrow (Rogue, AFK), Isolde (Paladin, Tank, Offline, as of 2 days ago); on the right page under Friends of the fellowship (1) Thoren (Hunter, Addon not heard); levels 16 to 21, each with their XP; under the banner 7 Adventurers and 1 Friend, the roles counting the new ones (in the README's run: two Tanks, two Healers)", function()
+  local f, now = cur(), time()
+  for _, x in ipairs(TR.CROWD) do
+    local n = ns.Dev:Fake(x[1])
+    f.members[n] = { role = x[3], class = x[2], level = x[4], joined = now - 9 * 86400, friend = x[6] }
+    ns.Hero:Store(f, n, { level = x[4], xp = 1400 * (x[4] - 12), xpMax = 1000 * x[4], class = x[2], ver = ns.VERSION }, now)
+    if x[5] == "offline" then ns.Hero:Get(f, n).heard = now - 2 * 86400 -- (last heard two days ago)
+    elseif x[5] ~= "online" then dev("hero " .. x[1] .. " " .. x[5]) end
+  end
+  ns:Fire("HEROES", true)
+  pf("heroes").sel = nil; page("heroes"); top(pf("heroes").scroll); top(pf("heroes").lscroll)
+end)
+prep(function()
+  local f = cur()
+  for _, x in ipairs(TR.CROWD) do
+    local n = full(x[1])
+    f.members[n] = nil
+    if f.heroes then f.heroes[n] = nil end
+    ns.Dev.game[n], ns.Dev.fakes[n] = nil, nil
+  end
+  ns:Fire("HEROES", true)
+  W():Refresh()
+end)
 shot("inspect", "Inspect an Adventurer", "Someone not near (pretend Adventurers cannot be drawn): their class crest and when last near (U3), no empty model box, the name in the page's ink (#47); under it XP, Whisper / Invite, then This chapter (no number tiles, U205). Right: his gear as the game's character window lays it out: head to wrist on the left, hands to trinkets on the right, the weapons under them, each icon in its quality's border with its name and item level, the average item level at the top; nothing said twice (#127)", function()
   -- Brannic shares gear (your items as a stand-in), so the slots and their tooltips (Shift compares) show.
   dev("hero Brannic gear")
@@ -919,7 +1004,7 @@ end)
 shot("heroes-invite-offline", "Adventurers: an invite waiting for someone offline", "Under Invite Adventurers: Jtfnobodyhere  Offline · 23 hours left on one line (U204), a thin bar under it nearly full (U57, on this page since U197); its tooltip: Jtfnobodyhere is offline. The invite stays open for a day and reaches them when they come online. The Inbox says: The invite to Jtfnobodyhere is still open: 23 hours left (U144)", function()
   local name = full("Jtfnobodyhere")
   cur().invites[name] = time() - 3600
-  ns.Sync.sent[name] = { offline = true }
+  ns.Sync.sent[name] = { offline = true, at = GetTime() } -- (at: the courier's round reads it, as for a real one)
   pf("heroes").sel = nil; page("heroes")
   for _, r in ipairs(pf("heroes").invRows.items) do if r:IsShown() and r.who == name then r:GetScript("OnEnter")(r) end end
 end)
@@ -1513,6 +1598,38 @@ shot("toast-company", "Toast: open to group up", "\"Brannic is open to group up\
   ns.Toasts:StopMove(); W():Close()
   ns.Toasts:Push("company", L.COMPANY_TOAST:format("Brannic"), L.COMPANY_TOAST_TEXT, "heroes", { quick = { L.COMPANY_INVITE, function() end } })
 end, { toast = true })
+-- U372 (the owner's grilling of 5 Dec 2026): On your quest here too, the toast and the tracker's line.
+shot("toast-near", "Toast: on your quest here too", "\"Brannic is on Gnoll Paws here too\", \"You are both on step 2.\" (for a quest without steps \"Invite them to do it together?\") with one Invite button; a company toast, a dark slip like every small banner (U372)", function()
+  ns.Toasts:StopMove(); W():Close()
+  ns.Toasts:Push("company", L.NEAR_TOAST:format("Brannic", "Gnoll Paws"), L.NEAR_SAME:format(2), "quests", { quick = { L.COMPANY_INVITE, function() end } })
+end, { toast = true })
+shot("tracker-near", "The tracker (on your quest here too)", "Brannic (made up) online, not in your group, in your zone and on a quest of yours: the tracker's quests line \"Brannic: <the quest>, here\"; the mouse on it: \"Click to invite Brannic to do it together.\" (U372)", function()
+  local f, Q = cur(), ns.Quests
+  local h = ns.Hero:Get(f, full("Brannic"))
+  local id, mine = next(Q:MyLog())
+  if not (h and id) then return "same" end
+  h.quests = h.quests or {}
+  TR.nearWas = { h = h, id = id, q = h.quests[id], zone = h.zone, heard = h.heard, offline = h.offline,
+    line = ns.Settings:TrackerLineOn("quests") }
+  h.quests[id] = { t = mine.t, z = mine.z, l = mine.l, h = 0, g = 1 }
+  h.zone, h.heard, h.offline = GetZoneText(), time(), nil
+  ns.Settings:SetTrackerLine("quests", true)
+  ns.Settings:Set("trackerDock", false)
+  ns.Toasts.frame:Hide(); ns.Tracker:SetFolded(false); ns.Tracker:Refresh()
+  for _, b in ipairs(ns.Tracker.frame.lines or {}) do
+    if b.key == "quests" and b:IsShown() and b:GetScript("OnEnter") then b:GetScript("OnEnter")(b) end
+  end
+end)
+prep(function()
+  GameTooltip:Hide()
+  local w = TR.nearWas
+  if w then
+    w.h.quests[w.id], w.h.zone, w.h.heard, w.h.offline = w.q, w.zone, w.heard, w.offline
+    ns.Settings:SetTrackerLine("quests", w.line)
+    TR.nearWas = nil
+  end
+  ns.Tracker:Refresh()
+end)
 shot("toast-camp", "Toast: Come to my camp", "\"A CAMPFIRE NEARBY\", \"Brannic lit a campfire\", \"In Ironforge. Room for 5 camp features.\", with Show on map; a company toast (U329); a dark slip (no wooden tag: one banner look)", function()
   ns.Toasts:StopMove(); W():Close()
   local map = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
@@ -1654,6 +1771,21 @@ shot("fire-quiz", "By the fire: the Lore quiz", "Question 1 of 10 about your zon
   fireFrom("Brannic", { id = g.id, k = "an", q = 1, i = 1 })
   fireFrom("Elyra", { id = g.id, k = "an", q = 1, i = 3 })
   Fs:AnswerQuiz(g, right % 4 + 1)
+end, { wait = 1 })
+shot("fire-quiz-list", "By the fire: the Lore quiz's earlier questions", "Question 4 of 10 with Earlier questions › opened: questions 1 to 3 over the card, each with its right answer and Read more in Lore Forever ›, and ‹ Back at its foot (the owner, 3 Dec 2026: \"Lore Forever link for each question to be able to backtrack\")", function()
+  local Fs, FU = ns.Fireside, ns.FiresideUI
+  local g = fireGame("quiz")
+  fireFrom("Brannic", { id = g.id, k = "yes" }); fireFrom("Elyra", { id = g.id, k = "yes" })
+  for q = 1, 3 do
+    local right = g.o[q] and g.o[q]:find("1", 1, true)
+    if not right then return end
+    fireFrom("Brannic", { id = g.id, k = "an", q = q, i = 1 })
+    fireFrom("Elyra", { id = g.id, k = "an", q = q, i = 2 })
+    Fs:AnswerQuiz(g, right)
+    Fs:Next(g)
+  end
+  local v = FU.views.quiz
+  if v and v.listBtn:IsShown() then v.listBtn:Click() end
 end, { wait = 1 })
 shot("fire-watch", "By the fire: watching", "Brannic and Elyra's Dice duel, Brannic's 64 thrown; you watch, with Other games next to Camera at the top, back to the lobby (the review, 27 Nov 2026); the status line: \"Elyra's roll.\"", function()
   fireGame(nil)
@@ -1857,6 +1989,14 @@ shot("game-map-dungeon", "The map window: a dungeon's page", "As before on Chapt
   if not x then return "same" end
   return mapAt("chapter", x.key)
 end, { game = true, wait = 0.6 })
+-- The README's picture of the map window (the owner, 3 Dec 2026: "Retake with the dungeons quest in part of the game").
+shot("game-map-dungeon-quests", "The map window: a dungeon's quests", "As before, the Deadmines' page (Wailing Caverns for the Horde) at its Quests tab: its quests on the left, Oh Brother... picked (Leaders of the Fang for the Horde), and on the right its card with the zone's map and one mark, where Wilder Thistlenettle gives it and takes it back (U310, U312)", function()
+  local horde = UnitFactionGroup("player") == "Horde"
+  local key = horde and "wc" or "dm"
+  local r = mapAt("chapter", key)
+  if r then return r end
+  C_Timer.After(0.5, function() questsTab(key, horde and 914 or 167) end)
+end, { game = true, wait = 1 })
 shot("game-map-marks", "The map window: Show on map", "As before at the dungeon's Quests tab, its card's Open the game's map pressed (under the map in the book; Show on map where the book draws none): the window turns to its own Map at the quest's zone, a gold cross on a dark disc where the quest and each step start (U315), and a small dark ‹ Back to the quest at the map's top, right of its round buttons, which brings the card back (U313). A dungeon of this chapter with no quest the map draws: no picture", function()
   local key
   for _, x in ipairs(chapterDungeons()) do
@@ -1867,7 +2007,7 @@ shot("game-map-marks", "The map window: Show on map", "As before at the dungeon'
   if not (WorldMapFrame and ns.MapMark:Open()) then return "same" end
   C_Timer.After(0.2, function()
     if not ns.GameWindows:ChooseMap("chapter", key) then return end
-    local c = questsTab(key).card
+    local c = questsTab(key, ns.Dev.FirstQuest(key)).card
     local open = cardOpen(c)
     if c.q and open:IsShown() then open:GetScript("OnClick")(open) end
   end)
@@ -2376,6 +2516,7 @@ function TR:Finish(keep)
   ns.Dev.pretendNames = nil
   if realFinished then ns.Quests.Finished = realFinished end -- (the History shot's stand-in, if the tour stopped there)
   laterBack(); attBack(); marksBack() -- (and the later dungeon's, the attunement's and the quest log mark's)
+  runBack() -- (The run's made-up quests)
   -- The tracker shots' made-up quests, stop line and lines all on, if the tour stopped among them (the latest first).
   if TR.handGroups then ns.QuestLists.Groups, TR.handGroups = TR.handGroups, nil end
   if TR.groups then ns.QuestLists.Groups, TR.groups = TR.groups, nil end
@@ -2632,7 +2773,7 @@ TR.BRAND = {
   { id = "moments", file = "moments" },
   { id = "group-photo", file = "group-photo", crop = "screen" },
   { id = "quests-attune", file = "attunements" },
-  { id = "heroes", file = "adventurers" },
+  { id = "heroes-fellowship", file = "adventurers" }, -- (the owner, 3 Dec 2026: "actual dummy adventurer data")
   { id = "rules-vote", file = "rules" },
   { id = "gatherings", file = "gatherings" },
   { id = "raids", file = "raids" },
@@ -2652,10 +2793,10 @@ TR.BRAND = {
   { id = "settings", file = "settings" },
   { id = "crafting", file = "crafting" },
   { id = "crafting-camp", file = "camp" },
-  { id = "fire-liar", file = "campfire", crop = "screen", ui = true },
+  { id = "fire-bar", file = "campfire", crop = "screen", ui = true }, -- (the owner, 3 Dec 2026: "the campfire's starting screen")
   -- (frame: cut to the game's window, its tabs in the room around it; the Social window was too small to read on the
   -- whole screen, the check of 1 Dec 2026.)
-  { id = "game-map-chapter", file = "game-map", crop = "frame", ui = true, frame = function() return WorldMapFrame end },
+  { id = "game-map-dungeon-quests", file = "game-map", crop = "frame", ui = true, frame = function() return WorldMapFrame end },
   { id = "game-social", file = "game-social", crop = "frame", ui = true, frame = function() return ns.GameWindows.SocialHost() end },
 }
 -- Window: Book, what a new player gets (the owner, 1 Dec 2026, for 3.0). The Journal theme on an Alliance character (chosen 30 Oct 2026): the Alliance's header art and blue icons, and a

@@ -2693,6 +2693,17 @@ step("dungeon quests: with the journey complete, First is its last chapter", fun
   c:Eq(ok and plan.n, #f.journey.chapters, "the last chapter")
 end)
 
+-- The owner, 3 Dec 2026, in Chapter IV: Wailing Caverns (Chapter III, not cleared) still led For later dungeons.
+step("dungeon quests: For later dungeons holds later chapters only; an earlier chapter's quests show only under way, under From earlier chapters", function(c)
+  local f, QL, J = cur(), ns.QuestLists, ns.Journey
+  local plan, now = QL:Plan(f, ns.Me()), math.min(J:CurrentIndex(f), #f.journey.chapters)
+  local early, past = 0, 0
+  for _, r in ipairs(plan.early) do if r.n < now then early = early + 1 end end
+  for _, r in ipairs(plan.past) do if not (r.n < now and r.started) then past = past + 1 end end
+  c:Eq(early, 0, "earlier chapters' rows under For later dungeons")
+  c:Eq(past, 0, "rows under From earlier chapters not started or not earlier (" .. #plan.past .. " there)")
+end)
+
 step("dungeon quests: the Dungeon quests tab is their log, the chapter to finish first and For later dungeons, each quest the Dungeon page's row, open, folding in place (U213, U258)", function(c)
   local f, QL, J, me = cur(), ns.QuestLists, ns.Journey, ns.Me()
   local plan = QL:Plan(f, me)
@@ -2729,6 +2740,7 @@ step("dungeon quests: the Dungeon quests tab is their log, the chapter to finish
     end
   end
   c:Eq(table.concat(bad, ", "), "", "none done, none of a cleared dungeon, each under its chapter, on its page, started ones first; the chapter in the headings on the right only")
+  c:Eq(pf.log.past.head:IsShown(), #plan.past > 0, "From earlier chapters only with one under way (3 Dec 2026)")
   -- U310 (the owner, 22 Nov 2026): the Dungeon page's short rows, no chain to fold open here; a click opens the Dungeon
   -- page's Quests tab at that quest's card.
   local first = pf.log[1].rows.items[1]
@@ -2827,7 +2839,7 @@ step("dungeon quests: faces of who has it on each row; the card's map under its 
   pf.tabs.buttons[1]:Click()
   local key = listedDungeon()
   if not key then return c:That(true, "no dungeon with a quest list in this journey") end
-  local dp = dungeonQuests(key)
+  local dp = dungeonQuests(key, ns.Dev.FirstQuest(key))
   local card = dp.card
   local maps = 0
   for _, p in ipairs(dp.quests.items) do if p:IsShown() and p.pin then maps = maps + 1 end end
@@ -2866,8 +2878,10 @@ step("dungeon quests: the Overview's Your dungeon quests opens the log at the bo
     c:Eq(part.none:IsShown(), #list == 0, "the empty line only when empty")
   end
   -- For later dungeons' lines whole in the narrower panel (#43 of the check of 26 Nov 2026: "4 quests ope...").
-  for _, h in ipairs(p.parts[2].heads.items) do
-    if h:IsShown() then c:That(not h.text:IsTruncated(), "whole in the panel: " .. (h.text:GetText() or "")) end
+  for i = 2, 3 do
+    for _, h in ipairs(p.parts[i].heads.items) do
+      if h:IsShown() then c:That(not h.text:IsTruncated(), "whole in the panel: " .. (h.text:GetText() or "")) end
+    end
   end
   local first = p.parts[1].rows.items[1]
   if not (first and first:IsShown()) then first = p.parts[2].rows.items[1] end
@@ -2912,7 +2926,7 @@ step("dungeon quests: a dungeon's Quests tab has its quests under three headings
   local pf = ns.Window.pageFrames.dungeon
   c:Eq(pf.tab, "dungeon", "it opens at The dungeon (U310)")
   c:That(pf.tabs:IsShown() and pf.lscroll:IsShown() and not pf.qscroll:IsShown(), "two tabs; The dungeon's picture and story")
-  pf = dungeonQuests(key)
+  pf = dungeonQuests(key, ns.Dev.FirstQuest(key))
   c:That(pf.qscroll:IsShown() and pf.cscroll:IsShown() and not pf.lscroll:IsShown() and not pf.group:IsShown(),
     "Quests: the list on the left, the card on the right, no Find group")
   local g = QL:Groups(cur(), key)
@@ -2922,7 +2936,7 @@ step("dungeon quests: a dungeon's Quests tab has its quests under three headings
   c:Has(pf.secs[1]:IsShown() and pf.secs[1].text:GetText() or pf.secs[2].text:GetText(), "1. ", "the first heading shown is number 1")
   local n, bad, codes = 0, 0, 0
   for _, p in ipairs(pf.quests.items) do
-    if p:IsShown() then
+    if p:IsShown() and p.id ~= "run" then -- (The run, U369: its own step)
       n = n + 1
       -- (U292: a row with nothing different to say is its name alone, its line hidden.)
       if (p.where:GetText() or ""):find("%d%.%d, %d") or p.where:IsShown() ~= ((p.where:GetText() or "") ~= "") then bad = bad + 1 end
@@ -2974,7 +2988,7 @@ step("dungeon quests: a dungeon's Quests tab has its quests under three headings
   -- (The lock before "Opens at level" is that state's own mark, not the status's again: the check of 29 Nov 2026.)
   local lock = "|T" .. ns.MARKS.locked .. ":0|t"
   for _, p in ipairs(pf.quests.items) do
-    local w = p:IsShown() and (p.where:IsShown() and p.where:GetText() or "")
+    local w = p:IsShown() and p.id ~= "run" and (p.where:IsShown() and p.where:GetText() or "")
     if w then
       local lk = w:find(lock, 1, true)
       if (lk and (w:sub(1, lk - 1) .. w:sub(lk + #lock)) or w):find("|T", 1, true) then twice = twice + 1 end
@@ -3039,6 +3053,48 @@ step("dungeon quests: a dungeon's Quests tab has its quests under three headings
 end)
 
 -- Each dungeon's quest list is made once (code review of 1.2.0: made again for every dungeon at each redraw).
+-- U369 (the owner's grilling of 5 Dec 2026, "as drawn"): The run, a first row picked on its own; its card the route,
+-- and after the run (made up) the hand-in route.
+step("dungeon quests: The run is the first row, picked on its own; its card the answer, a numbered stop each and one Show on map; after the run the hand-in route (U369)", function(c)
+  local key = listedDungeon()
+  if not key then return c:That(true, "no dungeon with a quest list in this journey") end
+  local f, QL = cur(), ns.QuestLists
+  local run = QL:Run(f, key, ns.Me())
+  local dp = dungeonQuests(key)
+  local row = dp.quests.items[1]
+  if not run then
+    c:That(not (row and row:IsShown() and row.id == "run"), "nothing left to do there: no The run")
+    return ns.DungeonPage:Back()
+  end
+  c:That(row:IsShown() and row.id == "run" and row.title:GetText() == L.DG_RUN, "The run, the first row")
+  c:Eq(dp.pick and dp.pick.id, "run", "picked on its own")
+  local card, shown = dp.card, 0
+  for _, t in ipairs(card.runStops.items) do if t:IsShown() then shown = shown + 1 end end
+  c:Eq(shown, #run.stops, "a numbered stop each")
+  c:That(card.line:IsShown() and (card.line:GetText() or "") ~= "", "the answer: " .. tostring(card.line:GetText()))
+  c:Eq((card.line:GetText() or ""):find(L.DG_RUN_READY, 1, true) ~= nil, run.fit > 0 and QL.RunAhead(run) == 0 and #run.unknown == 0,
+    "Ready only with nothing left before the run (In the dungeon is not before it)")
+  c:Eq(card.runMap:IsShown(), card.runMarks ~= nil, "Show on map where a stop has a spot")
+  c:That(not card.heads[1]:IsShown() and not card.map:IsShown(), "no quest card's parts")
+  local real, capOf = QL.Groups, ns.Journey.CapLevel
+  c.undo = function() QL.Groups, ns.Journey.CapLevel = real, capOf; ns.Window:Refresh() end
+  -- Nothing fits the chapter's cap (a pretend cap of 1): no Ready (the release review of 6 Dec 2026).
+  ns.Journey.CapLevel = function() return 1 end
+  ns.Window:Refresh()
+  c:That(not (card.line:GetText() or ""):find(L.DG_RUN_READY, 1, true), "nothing fits the cap: no Ready: " .. tostring(card.line:GetText()))
+  ns.Journey.CapLevel = capOf
+  QL.Groups = ns.Dev.FakeRun(real)
+  ns.Window:Refresh()
+  local hand = QL:Run(f, key, ns.Me())
+  c:That(hand ~= nil and hand.mode == "hand", "every quest in the log with its objectives done (made up): the hand-in route")
+  if hand then c:Eq(row.where:GetText(), L.DG_RUN_HAND_ROW:format(hand.hand), "the row counts them") end
+  -- (A hand-in inside the dungeon is In the dungeon, one with no zone in its text by its map: never "inside ...".)
+  for _, st in ipairs(hand and hand.stops or {}) do c:That(not st.zone:find("^inside "), "a hand-in stop: " .. st.zone) end
+  QL.Groups = real
+  ns.Window:Refresh()
+  ns.DungeonPage:Back()
+end)
+
 step("dungeon quests: each list made once", function(c)
   local QL, f = ns.QuestLists, cur()
   local key = listedDungeon()
@@ -4216,6 +4272,50 @@ step("company: your tick in your state, Brannic's mark on the tracker, the toast
   c:Eq(Hr:MyState().uc, nil, "and gone from your state")
 end)
 
+-- U372 (the owner's grilling of 5 Dec 2026): Brannic, online, not in your group, in your zone, on your quests (made up).
+step("company: On your quest here too: Brannic on a quest of yours in your zone, the tracker's line, the toast once (U372)", function(c)
+  local f, Q, Hr = cur(), ns.Quests, ns.Hero
+  local b = full("Brannic")
+  local h = Hr:Get(f, b)
+  if not h then return c:That(false, "Brannic has no state") end
+  local log = Q:MyLog()
+  if not next(log) then return c:That(true, "no quest in your log") end
+  local was, seen = { quests = h.quests, zone = h.zone, heard = h.heard, offline = h.offline }, Q.nearSeen
+  c.undo = function()
+    h.quests, h.zone, h.heard, h.offline = was.quests, was.zone, was.heard, was.offline
+    Q.nearSeen = seen
+    ns.Tracker:Refresh()
+  end
+  h.quests = {}
+  for id, q in pairs(log) do h.quests[id] = { t = q.t, z = q.z, l = q.l, h = 0, g = 1 } end
+  h.zone, h.heard, h.offline = GetZoneText(), time(), nil
+  if IsInInstance() then return c:Eq(#Q:Nearby(f), 0, "inside an instance: nobody") end
+  local can = false -- (a quest of yours not a dungeon's, not finished: one Brannic can do with you)
+  for _, x in ipairs(Q:Items(f)) do if x.together and not x.dungeon and not Q.Finished(x, ns.Me()) then can = true end end
+  if not can or IsInGroup() then return c:That(true, "no quest of yours to do together here, or in a group") end
+  local e
+  for _, x in ipairs(Q:Nearby(f)) do for _, n in ipairs(x.names) do if n == b then e = e or x end end end
+  c:That(e ~= nil, "Brannic is on a quest of yours here too")
+  -- (Never a chain at a dungeon's quest: done in the run, the release review of 6 Dec 2026.)
+  for _, x in ipairs(Q:Nearby(f)) do
+    local at = x.x.chain and x.x.ids[(x.x.at[ns.Me()] or 0) + 1]
+    c:That(not (at and ns.QuestLists:IsDungeonQuest(at)), "not a chain at a dungeon's quest: " .. x.x.name)
+  end
+  if ns.Settings:TrackerLineOn("quests") then
+    local first = Q:Nearby(f)[1]
+    c:Eq(ns.Tracker:Content(f).quests, first and L.TRACK_QUESTS:format(Q.NameList(first.names), Q.NearName(first)), "the tracker's line")
+  end
+  Q.nearSeen = {}
+  local before = #report().toasts
+  Q:NearbyCheck()
+  local told = 0
+  for i = before + 1, #report().toasts do if report().toasts[i].kind == "company" then told = told + 1 end end
+  if ns.Settings:ToastOn("company") and not InCombatLockdown() then c:That(told >= 1, "the toast") end
+  before = #report().toasts
+  Q:NearbyCheck()
+  c:Eq(#report().toasts, before, "once a session")
+end)
+
 -- Crafting & trade (U276, SPEC §4.9b): your professions, a pretend Hero's recipes and ask, your own ask on the page.
 step("crafting: your professions, Brannic's recipes and ask, your own ask's card with Made and Remove (U276, U321)", function(c)
   local f, C, Hr, W = cur(), ns.Crafting, ns.Hero, ns.Window
@@ -4524,6 +4624,24 @@ step("campfire: what the game offers for the campfire games: its /roll and the l
   c:That(true, ("by a campfire now: %s (aura %s; ours are %s)"):format(tostring(at), tostring(aura), table.concat(ns.CAMP_NEAR_AURAS, ", ")))
 end)
 
+-- 3 Dec 2026: the players of 3.0.0 saw the games begin again every minute, as the fire's 1-minute aura came and went.
+step("campfire: a moment without the fire's aura is no leave, and Campfire Nearby keeps you at the fire (3 Dec 2026)", function(c)
+  local Fs = fireSetUp()
+  local aura = ns.Camp.Aura
+  ns.Dev.fire = nil
+  ns.Camp.Aura = function() return nil end
+  local ok, err = pcall(function()
+    Fs:Check()
+    c:That(Fs.here == true and Fs.lost ~= nil, "no aura for a moment: still at the fire for " .. Fs.GRACE .. " seconds")
+    ns.Camp.Aura = function(id) return id == ns.CAMP_STAY_AURAS[1] and {} or nil end
+    Fs:Check()
+    c:That(Fs.here == true and Fs.lost == nil, "Campfire Nearby on you: still at the fire")
+  end)
+  ns.Camp.Aura, Fs.lost = aura, nil
+  fireUndo()
+  c:That(ok, tostring(err))
+end)
+
 step("campfire: who sits at your fire: a pretend Brannic, the tracker's line, the banner to sit down in two seconds (U333)", function(c)
   local Fs, f, b = fireSetUp()
   freeBanner()
@@ -4814,6 +4932,10 @@ step("campfire: Deathroll, Sword, Shield, Spell, Tic-tac-toe and the Lore quiz w
   g = Fs:Challenge("quiz")
   fireFrom(b, { id = g.id, k = "yes" })
   c:Eq(g.zone, "*", "the next round: Warcraft I to III")
+  -- The count in the go: Warcraft I to III's as in 3.0, a zone's ten with the mark of 3.1.0's questions (3.0 has other ten
+  -- and ends the game as old; the release review of 6 Dec 2026).
+  c:Eq(Fs.QuizCount("*", ns.LORE_QUIZ["*"]), #ns.LORE_QUIZ["*"], "Warcraft I to III: their count")
+  c:Eq(Fs.QuizCount("Elwynn Forest", ns.LORE_QUIZ["Elwynn Forest"]), 10 + Fs.QUIZ_SET, "a zone's: the mark of 3.1.0's questions")
   c:Has(ns.FiresideUI.Summary(g), L.FS_Q_GENERAL, "named so")
   Fs:Quit("left")
   -- The questions not seen first; fewer than ten left: filled from the others (the review, 27 Nov 2026; fireUndo puts
@@ -5013,7 +5135,15 @@ step("campfire: a guest from outside the fellowship sits with you: a Guest plate
   c:Eq(Fs:ClassOf(guest), "WARRIOR", "their class, for their face")
   local g = { p = { ns.Me(), guest }, game = "dice" }
   c:Eq(Fs:Counts(g), false, "a game with a guest does not count")
-  c:Eq(Fs:Counts({ p = { ns.Me() }, game = "quiz" }), true, "a game of the fellowship's does")
+  c:Eq(Fs:Counts({ host = ns.Me(), p = { ns.Me() }, game = "quiz" }), true, "a game of the fellowship's does")
+  c:Eq(Fs:Counts({ host = guest, p = { ns.Me() }, game = "quiz" }), false, "a guest's, even with only you playing (the release review of 6 Dec 2026)")
+  -- Brannic asks from a fire on another map: not answered, no game replayed to him (the release review of 6 Dec 2026).
+  local b, catch, caught = full("Brannic"), Fs.Catch, 0
+  local bWas = Fs.at[b]
+  Fs.Catch = function(self, who) caught = caught + 1; return catch(self, who) end
+  Fs:HeardFire(b, { at = 1, ask = 1, t = GetServerTime(), map = w.map + 1, x = w.x, y = w.y, z = "Elsewhere" })
+  Fs.Catch, Fs.at[b] = catch, bWas
+  c:Eq(caught, 0, "Brannic asks from another fire: not answered")
   if FU:Enter() then
     local t = FU:TagOf(guest)
     c:That(t ~= nil, "their plate on the bar")
@@ -5033,6 +5163,42 @@ step("campfire: a guest from outside the fellowship sits with you: a Guest plate
   -- (The channel is left only away from the check's pretend fire, Fs:Tune: here it is read.)
   c:That(true, ("the hidden channel %s: %s; sent to it %s, heard back %s"):format(Fs.CHANNEL, tostring(Fs.Channel()),
     tostring(ns.Comm.chatResult.CHANNEL), tostring(ns.Comm.heardBack.CHANNEL)))
+end)
+
+-- The owner, 3 Dec 2026: "You should be able to play with players outside your fellowship also. As long as they have
+-- the addon installed": with no fellowship at all, everyone at the fire is a guest.
+step("campfire: with the addon and no fellowship, a player from outside sits with you and you can challenge them (3 Dec 2026)", function(c)
+  c.undo = fireUndo
+  local Fs = fireSetUp()
+  local FU, S = ns.FiresideUI, ns.Settings
+  local others, id, solo = S:Get("fireOthers"), ns.char.fellowshipId, ns.char.solo
+  local guest = ns.FullName("Ondrel Duskmane")
+  ns.Dev.fakes[guest] = true
+  c.undo = function()
+    ns.char.fellowshipId, ns.char.solo = id, solo
+    S:Set("fireOthers", others)
+    ns.Dev.fakes[guest] = nil
+    fireUndo()
+  end
+  S:Set("fireOthers", true)
+  Fs.prompted = true -- (no sit banner from their word)
+  ns.char.fellowshipId, ns.char.solo = nil, nil
+  c:Eq(cur(), nil, "no fellowship")
+  local w = Fs.Where()
+  if not (w.map and w.x and w.y) then return c:That(true, "skipped: the game gives no place here") end
+  Fs:HeardFire(guest, { at = 1, t = GetServerTime(), o = 1, c = "WARRIOR", map = w.map, x = w.x, y = w.y }, true)
+  c:Eq(table.concat(Fs:Present(), ","), guest, "the guest at your fire, and only them")
+  FU:ShowDoor()
+  c:That(FU.door and FU.door:IsShown(), "the Campfire games button")
+  -- (The plate before the challenge: a plate says what they do first, Challenged once asked; the check of 4 Dec 2026.)
+  if FU:Enter() then
+    local t = FU:TagOf(guest)
+    c:That(t ~= nil and t.state:GetText() == L.FS_TAG_GUEST, "their Guest plate on the bar")
+    FU:Leave()
+  end
+  local g = Fs:Challenge("dice", guest)
+  c:That(g ~= nil, "you can challenge them")
+  Fs:Quit("left")
 end)
 
 step("campfire: Four in a row with a pretend Brannic: he drops first, a full column takes no more, four up wins (U355)", function(c)
@@ -5307,6 +5473,41 @@ step("campfire: Liar's dice with Brannic and Elyra: your own dice, bids, Liar!, 
   fireFrom(b, { id = g.id, k = "end", why = "left", by = b }); fireFrom(e, { id = g.id, k = "end", why = "left", by = e })
   c:Eq(g.winner, me, "both left: you win")
   c:Eq(ns.char.cw, cw + 1, "counted once")
+end)
+
+-- The owner, 3 Dec 2026: "Lore Forever link for each question to be able to backtrack" (picked "A list on the card").
+step("campfire: the Lore quiz's earlier questions on its card, each with its answer and Read more in Lore Forever (3 Dec 2026)", function(c)
+  c.undo = fireUndo
+  local Fs, _, b = fireSetUp()
+  local FU = ns.FiresideUI
+  if not FU:Enter() then return c:That(false, "the mode opens") end
+  local g = Fs:Challenge("quiz")
+  fireFrom(b, { id = g.id, k = "yes" })
+  FU:Refresh("move", g); ns.Book:FinishAll()
+  local v = FU.views.quiz
+  c:That(not v.listBtn:IsShown(), "the first question: nothing earlier")
+  fireFrom(b, { id = g.id, k = "an", q = 1, i = 2 })
+  Fs:AnswerQuiz(g, g.o[1]:find("1", 1, true))
+  c:That(Fs:Next(g), "the next question")
+  c:That(v.listBtn:IsShown(), "Earlier questions on the second")
+  v.listBtn:Click()
+  c:That(v.list:IsShown() and not v.band:IsShown(), "the list over the question")
+  c:That(v.rows[1]:IsShown() and not v.rows[2]:IsShown(), "question 1 in it")
+  c:Eq(v.rows[1].a:GetText(), g.qs[1].a[1], "with its answer")
+  c:That(v.rows[1].more:IsShown(), "and Read more in Lore Forever")
+  -- (Light on the dark mat: in the page's dark ink none of them could be seen, the check of 4 Dec 2026.)
+  local T, mat = ns.Theme, FU.HIDE_GROUND
+  for _, x in ipairs({ { "Earlier questions", v.listBtn }, { "Read more", v.rows[1].more }, { "Back", v.back } }) do
+    local r, gg, bb = x[2].text:GetTextColor()
+    c:That(T.Contrast(r, gg, bb, mat[1], mat[2], mat[3]) >= T.READ - 0.05, x[1] .. " reads on the mat")
+  end
+  if inGame() then
+    c:That(not v.rows[1].q:IsTruncated() and v.rows[1].more:GetRight() <= v:GetRight() + 1, "the question whole, Read more on the card")
+  end
+  v.back:Click()
+  c:That(v.band:IsShown() and not v.list:IsShown(), "back to the question")
+  Fs:Quit("left")
+  FU:Leave()
 end)
 
 step("campfire: the Lore quiz's time a ring inside its band (no candle beside it), every game's header on its ribbon (the check of 29 Nov 2026)", function(c)
@@ -6238,7 +6439,7 @@ step("game: the map window's tabs Map, Chapter, Dungeons, Quests; the book's own
       c:That(W.hosted and W.current == "chapter", "Back: the Chapter page, in the window")
       c:Yield()
       -- Its Quests tab's Show on map: the window's own map with our marks, Back to the quest over it.
-      ns.DungeonPage:Open(x.key)
+      ns.DungeonPage:Open(x.key, ns.Dev.FirstQuest(x.key))
       dp.tab = "quests"; W:Refresh()
       local card = dp.card
       if card.q and cardOpen(card):IsShown() and not InCombatLockdown() then
@@ -7401,6 +7602,23 @@ step("quests: Together's chains are worked out once, and again only after a link
   c:That(Q:Chains() == chains, "asked again: the same list, nothing walked twice")
   Q:Stale()
   c:That(Q:Chains() ~= chains, "after a change: made again")
+end)
+
+-- 3 Dec 2026: The People's Militia, which Gryan Stoutmantle offers anyway, was learned as the step after The Defias
+-- Brotherhood. A quest on offer before the hand-in is no next step, and links found wrong are dropped everywhere.
+step("quests: Together learns a chain step only if it was not on offer before, and keeps no link found wrong", function(c)
+  if inGame() then
+    c:That((C_GossipInfo and C_GossipInfo.GetAvailableQuests) or GetAvailableQuestInfo, "the game names what a quest giver offers")
+  end
+  local links, alts = ns.Quests:Links()
+  local left = 0
+  for a, bs in pairs(ns.QUEST_CHAINS.notLinks or {}) do
+    for b in pairs(bs) do
+      if links[a] == b then left = left + 1 end
+      for _, x in ipairs(alts[a] or {}) do if x == b then left = left + 1 end end
+    end
+  end
+  c:Eq(left, 0, "links found wrong in the chains (shipped, learned or shared)")
 end)
 
 step("settings and themes: the key binding opens the chosen page and closes the book (U107)", function(c)
@@ -9517,6 +9735,36 @@ end)
 
 shot("quests, together and could join")
 
+-- U370, U371 (the owner's grilling of 5 Dec 2026): Elyra's quest made one she can share, a group quest, counts by
+-- objective (made up).
+step("quests: They could join you: who can share it with you, a group quest, each objective's count (U370, U371)", function(c)
+  dev("hero Elyra quests")
+  local f, Q = cur(), ns.Quests
+  local x
+  for _, y in ipairs(Q:Items(f)) do if y.join and y.name == L.DEV_JOIN_QUEST then x = y end end
+  local id = x and not x.chain and tonumber((x.id or ""):match("^q:(%d+)$"))
+  local name = x and x.others[1]
+  local e = id and name and f.heroes[name] and f.heroes[name].quests and f.heroes[name].quests[id]
+  if not e then return c:That(false, "Elyra's quest to join") end
+  local was = { p = e.p, s = e.s, ob = e.ob }
+  c.undo = function() e.p, e.s, e.ob = was.p, was.s, was.ob end
+  e.p, e.s, e.ob = true, 3, { { 1, 4, "Gnoll Paw" }, { 6, 8, "Riverpaw Gnoll slain" } }
+  for _, y in ipairs(Q:Items(f)) do if y.id == x.id then x = y end end -- (made again from the copies)
+  local d = Q:Detail(x)
+  c:Has(d.type, L.Q_GROUP:format(3), "a group quest says so")
+  if ns.Hero:Online(f, name) then c:Eq(d.tips[1], L.Q_ANS_CAN_SHARE:format(ns.Short(name)), "who can share it with you") end
+  local row
+  for _, r in ipairs(d.rows) do if r.name == name then row = r end end
+  c:Eq(row and Q.ObjectivesText(row.each), L.Q_OBJ:format("Gnoll Paw", 1, 4) .. "  ·  " .. L.Q_OBJ:format("Riverpaw Gnoll slain", 6, 8), "each objective's count")
+  ns.Window:ShowPage("quests")
+  local qp = ns.Window.pageFrames.quests
+  qp.tabs.buttons[1]:Click()
+  qp.sel = x.id; ns.Window:Refresh()
+  local said
+  for _, o in ipairs(qp.stands.items) do if o:IsShown() and o.each:IsShown() then said = o.each:GetText() end end
+  c:That(said ~= nil, "on the quest's page in place of the bar")
+end)
+
 -- U218 (the owner, 15 Nov 2026: "mile stones to the journey that is unique to WoW forever such as sleeping bag Touch
 -- etc."; picked "Optional goals", the bag in chapter III).
 -- Since U332 (27 Nov 2026) also the camp goals: ticks, a camp item's in the chapter of the dungeon with its blueprint.
@@ -9878,6 +10126,7 @@ step("the tracker on the screen", function(c)
   local plan, rank, at = ns.QuestLists:Plan(cur(), ns.Me()), {}, 0
   for _, r in ipairs(plan.first) do rank[r.q.id] = r.started and 1 or 2 end
   for _, r in ipairs(plan.early) do rank[r.q.id] = r.started and 3 or 4 end
+  for _, r in ipairs(plan.past) do rank[r.q.id] = 5 end -- (From earlier chapters: last, 3 Dec 2026)
   for _, r in ipairs(ns.QuestLists:HandIns(cur(), ns.Me())) do rank[r.q.id] = 0 end -- (a cleared dungeon's to hand in: first)
   for _, x in ipairs(j) do
     local r = x.id and rank[x.id] or 1.5
@@ -9913,7 +10162,7 @@ step("the tracker on the screen", function(c)
   local realPlan, chain, undo = QL.Plan, { name = "A Chain's Step", status = "log" }, c.undo
   c.undo = function() if undo then undo() end QL.HandIns, QL.Plan = handIns, realPlan end -- (put back if it stops)
   QL.HandIns = function() return {} end
-  QL.Plan = function() return { early = {}, first = { { what = "step", step = chain, q = { id = -1 }, key = "dm", started = true },
+  QL.Plan = function() return { early = {}, past = {}, first = { { what = "step", step = chain, q = { id = -1 }, key = "dm", started = true },
     { what = "step", step = chain, q = { id = -2 }, key = "dm", started = true } } } end
   local nStep = 0
   for _, x in ipairs(ns.Together:ForJourney(cur())) do if x.text:find(chain.name, 1, true) then nStep = nStep + 1 end end
@@ -10103,7 +10352,12 @@ step("the game's quest log: a crest on shared titles, the Journey Together secti
         c:Yield()
       end
       local foot = footLine and footLine:GetBottom()
-      if top and foot then c:That(foot >= top, ("scrolled to its end, above the rewards box (its last line's foot %d, box top %d)"):format(foot, top)) end
+      if top and foot then
+        -- (On the screen, as QM.Room measures: WoW Forever draws the quest text at its own scale, about 1.2 times the
+        -- box's; in their own units the check of 4 Dec 2026 00:25 failed with the section's foot 91 above the box.)
+        local fs, bs = foot * footLine:GetEffectiveScale(), top * rw:GetEffectiveScale()
+        c:That(fs >= bs, ("scrolled to its end, above the rewards box (on the screen: its last line's foot %d, box top %d)"):format(fs, bs))
+      end
       if scrolled then sf:SetVerticalScroll(scrolled) end
       -- (It can be scrolled to: the owner, 27 Nov 2026, "I cannot scroll down".)
       local child, need = QM.Room(s)
@@ -10302,15 +10556,16 @@ step("the tracker: the shared quest list is made only for its line", function(c)
   local S, Q, TK = ns.Settings, ns.Quests, ns.Tracker
   local was, items, n = S:TrackerLineOn("quests"), Q.Items, 0
   Q.Items = function(...) n = n + 1; return items(...) end
-  local off, on
+  local off, on, near
   local ok = pcall(function()
     S:SetTrackerLine("quests", false); n = 0; TK:Content(cur()); off = n
     S:SetTrackerLine("quests", true); n = 0; TK:Content(cur()); on = n
+    n = 0; Q:Nearby(cur()); near = n -- (one list when an Adventurer is in your zone, none when nobody is)
   end)
   Q.Items = items
   S:SetTrackerLine("quests", was)
   c:That(ok, "the tracker was made both ways")
-  c:Eq((on or 0) - (off or 0), 1, "the line on: the list once more (Play now may ask too)")
+  c:Eq((on or 0) - (off or 0), near, "the line on: the list once more only with an Adventurer in your zone")
 end)
 
 step("the tracker: pointing at its title says how to move it", function(c)

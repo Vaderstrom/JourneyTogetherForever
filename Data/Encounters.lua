@@ -5,7 +5,7 @@
 --   finder: the Dungeon Finder's dungeons and raids, { [ID] = name }.
 local _, ns = ...
 ns.ENCOUNTERS = {
-  wowf = { build = "1.60.1.71139",
+  wowf = { build = "1.60.1.71309",
   finder = {
     [1] = "Wailing Caverns",
     [2] = "Scholomance",

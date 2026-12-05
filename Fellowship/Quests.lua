@@ -1,11 +1,13 @@
 -- Quests (SPEC §4.6, the mockup's qItems / qd): every Hero shares their quest log, so the fellowship sees which
 -- quests and quest chains they share and how far each Hero is.
 --   QUESTS   my quest log { [questID] = { t (title), z (zone), l (level), h (have), g (goal), k (kill quest), o
---            (objective) } }, the chain quests I have done, and chain links I know. With HELLO / HI, and 15
+--            (objective), ob (each objective { have, goal, name } when it has two or more, U370), p (the game lets it
+--            be shared, U371), s (its group size, U371) } }, the chain quests I have done, and chain links I know. With HELLO / HI, and 15
 --            seconds after the log changes (only when something changed).
 --   GRPQ     "Ask to group up" for a quest.
 -- Chains are learned: when a Hero hands in a quest and accepts the next one from the same NPC within a minute, the
--- two are linked (ns.db.questLinks, shared with the other Heroes). Classic Era and retail quest APIs both work.
+-- two are linked (ns.db.questLinks, shared with the other Heroes), unless the NPC already offered it before the
+-- hand-in. Classic Era and retail quest APIs both work.
 local _, ns = ...
 local L = ns.L
 local F, Comm = ns.Fellowship, ns.Comm
@@ -15,11 +17,28 @@ ns.Quests = Q
 local secret = ns.Secret
 local NONE = {}
 
+-- Links found wrong (Data/QuestChains.lua's notLinks, 3 Dec 2026: the old rule took The People's Militia, which
+-- Gryan Stoutmantle offers anyway, for the step after The Defias Brotherhood). Never learned or taken from another
+-- Hero, and dropped once from what this account saved and would send on.
+local function wrong(a, b)
+  local no = ns.QUEST_CHAINS and ns.QUEST_CHAINS.notLinks
+  return no and no[a] and no[a][b] or false
+end
+function Q.DropWrong(links, alts)
+  for a, list in pairs(alts) do
+    for i = #list, 1, -1 do if wrong(a, list[i]) then table.remove(list, i) end end
+  end
+  for a, b in pairs(links) do
+    if wrong(a, b) then links[a] = alts[a] and table.remove(alts[a], 1) end -- (the first branch left takes its place)
+  end
+end
+
 local function db()
   ns.db.questLinks = ns.db.questLinks or {}
   ns.db.questAlts = ns.db.questAlts or {}
   ns.db.questTitles = ns.db.questTitles or {}
   ns.db.questZones = ns.db.questZones or {}
+  if Q.cleaned ~= ns.db then Q.cleaned = ns.db; Q.DropWrong(ns.db.questLinks, ns.db.questAlts) end
   return ns.db
 end
 
@@ -27,7 +46,7 @@ end
 -- (questAlts), so two possible follow-ups no longer replace each other.
 function Q:AddLink(a, b)
   a, b = tonumber(a), tonumber(b)
-  if not a or not b or a == b then return end
+  if not a or not b or a == b or wrong(a, b) then return end
   local d = db()
   local cur = d.questLinks[a]
   if not cur then d.questLinks[a] = b; self:Stale() return end
@@ -53,7 +72,7 @@ function Q:Links()
   local m = self.linksMemo
   if m and m.rev == self.rev then return m.links, m.alts end
   local links, alts = {}, {}
-  for a, b in pairs(self.questie or {}) do links[a] = b end
+  for a, b in pairs(self.questie or {}) do if not wrong(a, b) then links[a] = b end end
   for a, b in pairs(ship.links or {}) do links[a] = b end
   for a, b in pairs(d.questLinks) do links[a] = b end
   for _, src in ipairs({ ship.alts or {}, d.questAlts }) do
@@ -206,7 +225,13 @@ end
 ---------------------------------------------------------------------------
 -- My quest log
 ---------------------------------------------------------------------------
--- Objectives of a quest: have, goal, kill quest, first objective without its count.
+-- Objectives of a quest: have, goal, kill quest, first objective without its count, and with two or more objectives
+-- each one's { have, goal, name } (U370: added up, 1/4 paws and 6/8 gnolls read 7 / 12).
+Q.OBJ_NAME, Q.OBJ_MAX = 40, 8 -- (a name's most bytes in a message; the most objectives sent)
+-- A name cut to OBJ_NAME bytes, without half a letter at its end.
+local function objName(s)
+  return #s > Q.OBJ_NAME and (s:sub(1, Q.OBJ_NAME):gsub("[\192-\255][\128-\191]*$", "")) or s
+end
 local function objectives(questID, index, complete)
   local list = {}
   if C_QuestLog and C_QuestLog.GetQuestObjectives then
@@ -218,36 +243,45 @@ local function objectives(questID, index, complete)
       list[#list + 1] = { text = text, type = kind, finished = finished, numFulfilled = tonumber(have) or (finished and 1 or 0), numRequired = tonumber(need) or 1 }
     end
   end
-  local have, goal, kill, obj = 0, 0, false, nil
+  local have, goal, kill, obj, each = 0, 0, false, nil, {}
   for _, o in ipairs(list) do
     have, goal = have + (o.numFulfilled or 0), goal + (o.numRequired or 0)
     if o.type == "monster" then kill = true end
-    obj = obj or (o.text and o.text:gsub("^%s*%d+%s*/%s*%d+%s*", ""):gsub("[:%s]*%d+%s*/%s*%d+%s*$", ""))
+    local name = o.text and o.text:gsub("^%s*%d+%s*/%s*%d+%s*", ""):gsub("[:%s]*%d+%s*/%s*%d+%s*$", "")
+    obj = obj or name
+    local g = math.max(1, o.numRequired or 1)
+    if #each < Q.OBJ_MAX then each[#each + 1] = { complete and g or math.min(o.numFulfilled or 0, g), g, objName(name or "") } end
   end
   if goal == 0 then goal, have = 1, complete and 1 or 0 end
   if complete then have = goal end
-  return math.min(have, goal), goal, kill, obj
+  return math.min(have, goal), goal, kill, obj, #each > 1 and each or nil
 end
 
 function Q:MyLog()
   local out, zone = {}, nil
-  local function add(questID, title, level, index, complete)
+  local QL = C_QuestLog
+  local function add(questID, title, level, index, complete, group)
     if not questID or not title then return end
-    local h, g, k, o = objectives(questID, index, complete)
-    out[questID] = { t = title, z = zone or "", l = level or 0, h = h, g = g, k = k or nil, o = o }
+    local h, g, k, o, ob = objectives(questID, index, complete)
+    -- (U371: whether it can be shared, and its group size, so You could join says who can share it with you.)
+    local push = QL and QL.IsPushableQuest and QL.IsPushableQuest(questID)
+    local size = not secret(group) and tonumber(group) or nil
+    out[questID] = { t = title, z = zone or "", l = level or 0, h = h, g = g, k = k or nil, o = o, ob = ob,
+      p = (not secret(push) and push == true) or nil, s = size and size > 1 and size or nil }
   end
   if C_QuestLog and C_QuestLog.GetInfo and C_QuestLog.GetNumQuestLogEntries then
     for i = 1, C_QuestLog.GetNumQuestLogEntries() or 0 do
       local info = C_QuestLog.GetInfo(i)
       if info and info.isHeader then zone = info.title
       elseif info and not info.isHidden and not info.isTask then
-        add(info.questID, info.title, info.level, i, C_QuestLog.IsComplete and C_QuestLog.IsComplete(info.questID))
+        add(info.questID, info.title, info.level, i, C_QuestLog.IsComplete and C_QuestLog.IsComplete(info.questID),
+          info.suggestedGroup)
       end
     end
   elseif GetNumQuestLogEntries and GetQuestLogTitle then
     for i = 1, GetNumQuestLogEntries() or 0 do
-      local title, level, _, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
-      if isHeader then zone = title else add(questID, title, level, i, isComplete == 1 or isComplete == true) end
+      local title, level, group, isHeader, _, isComplete, _, questID = GetQuestLogTitle(i)
+      if isHeader then zone = title else add(questID, title, level, i, isComplete == 1 or isComplete == true, group) end
     end
   end
   -- Remember titles and zones: chain parts are shown by name once a Hero has had them.
@@ -308,14 +342,30 @@ end
 ---------------------------------------------------------------------------
 -- Stored per Hero: f.heroes[name].quests, .questsDone, .questsTime
 ---------------------------------------------------------------------------
+-- Each objective's { have, goal, name } as another Hero sent it (U370), or nil: at most 8, names cut, a goal of 1 and up.
+local function cleanObjectives(ob)
+  if type(ob) ~= "table" then return nil end
+  local out = {}
+  for i = 1, math.min(#ob, Q.OBJ_MAX) do
+    local o = ob[i]
+    local g = type(o) == "table" and tonumber(o[2])
+    if not g then return nil end
+    g = math.max(1, math.floor(g))
+    out[i] = { math.max(0, math.min(math.floor(tonumber(o[1]) or 0), g)), g, type(o[3]) == "string" and objName(o[3]) or "" }
+  end
+  return #out > 1 and out or nil
+end
+
 local function clean(log)
   local out = {}
   if type(log) ~= "table" then return out end
   for id, q in pairs(log) do
     id = tonumber(id)
     if id and type(q) == "table" and type(q.t) == "string" then
+      local grp = tonumber(q.s)
       out[id] = { t = q.t, z = type(q.z) == "string" and q.z or "", l = tonumber(q.l) or 0, h = tonumber(q.h) or 0,
-        g = math.max(1, tonumber(q.g) or 1), k = q.k == true or nil, o = type(q.o) == "string" and q.o or nil }
+        g = math.max(1, tonumber(q.g) or 1), k = q.k == true or nil, o = type(q.o) == "string" and q.o or nil,
+        ob = cleanObjectives(q.ob), p = q.p == true or nil, s = grp and grp > 1 and grp <= 40 and math.floor(grp) or nil }
     end
   end
   return out
@@ -562,8 +612,13 @@ function Q:Items(f)
       for name in pairs(at) do if name ~= me then others[#others + 1] = name end end
       table.sort(others)
       local zone = db().questZones[c.ids[1]] or ""
+      local share = {}
+      for _, name in ipairs(others) do
+        local q = heroes[name].quests and heroes[name].quests[c.ids[1]]
+        if q and q.p then share[name] = true end
+      end
       items[#items + 1] = { id = "c:" .. c.ids[1], chain = true, ids = c.ids, name = steps[1], zone = zone, steps = steps, at = at,
-        mine = at[me] ~= nil, others = others }
+        mine = at[me] ~= nil, others = others, share = share }
     end
   end
   local singles = {}
@@ -571,8 +626,9 @@ function Q:Items(f)
     for id, q in pairs(h.quests or {}) do
       if not inChain[id] then
         local s = singles[id] or { id = "q:" .. id, chain = false, name = q.t, zone = q.z, level = q.l, goal = q.g,
-          obj = q.o or q.t, kill = q.k == true, have = {} }
-        s.have[name] = q.h
+          obj = q.o or q.t, kill = q.k == true, have = {}, each = {}, share = {} }
+        s.have[name], s.each[name], s.share[name] = q.h, q.ob, q.p
+        if q.s and q.s > (s.group or 1) then s.group = q.s end
         if name == me then s.name, s.zone, s.level, s.goal, s.obj, s.kill = q.t, q.z, q.l, q.g, q.o or q.t, q.k == true end
         singles[id] = s
       end
@@ -775,7 +831,9 @@ function Q:Detail(x)
     end
     -- By how far apart, your step counting as the first when you are not on it.
     if my == nil then
-      tips[1] = x.zone ~= "" and L.Q_ANS_PICKUP:format(x.zone, x.steps[1]) or L.Q_ANS_PICKUP_HERE:format(x.steps[1])
+      local sharer = self:Sharer(x)
+      tips[1] = sharer and L.Q_ANS_CAN_SHARE:format(ns.Short(sharer))
+        or x.zone ~= "" and L.Q_ANS_PICKUP:format(x.zone, x.steps[1]) or L.Q_ANS_PICKUP_HERE:format(x.steps[1])
     end
     if my and my >= n then
       for _, name in ipairs(x.others) do
@@ -802,11 +860,17 @@ function Q:Detail(x)
     local my = x.have[me]
     d.line = L.Q_ZONE_LEVEL:format(x.zone, x.level)
     d.type = x.kill and L.Q_KILL or L.Q_COLLECT
-    -- Where everyone stands: you first, then the others.
+    if x.group then d.type = d.type .. "  ·  " .. L.Q_GROUP:format(x.group) end
+    -- Where everyone stands: you first, then the others (each objective's count where their addon sends it, U370).
     local names = {}
     for name in pairs(x.have) do names[#names + 1] = name end
-    for _, name in ipairs(first(names)) do d.rows[#d.rows + 1] = { name = name, have = x.have[name], goal = x.goal } end
-    if my == nil then
+    for _, name in ipairs(first(names)) do
+      d.rows[#d.rows + 1] = { name = name, have = x.have[name], goal = x.goal, each = x.each and x.each[name] or nil }
+    end
+    local sharer = my == nil and self:Sharer(x)
+    if sharer then
+      tips[1] = L.Q_ANS_CAN_SHARE:format(ns.Short(sharer))
+    elseif my == nil then
       tips[1] = x.zone ~= "" and L.TIP_Q_PICKUP:format(x.zone, nameList(x.others)) or L.TIP_Q_PICKUP_HERE:format(nameList(x.others))
     elseif my >= x.goal then
       for _, name in ipairs(x.others) do
@@ -825,6 +889,26 @@ function Q:Detail(x)
   end
   for i = #tips, self.ANSWER_MAX + 1, -1 do tips[i] = nil end
   return d
+end
+
+-- Each objective's count in words, "Gnoll Paw 1/4  ·  Riverpaw Gnoll 6/8 (tick)", or nil (none sent: an older addon, or
+-- one objective, where the bar and its count say it; U370).
+function Q.ObjectivesText(each)
+  if type(each) ~= "table" or #each < 2 then return nil end
+  local out = {}
+  for i, o in ipairs(each) do out[i] = (o[1] >= o[2] and L.Q_OBJ_DONE or L.Q_OBJ):format(o[3], o[1], o[2]) end
+  return table.concat(out, "  ·  ")
+end
+
+-- Who can share x with me (U371): the first by name of the others online who have it (a chain: its first step) and whose
+-- addon says the game lets it be shared; nil when none (an older addon says nothing).
+function Q:Sharer(x)
+  local f = F:Current()
+  if not f then return nil end
+  for _, name in ipairs(x.others) do
+    if x.share and x.share[name] and ns.Hero:Online(f, name) then return name end
+  end
+  return nil
 end
 
 -- A quest giver's spot from Questie while it runs (U267): { x, y (0-100), map, by } or nil. Read for this session only,
@@ -904,6 +988,85 @@ function Q:MapPlan(x)
 end
 
 ---------------------------------------------------------------------------
+-- On your quest here too (U372, the owner's grilling of 5 Dec 2026, SPEC §5): the others online, not in my group, in my
+-- zone now (their state's zone), on a quest of mine (a chain: steps at most one apart; theirs not finished). From what
+-- the addons share already: no message of its own. Not inside an instance, not a dungeon's quest (done in the run),
+-- not one I have finished. The tracker's quests line shows the first; a toast tells each once a session.
+---------------------------------------------------------------------------
+-- { { x (the item), names (you first: none; by name), step (my step for a chain, or nil) } }, most names first.
+function Q:Nearby(f)
+  local out = {}
+  if not f or IsInInstance() then return out end
+  local here = GetZoneText and GetZoneText()
+  if type(here) ~= "string" or secret(here) or here == "" then return out end
+  local me, grouped = ns.Me(), {}
+  for _, name in ipairs(ns.Clears:GroupHeroes(f)) do grouped[name] = true end
+  local function near(name)
+    local h = f.heroes and f.heroes[name]
+    return h and type(h.zone) == "string" and not secret(h.zone) and h.zone == here and not grouped[name] and ns.Hero:Online(f, name)
+  end
+  -- Nobody here: no quest list (it is most of a tracker redraw, the stutter of 15 Nov 2026; the line is on for everyone).
+  local any = false
+  for name in pairs(f.heroes or NONE) do if name ~= me and near(name) then any = true break end end
+  if not any then return out end
+  for _, x in ipairs(self:Items(f)) do
+    -- (A chain at a dungeon's quest is left out too: done in the run, the release review of 6 Dec 2026.)
+    local step = x.chain and x.ids[(x.at[me] or 0) + 1]
+    if x.together and not x.dungeon and not (step and ns.QuestLists:IsDungeonQuest(step)) and not Q.Finished(x, me) then
+      local names = {}
+      for _, name in ipairs(x.others) do
+        local on = near(name)
+        if on and x.chain then
+          local a, b = x.at[me] or 0, x.at[name] or 0
+          on = b < #x.steps and math.abs(a - b) <= 1
+        elseif on then
+          on = (x.have[name] or 0) < (x.goal or math.huge) -- (theirs done: on the way to hand it in)
+        end
+        if on then names[#names + 1] = name end
+      end
+      if #names > 0 then out[#out + 1] = { x = x, names = names, step = x.chain and (x.at[me] or 0) + 1 or nil } end
+    end
+  end
+  table.sort(out, function(a, b)
+    if #a.names ~= #b.names then return #a.names > #b.names end
+    return a.x.name < b.x.name
+  end)
+  return out
+end
+
+-- What the toast and the tracker call it: a chain by the step I am on.
+function Q.NearName(e) return e.step and e.x.steps[e.step] or e.x.name end
+
+-- A toast for each new one, once per quest and Adventurer a session; never in combat (asked again after it).
+Q.nearSeen = {}
+function Q:NearbyCheck()
+  local f = F:Current()
+  if not f or InCombatLockdown() or not ns.Settings:ToastOn("company") then return end
+  for _, e in ipairs(self:Nearby(f)) do
+    local new = {}
+    for _, name in ipairs(e.names) do
+      local k = e.x.id .. "|" .. name
+      if not self.nearSeen[k] then self.nearSeen[k] = true; new[#new + 1] = name end
+    end
+    if #new > 0 then
+      local text = L.NEAR_TEXT
+      if e.step then
+        local me, same = ns.Me(), true
+        for _, name in ipairs(new) do same = same and e.x.at[name] == e.x.at[me] end
+        if same then text = (#new == 1 and L.NEAR_SAME or L.NEAR_SAME_N):format(e.step)
+        elseif #new == 1 then text = ((e.x.at[new[1]] or 0) > (e.x.at[me] or 0) and L.NEAR_AHEAD or L.NEAR_BEHIND):format(ns.Short(new[1])) end
+      end
+      ns:Toast("company", (#new == 1 and L.NEAR_TOAST or L.NEAR_TOAST_N):format(nameList(new), Q.NearName(e)), text, "quests",
+        { quick = { L.COMPANY_INVITE, function() ns.Together:Invite(new) end } })
+    end
+  end
+end
+local function nearSoon() ns.Hero:Soon("nearby", 3, function() Q:NearbyCheck() end) end
+ns:On("HEROES", nearSoon)
+ns:RegisterEvent("ZONE_CHANGED_NEW_AREA", nearSoon)
+ns:RegisterEvent("PLAYER_REGEN_ENABLED", nearSoon)
+
+---------------------------------------------------------------------------
 -- Ask to group up
 ---------------------------------------------------------------------------
 -- Asks are answered in the inbox with Join / Not now (GRPA); Join makes the asker's addon invite you.
@@ -927,7 +1090,8 @@ function Q:AskGroup(x)
   local to = online(x.others)
   if #to == 0 then to = online(x.joiners) end
   if #to == 0 then ns:Toast(nil, L.ASK_GROUP, L.ASK_NOBODY_ONLINE) return end
-  for _, name in ipairs(to) do Comm:Send(name, "GRPQ", { fid = f.id, q = x.name }) end
+  local share = not x.mine and x.share or NONE
+  for _, name in ipairs(to) do Comm:Send(name, "GRPQ", { fid = f.id, q = x.name, share = share[name] or nil }) end
   ns:Toast(nil, L.REQUEST_SENT, (#to == 1 and L.ASKED_GROUP_1 or L.ASKED_GROUP_N):format(nameList(to), x.name))
 end
 
@@ -953,13 +1117,14 @@ Comm:On("GRPQ", function(sender, d)
   if not f or f ~= F:Current() or not f.members[sender] or type(d.q) ~= "string" then return end
   Q.asks[sender] = { q = d.q, t = time() }
   -- Part of the game (U279): an ask on the book's banner with Yes and No, as the other asks (§10.7); in the book the
-  -- asks wait on the Quests page.
+  -- asks wait on the Quests page. (U371: "and share it" when the asker lacks it and my addon said I can share it.)
   local asked = Q.asks[sender]
-  local popup = ns.GameWays and ns.GameWays:Popup(nil, L.GROUP_ASKED, L.GROUP_ASKED_TEXT:format(ns.Short(sender), d.q), "quests",
+  local text = (d.share == true and L.GROUP_ASKED_SHARE_TEXT or L.GROUP_ASKED_TEXT):format(ns.Short(sender), d.q)
+  local popup = ns.GameWays and ns.GameWays:Popup(nil, L.GROUP_ASKED, text, "quests",
     { icon = ns.ICONS.bn_group, actions = { { L.YES, function() Q:Answer(sender, true) end }, { L.NO, function() Q:Answer(sender, false) end } },
       still = function() return Q.asks[sender] == asked end })
-  if not popup then ns:Toast(nil, L.GROUP_ASKED, L.GROUP_ASKED_TEXT:format(ns.Short(sender), d.q)) end
-  ns:Print(L.GROUP_ASKED_TEXT:format(ns.Short(sender), d.q), true)
+  if not popup then ns:Toast(nil, L.GROUP_ASKED, text) end
+  ns:Print(text, true)
   ns:Fire("HEROES")
 end)
 
@@ -1035,18 +1200,52 @@ local function npcGUID()
   end
 end
 
+-- The quests an NPC offers in its list (the gossip window, or the old greeting window), read each time it opens. One
+-- it already offered before a hand-in does not follow from that quest: anyone could take it.
+local function offered()
+  local ids = {}
+  local G = C_GossipInfo
+  local ok, list = pcall(function() return G and G.GetAvailableQuests and G.GetAvailableQuests() end)
+  for _, q in ipairs(ok and type(list) == "table" and list or NONE) do
+    local id = type(q) == "table" and tonumber(q.questID)
+    if id then ids[id] = true end
+  end
+  if GetNumAvailableQuests and GetAvailableQuestInfo then
+    local okN, n = pcall(GetNumAvailableQuests)
+    for i = 1, okN and tonumber(n) or 0 do
+      local okI, _, _, _, _, id = pcall(GetAvailableQuestInfo, i) -- (retail: isTrivial, frequency, isRepeatable, isLegendary, questID)
+      id = okI and tonumber(id)
+      if id then ids[id] = true end
+    end
+  end
+  Q.offered = { npc = npcGUID(), ids = ids }
+end
+ns:RegisterEvent("GOSSIP_SHOW", offered)
+ns:RegisterEvent("QUEST_GREETING", offered)
+-- The list as it was when the hand-in window opened: the NPC's list may show again, with what the hand-in brought,
+-- before the game says the quest was handed in.
+ns:RegisterEvent("QUEST_COMPLETE", function() Q.handing = Q.offered end)
+
 ns:RegisterEvent("QUEST_TURNED_IN", function(_, questID)
-  if tonumber(questID) then Q.turnedIn = { id = tonumber(questID), at = GetTime(), npc = npcGUID() } end
+  if tonumber(questID) then
+    local npc, o = npcGUID(), Q.handing or Q.offered
+    Q.handing = nil
+    Q.turnedIn = { id = tonumber(questID), at = GetTime(), npc = npc, before = o and npc and o.npc == npc and o.ids or NONE }
+  end
   Q:Soon()
 end)
 
+-- Quest id taken (or offered) from the NPC just handed a quest, within a minute: the next step, unless it was on offer
+-- before the hand-in.
+local function follows(id)
+  local t, npc = Q.turnedIn, npcGUID()
+  return id and id ~= 0 and t and t.id ~= id and npc and t.npc == npc and GetTime() - t.at <= Q.LINK_WITHIN
+    and not t.before[id]
+end
+
 ns:RegisterEvent("QUEST_ACCEPTED", function(_, a, b)
   local id = tonumber(b) or tonumber(a) -- Classic: (log index, questID); retail: (questID)
-  local t = Q.turnedIn
-  local npc = npcGUID()
-  if id and t and t.id ~= id and npc and t.npc == npc and GetTime() - t.at <= Q.LINK_WITHIN then
-    Q:AddLink(t.id, id)
-  end
+  if follows(id) then Q:AddLink(Q.turnedIn.id, id) end
   Q:Soon()
 end)
 
@@ -1054,10 +1253,7 @@ end)
 -- of a chain is often offered at once and taken later).
 ns:RegisterEvent("QUEST_DETAIL", function()
   local id = GetQuestID and tonumber(GetQuestID())
-  local t, npc = Q.turnedIn, npcGUID()
-  if id and id ~= 0 and t and t.id ~= id and npc and t.npc == npc and GetTime() - t.at <= Q.LINK_WITHIN then
-    Q:AddLink(t.id, id)
-  end
+  if follows(id) then Q:AddLink(Q.turnedIn.id, id) end
 end)
 
 function Q:Soon()

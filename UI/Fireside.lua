@@ -29,7 +29,7 @@ local Fs = ns.Fireside
 -- its options, in a panel just its size rising from the bar: GW wide (WIDE: its own width) and GH high (TALL more),
 -- PAD round it. (Till then one mat, 800 by 330, the games' 560 x 232 in its middle. H: its height, which the first
 -- scale is still reckoned by, so the words keep their sizes.)
-local FU = { SPIN = 0.035, SWAY = 3, CLOSE = 10, W = 800, H = 330, BAR_H = 112, BAR_FOLD = 60, GW = 560, GH = 232,
+local FU = { SPIN = 0.035, SWAY = 6, CLOSE = 10, W = 800, H = 330, BAR_H = 112, BAR_FOLD = 60, GW = 560, GH = 232,
   views = {}, intro = {}, shownEnd = {} }
 FU.PAD = { x = 22, top = 12, bottom = 14 }
 FU.WIDE = { dice = 480, rps = 480, ttt = 460, four = 490, vs = 460, lobby = 380 }
@@ -126,6 +126,13 @@ local function txt(parent, size, color, font, justify)
   local fs = UI.Text(parent, size, nil, font or "body", justify)
   fs:SetTextColor(unpack(FU.Ink(color or INK)))
   return fs
+end
+-- A link on the mat (Read about, Earlier questions, Read more, Back): the book's link is in the page's ink, dark on the
+-- dark mat (the check of 4 Dec 2026: none of them could be seen); the mat's light ink, after the theme's own painter.
+local function matLink(parent, label, onClick)
+  local b = UI.TextButton(parent, label, onClick, "link")
+  Theme:Register(function() b.text:SetTextColor(unpack(FU.Ink(INK))) end)
+  return b
 end
 -- A text drawn smaller to fit the hide's tight places: at the type scale's step at or under size, 11 at least (the
 -- style guide's five sizes, 28 Nov 2026 evening).
@@ -988,9 +995,10 @@ end
 
 local CAMERA_LABEL = { circle = "FS_CAMERA_CIRCLING", still = "FS_CAMERA_STILL", off = "FS_CAMERA_OFF" }
 -- The camera faces where you sat facing (the fire) and sways slowly from side to side, SWAY seconds at SPIN from the
--- middle to each side (about 20 degrees), and back to the middle when it stops (the owner after the check of 28 Nov
--- 2026 15:28: circling round you swung the fire across the screen; "as if someone is ... staring into the middle";
--- the game turns the camera only round your own character: picked "Face the fire, slow sway"). Settings' "circle".
+-- middle to each side (about 40 degrees; 20 until the owner, 3 Dec 2026: "Should spin longer before it resets"),
+-- and back to the middle when it stops (the owner after the check of 28 Nov 2026 15:28: circling round you swung the
+-- fire across the screen; "as if someone is ... staring into the middle"; the game turns the camera only round your
+-- own character: picked "Face the fire, slow sway"). Settings' "circle".
 -- How far left of the middle the sway is now, in seconds of turning.
 function FU:SwayOffset()
   local s = self.sway
@@ -1953,6 +1961,12 @@ function FU:Draw_ttt(g)
   end
 end
 
+-- Lore Forever on a question's subject; its window is the interface's, so the interface is not faded.
+local function readLore(s)
+  if ns.OtherAddons:LoreCommand() then FU:Unfade() end
+  ns.OtherAddons:LoreAbout(s)
+end
+
 -- The Lore quiz: a question, four answers, its time a ring draining round a flame.
 function FU:Draw_quiz(g)
   local v = self:View("quiz", function(v)
@@ -1993,21 +2007,44 @@ function FU:Draw_quiz(g)
       s.n = txt(s, 13, INK, "body"); s.n:SetPoint("LEFT", s.face, "RIGHT", 3, 0)
       v.scores[k] = s
     end
-    v.lore = UI.TextButton(v, "", function()
+    v.lore = matLink(v, "", function()
       local cg = v.g
       local q = cg and cg.qs[cg.qi]
-      if not q then return end
-      if ns.OtherAddons:LoreCommand() then FU:Unfade() end -- (its window is the interface's: not faded)
-      ns.OtherAddons:LoreAbout(q.s)
-    end, "link")
+      if q then readLore(q.s) end
+    end)
     v.lore:SetPoint("BOTTOMLEFT", 0, 2)
     v.next = UI.TextButton(v, L.FS_Q_NEXT, function() Fs:Next(Fs.cur) end, "primary")
     v.next:SetPoint("BOTTOMRIGHT")
+    -- The round's questions to look back on (the owner, 3 Dec 2026: "Lore Forever link for each question to be able to
+    -- backtrack"; picked "A list on the card"): each one asked so far, its answer and Read more in Lore Forever, over
+    -- the question while it is open; the next question closes it. The rows are made here, never during play.
+    v.listBtn = matLink(v, L.FS_Q_EARLIER, function() v.listing = true; if v.g then FU:Draw_quiz(v.g) end end)
+    v.list = UI.Scroll(v)
+    v.list:SetPoint("TOPLEFT", 0, -FU.TOP); v.list:SetPoint("BOTTOMRIGHT", 0, 28)
+    v.list.child:SetWidth(v.w - 12)
+    v.rows = {}
+    for i = 1, 10 do
+      local r = CreateFrame("Frame", nil, v.list.child)
+      r.q = txt(r, 13, INK, "body", "LEFT"); r.q:SetPoint("TOPLEFT"); r.q:SetWidth(v.w - 16); r.q:SetWordWrap(true)
+      r.a = txt(r, 13, AMBER, "body", "LEFT"); r.a:SetPoint("TOPLEFT", r.q, "BOTTOMLEFT", 14, -4)
+      r.more = matLink(r, L.FS_Q_MORE, function() if r.s then readLore(r.s) end end)
+      r.more:SetPoint("LEFT", r.a, "RIGHT", 14, 0)
+      v.rows[i] = r
+    end
+    -- Back to the question, or once the round is over to its win.
+    v.back = matLink(v, L.FS_Q_BACK, function()
+      local cg = v.g
+      v.listing = nil
+      if not cg then return end
+      if cg.state == "done" and Fs.cur == cg then FU:Won(cg) else FU:Draw_quiz(cg) end
+    end)
+    v.back:SetPoint("BOTTOMLEFT", 0, 2)
   end)
   self:ShowView("quiz")
   local me = ns.Me()
   local q, o = g.qs[g.qi], g.o[g.qi]
   local fresh = v.g ~= g or v.qi ~= g.qi
+  if fresh then v.listing = nil end
   v.g, v.qi = g, g.qi
   setTitle(v, L.FS_G_QUIZ, L.FS_Q_HEAD:format(g.zone == "*" and L.FS_Q_GENERAL or g.zone, g.qi, #g.qs))
   v.timer:Turn(g.state == "play" and g.phase == "ask", g.qAt, Fs.QTIME)
@@ -2070,6 +2107,43 @@ function FU:Draw_quiz(g)
   if shown then v.lore:SetLabel(L.FS_LORE_ABOUT:format(q.s)) end
   v.next:SetShown(shown and host and g.state == "play")
   v.next:SetLabel(g.qi < #g.qs and L.FS_Q_NEXT or L.FS_Q_END)
+  -- The questions so far (k): the one asked now too once its answer shows.
+  local k = math.min(#v.rows, g.qi - ((shown or g.state == "done") and 0 or 1))
+  local listing = v.listing and k > 0
+  v.list:SetShown(listing); v.back:SetShown(listing)
+  for _, x in ipairs({ v.band, v.q, v.timer }) do x:SetShown(not listing) end
+  for _, b in ipairs(v.ans) do b:SetShown(not listing) end
+  if listing then
+    for _, s in ipairs(v.scores) do s:Hide() end
+    v.lore:Hide(); v.next:Hide(); v.listBtn:Hide()
+    say(v, L.FS_Q_LIST_SAY)
+    local y = 0
+    for i, r in ipairs(v.rows) do
+      local item = i <= k and g.qs[i] or nil
+      r:SetShown(item ~= nil)
+      if item then
+        r.s = item.s
+        r.q:SetText(L.FS_Q_ROW:format(i, item.q)); r.a:SetText(item.a[1])
+        r:ClearAllPoints(); r:SetPoint("TOPLEFT", 0, -y)
+        r:SetSize(v.w - 16, r.q:GetStringHeight() + 24)
+        y = y + r:GetHeight() + 8
+      end
+    end
+    v.list:SetContentHeight(y)
+    return
+  end
+  -- Earlier questions: at the foot's left while one is asked, after Read about once its answer shows (where it fits
+  -- before Next).
+  local earlier = k > (shown and 1 or 0)
+  v.listBtn:ClearAllPoints()
+  if shown then
+    v.listBtn:SetPoint("LEFT", v.lore, "RIGHT", 16, 0)
+    local room = v.w - (v.next:IsShown() and v.next:GetWidth() + 16 or 0)
+    earlier = earlier and v.lore:GetWidth() + 16 + v.listBtn:GetWidth() <= room
+  else
+    v.listBtn:SetPoint("BOTTOMLEFT", 0, 2)
+  end
+  v.listBtn:SetShown(earlier)
 end
 
 ---------------------------------------------------------------------------
@@ -2490,6 +2564,13 @@ function FU:Won(g)
     end, "primary")
     -- (Other games: the panel folds back into the bar.)
     v.other = UI.TextButton(v, L.FS_OTHER, function() FU:HideWon(); Fs.cur, FU.picked = nil, nil; FU:Refresh("lobby") end)
+    -- The Lore quiz's questions with their answers and Read more (3 Dec 2026), on its card; Back comes here again.
+    v.qlist = matLink(v, L.FS_Q_ALL, function()
+      local cg, qv = FU.won, FU.views.quiz
+      FU:HideWon()
+      if cg and qv then qv.listing = true; FU:Draw_quiz(cg) end
+    end)
+    v.qlist:SetPoint("BOTTOM", 0, 32)
   end)
   self.won = g
   FU.Lower(v, "won")
@@ -2513,6 +2594,7 @@ function FU:Won(g)
   v.chip:SetText((g.winner and not solo and Fs:Counts(g)) and (has(ws, me) and L.FS_NOTCH_YOU
     or L.FS_NOTCH:format(ns.Quests.NameList(others))) or "")
   local playing = has(g.p, me)
+  v.qlist:SetShown(g.game == "quiz")
   v.again:SetShown(playing)
   v.again:ClearAllPoints(); v.other:ClearAllPoints()
   if playing then
