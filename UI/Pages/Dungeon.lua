@@ -39,6 +39,7 @@ local READY_TEX = "Interface\\RaidFrame\\ReadyCheck-Ready"
 local CLASS_ICON = "|TInterface\\Icons\\INV_Misc_Book_09:16:16|t" -- (a tome, as class trainers give)
 -- A reward's name in its quality's colour where that reads on every page (rare and up); the others in ink.
 local QUALITY = { [3] = "0070DD", [4] = "A335EE", [5] = "FF8000" }
+DP.QUALITY = QUALITY
 
 -- Each Adventurer's step on q's chain (U266): the first step they have not done, once they have started it (a step done
 -- or in their log), you too. { [k] = { names } }, and who is on the quest or its chain.
@@ -418,6 +419,9 @@ local function buildCard(pf, width)
     return r
   end)
   c.faces = UI.Faces(C, 18)
+  -- An attunement's Track (U374, §4.6): pins its next step first on the tracker; again: Stop tracking.
+  c.track = UI.TextButton(C, L.ATT_TRACK, function() if c.q and c.q.att then ns.QuestLists:Track(c.q.att.key) end end, "primary", 12)
+  UI.Tooltip(c.track, L.ATT_TRACK_TIP)
   c.map = UI.TextButton(C, L.DG_WAYPOINT, function() if c.q then showOnMap(c.q, c.k, c.it) end end, "primary", 12)
   UI.Tooltip(c.map, L.DQ_CARD_MAP_TIP)
   -- The run's card (U369): the answer, a numbered stop each, one Show on map with every stop.
@@ -483,6 +487,8 @@ end
 local function fillCard(pf, f, q, k, who, inside)
   local QL, me, c = ns.QuestLists, ns.Me(), pf.card
   local s = UI.Stack(pf.cscroll.child)
+  -- (An attunement's row has no start of its own: its card is its next step's, the last once all are done; U374.)
+  if q.att and not k and #q.steps > 0 then k = nextStep(q) or #q.steps end
   local x = k and q.steps and q.steps[k]
   local it = x or q
   local st = it.start or {}
@@ -566,6 +572,13 @@ local function fillCard(pf, f, q, k, who, inside)
   end
   c.items:HideFrom(nItems + 1)
   c.faces:SetShown(c.heads[5]:IsShown())
+  -- Track: your attunement or key with steps not finished yet (QL:TrackLabel).
+  local track = QL:TrackLabel(f, q.att, who)
+  c.track:SetShown(track ~= nil)
+  if track then
+    c.track:SetLabel(track)
+    s:Skip(8); s:Place(c.track, c.track:GetHeight(), 4)
+  end
   -- Show on map where the book has no map for it (no art for the zone in this game, or in combat till it ends).
   c.map:SetShown(can and mh == 0)
   if c.map:IsShown() then s:Skip(8); s:Place(c.map, c.map:GetHeight(), 8) end
@@ -662,8 +675,6 @@ local function build(pf)
   pf.showWho = UI.TextButton(pf.rings, "", function() pf.whoOpen = not pf.whoOpen; W:Refresh() end, "link", 12)
   pf.showWho:SetPoint("RIGHT", -2, 0)
   pf.readyRows = UI.Pool(function() return readyRow(pf, R, width) end)
-  pf.raidNone = UI.SketchLine(R, width, "EmptySince")
-  pf.raidNone:SetText(L.DG_RAID_NONE)
 
   -- Quests: the list on the left, the card on the right.
   pf.qscroll = UI.Scroll(pf.left)
@@ -673,6 +684,8 @@ local function build(pf)
   pf.whoNote = UI.TextButton(Q, "", function() pf.who = nil; W:Refresh() end, "link", 12)
   pf.secs = {}
   for i = 1, #DP.GROUPS do pf.secs[i] = UI.SectionHeader(Q, width) end
+  -- Its attunements and keys first (U374): "Attunement" with the raid's icon, "Key" with the key's.
+  pf.attHead = UI.SectionHeader(Q, width)
   -- Class quests (the owner, 14 Nov 2026): yours, and the other Adventurers' classes' with the tick.
   pf.classHead = UI.SectionHeader(Q, width)
   pf.classAll = UI.LabeledCheck(Q, width, L.DQ_CLASS_ALL, L.DQ_CLASS_ALL_TIP,
@@ -767,9 +780,10 @@ local function refreshLeft(pf, f, key, ctx)
     s:Place(pf.cleared, pf.cleared:GetStringHeight(), 6)
   end
   pf.lscroll:SetContentHeight(s.y + 8)
-  -- The foot: Find group (not while watching, nor for a later dungeon, nor on your own: U241), Waypoint where the
-  -- entrance is known.
-  pf.group:SetShown(not ctx.watching and not ctx.solo and not later)
+  -- The foot: Find group (not while watching, nor for a later dungeon, nor on your own: U241, nor for a raid not open
+  -- for you: U373), Waypoint where the entrance is known.
+  pf.group:SetShown(not ctx.watching and not ctx.solo and not later
+    and (not ns.Raid(ns.BaseKey(key)) or ns.Endgame:OpenFor(f, ns.BaseKey(key), ctx.me)))
   local e = DP.Entrance(key)
   pf.way:SetShown(e ~= nil)
   pf.wayTip = e and L.DG_WAY_TIP:format(L.DQ_AT:format(e.zone, e.x, e.y))
@@ -899,9 +913,12 @@ local function refreshQuests(pf, f, key)
     pf.whoNote:SetLabel(L.RD_SHOWING:format(ns.Short(who)))
     r:Place(pf.whoNote, pf.whoNote:GetHeight(), 4)
   end
-  pf.none:SetShown(g == nil)
-  if not g then
-    pf.none:SetText(ns.DUNGEON_QUESTS[ns.BaseKey(key)] and L.DQ_OTHER_SIDE_LONG or L.DQ_NO_LIST_LONG)
+  -- Its attunements and keys (U374): first, each a row like a chain's.
+  local atts = QL:AttuneRows(f, key, who)
+  local raid = ns.Raid(ns.BaseKey(key)) ~= nil
+  pf.none:SetShown(g == nil and #atts == 0)
+  if pf.none:IsShown() then
+    pf.none:SetText(ns.DUNGEON_QUESTS[ns.BaseKey(key)] and L.DQ_OTHER_SIDE_LONG or raid and L.DQ_NO_LIST_RAID or L.DQ_NO_LIST_LONG)
     r:Skip(6)
     r:Place(pf.none, pf.none.h, 8)
   end
@@ -932,15 +949,19 @@ local function refreshQuests(pf, f, key)
       lead = x.mine and L.DQ_CLASS_QUEST:format(cls) or L.DQ_CLASS_FOR:format(cls, table.concat(names, ", ")) }
   end
   -- The run (U369): a first row, picked when Quests opens on its own.
-  local run = g and QL:Run(f, key, who)
+  local run = g and not raid and QL:Run(f, key, who) -- (The run is a dungeon's way there: a raid's quests start inside)
   local runE = run and { q = { id = "run", name = L.DG_RUN, status = "no", start = {}, others = {} }, who = who, run = run,
     sec = 0, last = run.mode == "hand" and L.DG_RUN_HAND_ROW:format(run.hand) or nil }
   if runE then table.insert(list, 1, runE) end
-  -- The pick: kept while its quest is listed; else The run, else the next quest. Auto: at its next step, its chain open.
+  for i, q in ipairs(atts) do table.insert(list, i, { q = q, who = who, att = true }) end
+  -- The pick: kept while its quest is listed; else The run, else the next quest, else its attunement. Auto: at its next
+  -- step, its chain open.
   local picked
   for _, e in ipairs(list) do if pf.pick and e.q.id == pf.pick.id then picked = e end end
   if not picked then
-    local q = runE and runE.q or nextQ or (list[1] and list[1].q)
+    local att
+    for _, e in ipairs(list) do if e.att and not att and e.q.status ~= "done" then att = e.q end end
+    local q = runE and runE.q or nextQ or att or (list[1] and list[1].q)
     for _, e in ipairs(list) do if e.q == q then picked = e end end
     pf.pick = picked and { id = picked.q.id, auto = true } or nil
   end
@@ -964,6 +985,12 @@ local function refreshQuests(pf, f, key)
     if e.q == nextQ then DP.MarkNext(p.icon, e.q.status) end
     if e.run and p.icon:SetTexture(DP.RUN_ICON) == false then p.icon:SetTexture(DP.NEXT_ICON) end -- (a client without it)
   end
+  pf.attHead:SetShown(#atts > 0)
+  if #atts > 0 then
+    local key1 = atts[1].att.kind == "raid"
+    heading(pf.attHead, ("|T%s:16:16|t"):format(ns.ICONS[key1 and "raids" or "bn_locked"]), key1 and L.DG_ATT_HEAD or L.DG_KEY_HEAD)
+  end
+  for _, e in ipairs(list) do if e.att then place(e) end end
   if runE then place(runE) end
   for i, grp in ipairs(DP.GROUPS) do
     pf.secs[i]:SetShown(#secs[i] > 0)
@@ -983,7 +1010,7 @@ local function refreshQuests(pf, f, key)
   c.name:SetShown(on); c.map:SetShown(on)
   if not on or picked.run then
     for i = 1, #CARD_PARTS do c.heads[i]:Hide(); c.texts[i]:Hide() end
-    c.line:Hide(); c.faces:Hide(); c.items:HideFrom(1); c.map:Hide()
+    c.line:Hide(); c.faces:Hide(); c.items:HideFrom(1); c.map:Hide(); c.track:Hide()
     if c.mapCard then c.mapCard:Hide() end
     c.q = nil
   end
@@ -998,10 +1025,9 @@ local function refresh(pf, ctx)
   if not f or not key or not ns.Dungeon(key) then return end
   DP.key = key
   if pf.who and not f.members[pf.who] then pf.who = nil end
-  -- A raid has no quest list: no tabs, its page alone.
+  -- A raid has the same two tabs, The raid and Quests (U374).
   local raid = ns.Raid(ns.BaseKey(key)) ~= nil
-  if raid then pf.tab = "dungeon" end
-  pf.tabs:SetShown(not raid)
+  pf.tabs.buttons[1].label = raid and L.DG_TAB_RAID or L.DG_TAB_DUNGEON
   pf.tabs:Refresh()
   local quests = pf.tab == "quests"
   pf.lscroll:SetShown(not quests); pf.rscroll:SetShown(not quests)
@@ -1030,9 +1056,6 @@ local function refresh(pf, ctx)
   refreshRoom(pf, f, ctx.me, r, x ~= nil and x.n == ns.Journey:CurrentIndex(f) and x.key or nil)
   if later then pf.readyHead:Hide(); pf.rings:Hide(); pf.pickLine:Hide(); pf.readyRows:HideFrom(1)
   else refreshReady(pf, f, key, ctx, r) end
-  -- A raid: no quest list, so no Quests tab; where its attunements are, not an empty page.
-  pf.raidNone:SetShown(raid)
-  if raid then r:Skip(6); r:Place(pf.raidNone, pf.raidNone.h, 8) end
   pf.rscroll:SetContentHeight(r.y + 8)
   pf.art:Fit(r.y)
 end

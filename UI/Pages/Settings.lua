@@ -110,6 +110,13 @@ local function column(pf, parent, width)
     return f
   end
   function c:Skip(n) self.cur.y = self.cur.y + n end
+  -- A frame of its own on the section's next lines, refreshed with the controls (Where it lives' parts, U377).
+  function c:Put(f)
+    local sec = self.cur
+    f:SetParent(sec.body); f:ClearAllPoints(); f:SetPoint("TOPLEFT", 0, -sec.y)
+    pf.controls[#pf.controls + 1] = f
+    sec.y = sec.y + f:GetHeight()
+  end
   -- A small heading inside a section (the toasts' three groups, U86). With get and set, a tick before it that turns
   -- the whole group on or off (U116), in line with the ticks under it. At the rows' size in ink: its small capitals
   -- were the smallest words on the sheet (the check of 29 Nov 2026, shots 278, 283, 301).
@@ -199,32 +206,27 @@ local function build(pf)
   local THEMES = { journal = L.THEME_JOURNAL, night = L.THEME_NIGHT, faction = L.THEME_FACTION }
   -- The book, In the game and Help and commands take turns, as the right page's sections do (the owner, 21 Nov 2026:
   -- Where it lives made The book too tall for the page). Full screen is the header's button only (U301).
-  left:Head("book", L.SET_BOOK, nil, { group = "left", sum = function() return THEMES[Settings:Get("theme")] or "" end })
+  -- (In the game opens first, the book folded: the owner's pick of 7 Dec 2026, U377.)
+  left:Head("book", L.SET_BOOK, nil, { group = "left", folded = true, sum = function() return THEMES[Settings:Get("theme")] or "" end })
   left:Row(L.THEME, dropdown(Lp, { { L.THEME_JOURNAL, "journal" }, { L.THEME_NIGHT, "night" }, { L.THEME_FACTION, "faction" } }, "theme"), L.THEME_HINT)
   left:Row(L.WINDOW, dropdown(Lp, { { L.WINDOW_BOOK, "book" }, { L.WINDOW_FRAME, "frame" } }, "window"), L.WINDOW_HINT)
   left:Row(L.SOUNDS, UI.Checkbox(Lp, check("sounds")), L.SOUNDS_HINT)
   left:Row(L.REDUCE_EFFECTS, UI.Checkbox(Lp, check("reduce")), L.REDUCE_EFFECTS_HINT)
-  -- In the game (U301): what changes the game's own windows, in one group. Where it lives (U277, SPEC §10.1): the book
-  -- alone or Part of the game, and the game's places one by one, faded while it lives in the book (redrawn: the ticks
-  -- fade or not with the choice); then the quest log's marks (U268) and the tracker under the game's (not faded).
-  local LIVES = {}
-  for _, o in ipairs(ns.Lives.OPTIONS) do LIVES[o[2]] = o[1] end
-  left:Head("ingame", L.SET_INGAME, nil, { group = "left", folded = true, sum = function() return LIVES[Settings:Get("lives")] or "" end })
-  note("lives")
-  -- Setup's and the sheet's two buttons (a 150-wide box cut the long name, found after the check of 22 Nov 2026 17:52).
-  pf.lives = UI.Choice(Lp, ns.Lives.OPTIONS, function() return Settings:Get("lives") end,
+  -- In the game (U301): what changes the game's own windows, in one group. Where it lives (U277, SPEC §10.1), part by
+  -- part (U377, the owner, 7 Dec 2026: "parts, not a mode"): the two choices tick every part or none, then each window's
+  -- tick with its parts (the quest log's marks among them, U268), none ever faded.
+  left:Head("ingame", L.SET_INGAME, nil, { group = "left", sum = function() return Settings:GameSum() end })
+  note("button:livesGame"); note("button:livesBook")
+  -- The two choices by their short names, on the label's line (the parts under them leave no room for the long ones).
+  pf.lives = UI.Choice(Lp, { { L.LIVES_SUM_ALL, "game" }, { L.LIVES_SUM_NONE, "book" } }, function() return Settings:LivesPick() end,
     function(v) Settings:SetLives(v); W:Refresh() end, width)
-  left:Row(L.LIVES, pf.lives, L.LIVES_HINT, true)
-  local places = {}
-  for _, k in ipairs(Settings.GAME_PLACES) do
-    note("place:" .. k)
-    places[#places + 1] = { L["LIVES_" .. k:upper()], function() return Settings.data.gamePlaces[k] ~= false end,
-      function(v) Settings:SetGamePlace(k, v) end, key = k }
+  left:Row(L.LIVES, pf.lives, L.LIVES_HINT)
+  for _, g in ipairs(Settings.GAME_GROUPS) do
+    note(g.setting or "place:" .. g.key)
+    for _, k in ipairs(g.parts and #g.parts > 1 and g.parts or {}) do note("part:" .. k) end
   end
-  pf.places = {}
-  for key, f in pairs(left:Grid(places)) do pf.places[key] = f end
-  left:Skip(2)
-  left:Tick(L.SET_QLOG, check("questLog"), function(v) Settings:Set("questLog", v) end, L.SET_QLOG_HINT)
+  pf.parts = ns.Lives.Parts(Lp, width, function() W:Refresh() end)
+  left:Put(pf.parts)
   -- By the fire (U333; the owner, 27 Nov 2026): how the campfire screen opens, whether the interface fades and the camera
   -- (the hide's size is its own grip since U337). (Messages takes turns since: one heading more and the left page needed
   -- scrolling.)
@@ -504,8 +506,6 @@ local function refresh(pf)
   pf.toastPlace:Refresh()
   local on = Settings:Get("tracker") and true or false
   for _, f in ipairs(pf.trackerParts) do UI.Dim(f, on and 1 or 0.45) end -- (its words read while off: 2.2 to 1 at 0.45, the check of 28 Nov 2026 16:32)
-  local game = Settings:Get("lives") == "game"
-  for _, f in pairs(pf.places) do UI.Dim(f, game and 1 or 0.45) end
   pf.layout()
 end
 

@@ -26,7 +26,7 @@ function G:Finish()
   self.after = nil
   ns.Window:ShowPage(after)
   -- Then, once: Show me around? (UI/Walkthrough.lua); else What's New, which waited for the guide (UI/News.lua).
-  C_Timer.After(0.4, function() if not ns.Walkthrough:OfferOnce() then ns.News:ShowIfDue() end end)
+  ns.After(0.4, function() if not ns.Walkthrough:OfferOnce() then ns.News:ShowIfDue() end end)
 end
 
 -- The settings the guide offers, back to their defaults.
@@ -36,7 +36,7 @@ function G:Defaults()
   Settings:SetTrackerMode("always")
   Settings:SetToastMode("all")
   -- Where it lives was its own pick (step 1): kept, and the tracker docked with Part of the game (SPEC §10.1).
-  if Settings:Get("lives") == "game" then Settings:Set("trackerDock", true) end
+  if Settings:LivesPick() == "game" then Settings:Set("trackerDock", true) end
 end
 
 local THEME_ART = { journal = 1, night = 9 }
@@ -81,11 +81,17 @@ local function build(pf)
   local b0 = pf.body[1]
   local ask = UI.Text(b0, 15, "ink", "title")
   ask:SetPoint("TOPLEFT"); ask:SetText(L.LIVES_ASK)
-  pf.lives = UI.Choice(b0, ns.Lives.OPTIONS, function() return Settings:Get("lives") end, function(v) Settings:SetLives(v) end, width)
+  pf.lives = UI.Choice(b0, ns.Lives.OPTIONS, function() return Settings:LivesPick() end, function(v) Settings:SetLives(v) end, width)
   pf.lives:SetPoint("TOPLEFT", 0, -26)
   ns.Lives.Fit(pf.lives, width)
   pf.controls[#pf.controls + 1] = pf.lives
-  pf.livesTexts = select(2, ns.Lives.Under(pf.lives, b0, width, 26))
+  -- Every part under the first option's words, to untick (U377).
+  pf.livesTexts = select(2, ns.Lives.Under(pf.lives, b0, width, 26, function(y)
+    pf.parts = ns.Lives.Parts(b0, width, function() pf.lives:Refresh() end)
+    pf.parts:SetPoint("TOPLEFT", 0, -y)
+    return y + pf.parts:GetHeight()
+  end))
+  pf.controls[#pf.controls + 1] = pf.parts
 
   -- Step 2: the theme as picture tiles (the book changes at once), the window (Book or Frame, U335), and how to size
   -- the book.

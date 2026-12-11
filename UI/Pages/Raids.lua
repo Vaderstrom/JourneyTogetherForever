@@ -1,6 +1,7 @@
--- Raids (SPEC §2, M18): the Endgame after the journey. Left: each classic raid as a card with its picture, who is
--- attuned, your boss progress and Find group. Right: the chosen raid's bosses with how many Heroes have killed each,
--- and its attunement per Hero. In the sidebar once the Endgame is open (Fellowship/Endgame.lua).
+-- Raids (SPEC §2, M18): the classic raids. Left: each as a card with its picture, who is attuned, your boss progress
+-- and Find group; one not open for you greyed, its ribbon saying why (U373). Right: the chosen raid's bosses with how
+-- many Heroes have killed each, and its attunement per Hero. In the sidebar once a raid is open for you
+-- (Fellowship/Endgame.lua), or from the start with Settings → Raids page: Show all.
 local _, ns = ...
 local L = ns.L
 local UI = ns.UI
@@ -37,22 +38,22 @@ end
 -- "40-player raid".
 local function size(r) return L.RAID_SIZE:format(r[4]) end
 
--- A raid's card in words (the book's card and the quest log's Raids tab, U278): { open, done, state (the ribbon),
--- info (who is attuned, and your bosses once it is open) }.
+-- A raid's card in words: { open (for me, U373), done, state (the ribbon), info (who is attuned, and your bosses once
+-- it is open) }.
 function ns.RaidLines(f, r, me)
   local J, key = ns.Journey, r[1]
   local counted, who, cleared = J:Counted(f), J:ClearedBy(f, key), 0
   for _, name in ipairs(counted) do if who[name] then cleared = cleared + 1 end end -- (of the counted only: no Friends)
-  -- Not open yet (a date Blizzard announced, or the journey not complete: Settings → Raids page: Show all, U165):
-  -- the date or "After the journey" instead of progress, and no Find group.
-  local open = E:Open(f) and ns.IsOpen(key, f)
+  -- Not open for you yet (U373): why, "Attunement from level 55", "Opens at level 60", or its date, instead of
+  -- progress, and no Find group. Open before your journey is done: "Open for you".
+  local open = E:OpenFor(f, key, me)
   local st = E:AttuneStatus(f, r)
   local att = not r[5] and L.RAID_NO_ATTUNE
     or (#st.attuned > 0 and L.RAID_ATTUNED:format(names(st.attuned, me)) or L.RAID_NOBODY_ATTUNED)
   local n, of = ns.Clears:Progress(f, key, me)
   return { open = open, done = J:Cleared(f, key),
-    state = open and L.RAID_CLEARED_BY:format(cleared, #counted)
-      or countdown(key, f, true) or (not E:Open(f) and L.SUB_RAIDS) or L.RAID_OPENS:format(ns.OpensText(key)),
+    state = open and (E:DoneFor(f, me) and L.RAID_CLEARED_BY:format(cleared, #counted) or L.RAID_OPEN_FOR_YOU)
+      or E:Why(f, r, me) or countdown(key, f, true),
     -- (Not open yet: the ribbon says when; the right page has the date.)
     info = open and (att .. "\n" .. (of == 1 and L.RAID_YOU_BOSS or L.RAID_YOU_BOSSES):format(n, of)) or att }
 end
@@ -156,13 +157,20 @@ local function refresh(pf, ctx)
   -- with no raid open yet: each opens on its day (the check of 26 Nov 2026, #87: "open now" over locked cards).)
   local any = false
   for _, r in ipairs(ns.RAIDS) do any = any or ns.IsOpen(r[1], f) end
-  local help = not ns.Endgame:Open(f) and L.RAIDS_HELP_EARLY or any and L.RAIDS_HELP or L.RAIDS_HELP_SOON
+  local help = not E:DoneFor(f, me) and L.RAIDS_HELP_EARLY or any and L.RAIDS_HELP or L.RAIDS_HELP_SOON
   pf.help:SetText(help:format(f.rules.minHeroes))
   s:Place(pf.help, pf.help:GetStringHeight(), 10)
-  -- The chosen raid, kept while the book is used (pf.sel is cleared each time a page opens).
-  pf.raid = pf.raid or ns.RAIDS[1][1]
+  -- The chosen raid, kept while the book is used (pf.sel is cleared each time a page opens): first the one a toast
+  -- opened it at ("raids#ony"), else the first open for you (U373).
+  if ns.Window.tab then pf.raid = ns.Window.tab; ns.Window.tab = nil end
+  pf.raid = pf.raid or E:FirstOpen(f, me) or ns.RAIDS[1][1]
+  -- The raids open for you first (the check of 8 Dec 2026, shot 167: "1 open for you" sat under the fold, below two
+  -- greyed ones), each group in the game's order.
+  local order, later = {}, {}
+  for _, r in ipairs(ns.RAIDS) do table.insert(E:OpenFor(f, r[1], me) and order or later, r) end
+  for _, r in ipairs(later) do order[#order + 1] = r end
   local chosen
-  for i, r in ipairs(ns.RAIDS) do
+  for i, r in ipairs(order) do
     local c = pf.cards:Get(i)
     if not c then break end
     local key = r[1]
@@ -175,6 +183,7 @@ local function refresh(pf, ctx)
     c.pic.tex:SetShown(ok)
     local rl = ns.RaidLines(f, r, me)
     local open = rl.open
+    c.pic.tex:SetDesaturated(not open) -- (greyed: not open for you, U373)
     c.mark:SetMark(not open and "locked" or (rl.done and "cleared" or "open"))
     c.state:SetText(rl.state)
     c:SetSelected(key == pf.raid) -- (the book's chosen card: #88, a thin line under the picture went unseen)
@@ -233,5 +242,12 @@ local function refresh(pf, ctx)
   pf.art:Fit(r.y)
 end
 
+-- "1 open for you" before your journey is done (U373); "After the journey" once it is.
 ns.Pages:Register({ id = "raids", label = L.NAV_RAIDS, build = build, refresh = refresh,
-  title = function() return L.TITLE_RAIDS, L.SUB_RAIDS end })
+  title = function(ctx)
+    local f = ctx and ctx.f
+    if not f or E:DoneFor(f, ctx.me) then return L.TITLE_RAIDS, L.SUB_RAIDS end
+    local n = 0
+    for _, r in ipairs(ns.RAIDS) do if E:OpenFor(f, r[1], ctx.me) then n = n + 1 end end
+    return L.TITLE_RAIDS, n == 0 and L.RAIDS_OPEN_NONE or L.RAIDS_OPEN_N:format(n)
+  end })

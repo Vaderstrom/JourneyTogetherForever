@@ -39,8 +39,11 @@ function P:Context()
   if ns.Dev and ns.Dev.tourney and ctx.inFellow then ctx.tActive = true end
   -- Watching another character's fellowship (Fellowship/Watch.lua): read-only, no rank.
   -- (The walkthrough's sample keeps your rank there, so its pages show as they will for you.)
+  -- (A fellowship you are a Friend of, U378: everything a Friend can do there.)
   if ns.Watch and ns.Watch.rendering and ns.Watch.demo and ctx.inFellow then
     ctx.demo, ctx.tActive = true, false
+  elseif ns.Watch and ns.Watch.rendering and ns.Watch.friend and ctx.inFellow then
+    ctx.visiting = true
   elseif ns.Watch and ns.Watch.rendering and ctx.inFellow then
     ctx.watching, ctx.watchAs = true, ns.Watch.as
     ctx.isLeader, ctx.canAdmin, ctx.tActive = false, false, false
@@ -48,9 +51,12 @@ function P:Context()
   return ctx
 end
 
--- Raids in the sidebar: once the journey is complete (Fellowship/Endgame.lua), or from the start when Settings →
--- Raids page says Show all (U165, the owner, 9 Nov 2026: "Same options for Raids").
-local function raidsShown(f) return f and ns.Endgame and (ns.Endgame:Open(f) or ns.Settings:Get("raidsShow") == "all") end
+-- Raids in the sidebar: once the journey is complete or a raid is open for you (U373, Fellowship/Endgame.lua), or
+-- from the start when Settings → Raids page says Show all (U165, the owner, 9 Nov 2026: "Same options for Raids").
+local function raidsShown(ctx)
+  local f, E = ctx.f, ns.Endgame
+  return f and E and (E:Open(f) or E:FirstOpen(f, ctx.me) or ns.Settings:Get("raidsShow") == "all")
+end
 
 -- Sidebar groups for ctx (empty outside a fellowship).
 function P:Nav(ctx)
@@ -60,7 +66,7 @@ function P:Nav(ctx)
   -- ... even if it's a solo journey").
   if ctx.solo then
     local journey = { "chapter", "dungeons", "quests", "chronicle", "rules" }
-    if raidsShown(ctx.f) then table.insert(journey, 3, "raids") end
+    if raidsShown(ctx) then table.insert(journey, 3, "raids") end
     return { { label = L.NAV_JOURNEY, items = journey },
       { label = L.NAV_FELLOWSHIP, items = { "welcome" }, labels = { welcome = L.NAV_FIND } },
       { label = L.NAV_ADMIN_GROUP, items = { "admin" } } }
@@ -69,7 +75,7 @@ function P:Nav(ctx)
   -- Gatherings, answered and planned as that character (the owner after the check of 28 Nov 2026).
   if ctx.watching then
     local journey = { "overview", "chapter", "dungeons", "chronicle" }
-    if raidsShown(ctx.f) then table.insert(journey, 4, "raids") end
+    if raidsShown(ctx) then table.insert(journey, 4, "raids") end
     return { { label = L.NAV_JOURNEY, items = journey }, { label = L.NAV_FELLOWSHIP, items = { "heroes", "gatherings", "rules" } } }
   end
   local fellowship = { "heroes", "crafting", "gatherings" } -- (Crafting: U276)
@@ -79,7 +85,7 @@ function P:Nav(ctx)
   fellowship[#fellowship + 1] = "rules"
   -- Every dungeon to browse (U157); Raids as raidsShown says.
   local journey = { "overview", "chapter", "dungeons", "quests", "chronicle" }
-  if raidsShown(ctx.f) then table.insert(journey, 4, "raids") end
+  if raidsShown(ctx) then table.insert(journey, 4, "raids") end
   local nav = {
     { label = L.NAV_JOURNEY, items = journey },
     { label = L.NAV_FELLOWSHIP, items = fellowship },
@@ -174,6 +180,8 @@ function P:Header(ctx)
     return L.ADDON_NAME, faction or ""
   end
   local ch = ctx.chapter
+  -- (Own pace, U375: your own chapter, no floor or cap.)
+  if ch and ctx.f and ns.Journey:OwnPace(ctx.f) then return ctx.name, L.CHIP_OWN:format(ch.n, ch.of) end
   if ch then return ctx.name, L.CHIP_CHAPTER:format(ch.n, ch.of, ch.floor, ch.cap) end
   return ctx.name, L.JOURNEY_COMPLETE
 end

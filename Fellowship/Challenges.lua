@@ -529,7 +529,7 @@ function C:Fell()
   local zone = (GetRealZoneText and GetRealZoneText()) or (GetZoneText and GetZoneText())
   zone = nameOk(zone) and zone or nil
   local foe, player = self:Foe()
-  C_Timer.After(self.RECAP_WAIT, function()
+  ns.After(self.RECAP_WAIT, function()
     local rf, rp = C.Recap()
     if rf then foe, player = rf, rp end
     if F:Current() ~= f then return end

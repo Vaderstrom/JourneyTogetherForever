@@ -42,6 +42,9 @@ function WT:Fellowship()
   return self.fid and F:Get(self.fid) or nil
 end
 
+-- The book draws another character (watching an alt's fellowship), not you: not the sample, nor one you are a Friend of.
+function WT:AsOther() return self.rendering and not self.demo and not self.friend end
+
 -- Asks every Companion of f but the watched character (that is you, not playing it) who can answer.
 function WT:Ask(key, f)
   self.pending[f.id] = true
@@ -69,10 +72,22 @@ function WT:Open(key)
   local c = ns.db.characters[key]
   local f = c and F:Get(c.fellowshipId)
   if not f or f.disbanded or not f.members[key] or key == ns.Me() then return false end
-  self.fid, self.as, self.active = f.id, key, true
+  self.fid, self.as, self.active, self.friend = f.id, key, true, nil
   self:Poll(f.id)
   ns.Window.page = "overview"
   ns.Window:Open("overview")
+  return true
+end
+
+-- My fellowships (U378, SPEC §1.2): the book turns to the fellowship you are a Friend of, drawn as you; its pages and
+-- buttons act on it (F:Current), everything else stays on your own. Ends as watching does (Back to your own, closing
+-- the book, a link from the game's windows).
+function WT:OpenFriend(page)
+  local f = F:FriendOf()
+  if not f then return false end
+  self.fid, self.as, self.active, self.friend, self.demo = f.id, nil, true, true, nil
+  ns.Window.page = page or "overview"
+  ns.Window:Open(page or "overview")
   return true
 end
 
@@ -237,10 +252,26 @@ Comm:On("WATCHS", function(sender, d)
   if ns.Window then ns.Window:RefreshSoon() end
 end)
 
+-- A chapter the fellowship you are a Friend of opens: the same small toast (U378, SPEC §1.2).
+local friendCh = {}
+local function friendChapter()
+  local f = F:FriendOf()
+  -- (Not in Own pace: its chapter there would be your own as a Friend, not the fellowship's; the release review of 3.2.0.)
+  if not f or J:OwnPace(f) then return end
+  local now, was = J:CurrentIndex(f), friendCh[f.id]
+  friendCh[f.id] = now
+  if was and now > was then
+    local ch = f.journey.chapters[now]
+    ns:Toast(nil, f.name, ch and L.WATCH_TOAST_TEXT:format(J.Roman(now), ch.name) or L.BN_JOURNEY_DONE)
+  end
+end
+ns:On("FELLOWSHIP", friendChapter)
+ns:On("HEROES", friendChapter)
+
 ns:On("LOGIN", function()
-  C_Timer.After(20, function() WT:Poll() end)
-  C_Timer.NewTicker(WT.POLL, function() WT:Poll() end)
-  C_Timer.NewTicker(WT.LIVE, function()
+  ns.After(20, function() WT:Poll() end)
+  ns.NewTicker(WT.POLL, function() WT:Poll() end)
+  ns.NewTicker(WT.LIVE, function()
     if WT.active and WT.fid and ns.Window and ns.Window:IsOpen() then WT:Poll(WT.fid) end
   end)
 end)

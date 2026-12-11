@@ -233,7 +233,7 @@ local function chalNumber(parent, w, onDown, onUp, getText, getNote)
   return f
 end
 
-local STYLE_ART = { relaxed = 3, together = 1, strict = 13 }   -- chapter pictures on the style tiles
+local STYLE_ART = { relaxed = 3, together = 1, strict = 13, own = 7 }   -- chapter pictures on the style tiles
 local PRESET_ART = { forever = 1, classic = 3, short = 5, long = 9, scratch = 12 }
 
 local function styleName(key) return ns.Rules.StyleName(key) end
@@ -253,7 +253,8 @@ function C.LevelKinds(r)
   local out = {}
   for lvl = floor - 4, cap + 5 do
     local kind = "over"
-    if lvl < floor - r.floorTol then kind = "below"
+    if r.ownPace then kind = "ready" -- (Own pace: every level is fine, U375)
+    elseif lvl < floor - r.floorTol then kind = "below"
     elseif lvl < floor or (lvl > cap and lvl <= cap + r.capTol) then kind = "slack"
     elseif lvl <= cap then kind = "ready"
     elseif r.runXp and lvl <= cap + r.capTol + r.runXpMax then kind = "runs" end
@@ -270,7 +271,11 @@ function C:Review()
   local R, r = ns.Rules, self.rules
   local clear = r.clearMode == "all" and L.REVIEW_CLEAR_ALL or (r.clearMode == "one" and L.REVIEW_CLEAR_ONE or L.REVIEW_CLEAR_N:format(r.clearN))
   local runs = not r.runXp and L.REVIEW_RUNXP_OFF or (r.runXpMax == 1 and L.REVIEW_RUNXP_1 or L.REVIEW_RUNXP_N:format(r.runXpMax))
-  local rows = {
+  local rows = r.ownPace and { -- (Own pace, U375: no floor, cap or clear rule)
+    { L.REVIEW_K_PACE, L.STYLE_OWN },
+    { L.REVIEW_K_RUN, L.REVIEW_RUN_V:format(r.minHeroes) },
+    { L.REVIEW_K_AWAY, r.awayNever and L.REVIEW_AWAY_NEVER or L.REVIEW_AWAY_V:format(r.awayDays) },
+  } or {
     { L.REVIEW_K_FLOOR, r.floorTol > 0 and L.REVIEW_SLACK_FLOOR:format(r.floorTol) or L.REVIEW_SLACK_NONE },
     { L.REVIEW_K_CAP, r.capTol > 0 and L.REVIEW_CAP:format(r.capTol) or L.REVIEW_CAP_NONE },
     { L.REVIEW_K_CAPFIRST, r.capFirst and L.ON or L.OFF },
@@ -533,11 +538,14 @@ local function build(pf)
   pf.stylePick = UI.Text(s2, 15, "ink", "title")
   pf.stylePick:SetPoint("TOPLEFT"); pf.stylePick:SetText(L.STYLE_PICK)
   pf.styles = {}
+  -- (Four since Own pace, U375: as high together as the three were, like the journeys' five.)
+  local nStyles = #ns.Rules.STYLE_ORDER
+  local styleH = math.floor((3 * STYLE_H + 2 * 6 - (nStyles - 1) * 6) / nStyles)
   for i, key in ipairs(ns.Rules.STYLE_ORDER) do
-    local tile = UI.PictureTile(s2, width, STYLE_H, function(tex, w, h) ns.Pages:SetChapterArt(tex, STYLE_ART[key], w, h, 0.5) end,
+    local tile = UI.PictureTile(s2, width, styleH, function(tex, w, h) ns.Pages:SetChapterArt(tex, STYLE_ART[key], w, h, 0.5) end,
       function() C.rules = ns.Rules.WithStyle(C.rules, key); W:Refresh() end, nil, true)
     tile:Set(L["STYLE_" .. key:upper()], L["STYLE_" .. key:upper() .. "_TEXT"])
-    tile:SetPoint("TOPLEFT", 0, -(26 + (i - 1) * (STYLE_H + 6)))
+    tile:SetPoint("TOPLEFT", 0, -(26 + (i - 1) * (styleH + 6)))
     tile.key = key
     -- The strip along the top, like the journey tiles' chapters: the levels of the example chapter.
     tile.cells = {}
@@ -908,6 +916,11 @@ local function refresh(pf)
   pf.rulesLeft:SetShown(fine); pf.rulesRight:SetShown(fine)
   if key == "style" and not fine then
     pf.styleName:SetText(styleName(style))
+    -- Own pace (U375): no levels to compare, what it means in words instead.
+    local own = C.rules.ownPace == true
+    pf.styleExample:SetShown(not own)
+    for _, cell in ipairs(pf.levelCells) do cell:SetShown(not own) end
+    pf.styleSummary:ClearAllPoints(); pf.styleSummary:SetPoint("TOPLEFT", 0, own and -84 or -190)
     local used = {}
     for k, lv in ipairs(C.LevelKinds(C.rules)) do
       used[lv.kind] = true
@@ -923,14 +936,14 @@ local function refresh(pf)
     -- The key names only the kinds this strip has (Together showed Slack with no slack cell: the check of 26 Nov 2026).
     local i = 0
     for _, item in ipairs(pf.levelKey) do
-      item:SetShown(used[item.kind] == true)
+      item:SetShown(used[item.kind] == true and not own)
       if used[item.kind] then
         item:ClearAllPoints(); item:SetPoint("TOPLEFT", (i % 3) * width / 3, -(138 + math.floor(i / 3) * 20))
         item.sw:SetColorTexture(Theme:RGBA(KIND_COLOR[item.kind], 0.95))
         i = i + 1
       end
     end
-    pf.styleSummary:SetText(ns.Rules.Summary(C.rules))
+    pf.styleSummary:SetText(own and L.STYLE_OWN_LONG or ns.Rules.Summary(C.rules))
   end
   if fine then pf.form:Refresh() end
 

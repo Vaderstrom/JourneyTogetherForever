@@ -30,9 +30,10 @@ FS.Now = now -- (the deeds' clock, for the Discord board)
 ---------------------------------------------------------------------------
 -- Kept for the fellowship you are in now, like the tallies: they start again in another one (kept for the character
 -- for good, a fall in the first fellowship kept them from ever being first to fall in the next; code review of
--- 1 Nov 2026).
+-- 1 Nov 2026). Your own fellowship's, never the one you are a Friend of (U378: its pass wiped them; the release review
+-- of 3.2.0).
 function FS:Mine()
-  local f = F:Current()
+  local f = F:Home()
   local fid, d = f and f.id or nil, ns.char.deeds
   if type(d) ~= "table" or d.fid ~= fid then d = { fid = fid }; ns.char.deeds = d end
   return d
@@ -52,7 +53,7 @@ end
 
 -- The tallies count in the fellowship you are in now (they start again in another one).
 function FS:Count(kind)
-  local f = F:Current()
+  local f = F:Home()
   if not f then return end
   local t = ns.char.tally
   if type(t) ~= "table" or t.fid ~= f.id then t = { fid = f.id }; ns.char.tally = t end
@@ -86,7 +87,7 @@ end
 
 -- The tally for f, with what my History holds counted already (before anything new is added to it).
 function FS:RunsSeen(f)
-  if not f or f ~= F:Current() then return nil end
+  if not f or f ~= F:Home() then return nil end -- (your own fellowship's tally only, U378)
   local t = ns.char.tally
   if type(t) ~= "table" or t.fid ~= f.id then t = { fid = f.id }; ns.char.tally = t end
   if t.runs == nil then t.runs = self:HistoryRuns(f, ns.Me()) end
@@ -126,6 +127,8 @@ end
 -- What goes with my state: my deeds, and my tallies in this fellowship.
 function FS:State()
   local f, t = F:Current(), ns.char and ns.char.tally
+  -- (Not to the fellowship you are a Friend of: a Friend is never in its firsts, and its copies keep what they have.)
+  if f ~= F:Home() then return nil, nil end
   local tally = (f and type(t) == "table" and t.fid == f.id) and { falls = t.falls, quests = t.quests, runs = t.runs } or nil
   local deeds = {}
   for k, v in pairs(self:Mine()) do if KNOWN[k] then deeds[k] = v end end -- (not the fellowship's id)
@@ -334,7 +337,7 @@ end
 
 ns:On("LOGIN", function()
   FS.money = GetMoney and GetMoney() or 0
-  C_Timer.After(8, function()
+  ns.After(8, function()
     FS:CheckGear(); FS:CheckMount(); FS:CheckPvP(); FS:CheckProfessions()
     FS:Check()
   end)

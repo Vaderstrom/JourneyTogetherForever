@@ -84,7 +84,7 @@ end
 C.asked = {}
 local function waited()
   local left = C.due - GetTime()
-  if left > 0 then return C_Timer.After(left, waited) end
+  if left > 0 then return ns.After(left, waited) end
   C.due = nil
   ns:Fire("ITEMS")
 end
@@ -92,7 +92,7 @@ local function requestItem(id)
   if C.asked[id] or not (C_Item and C_Item.RequestLoadItemDataByID) then return end
   C.asked[id] = GetTime()
   C_Item.RequestLoadItemDataByID(id)
-  if not C.due then C_Timer.After(C.LOAD_WAIT, waited) end
+  if not C.due then ns.After(C.LOAD_WAIT, waited) end
   C.due = GetTime() + C.LOAD_WAIT
 end
 -- True while the game may still send id's name.
@@ -569,9 +569,11 @@ local function keep(line, list)
   own(f)
   ns:Fire("HEROES", nil, "crafts")
   -- (Sent a moment later: several recipes learned in a row go once.)
+  -- (To each fellowship of mine, U378.)
   Hr:Soon("craftSend", C.SEND_AFTER, function()
-    local g = F:Current()
-    if playing(g) then own(g); send(g, Hr:Reachable(g), ns.Self()) end
+    F:EachMine(nil, function(g)
+      if playing(g) then own(g); send(g, Hr:Reachable(g), ns.Self()) end
+    end)
   end)
 end
 

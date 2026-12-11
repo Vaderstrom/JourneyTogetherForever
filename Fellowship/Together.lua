@@ -53,7 +53,7 @@ function T:SetCompany(on)
   local was = self.company ~= nil
   if self.companyTimer then self.companyTimer:Cancel(); self.companyTimer = nil end
   self.company = on and time() or nil
-  if on then self.companyTimer = C_Timer.NewTimer(self.COMPANY_FOR, function() T.companyTimer = nil; T:SetCompany(false) end) end
+  if on then self.companyTimer = ns.NewTimer(self.COMPANY_FOR, function() T.companyTimer = nil; T:SetCompany(false) end) end
   if was ~= on then Hr:SendState(); if ns.Tracker then ns.Tracker:Refresh() end end
   return on
 end
@@ -292,6 +292,30 @@ local function dungeonLine(f, x, st, fl, waiting)
   return L.TODO_NOTHING, "find"
 end
 
+-- Own pace (U375): the others counted who still need a dungeon (online first, then by name), and those online. Not
+-- who started past its chapter: they never owe it.
+function T:StillNeed(f, key)
+  local who, me, need, on, p = J:ClearedBy(f, key), ns.Me(), {}, {}, f.journey.place[key]
+  for _, name in ipairs(J:Counted(f)) do
+    local from = tonumber(f.members[name].from) or 1
+    if name ~= me and not who[name] and not (p and from > p.ch) then need[#need + 1] = name end
+  end
+  table.sort(need, function(a, b)
+    local oa, ob = Hr:Online(f, a), Hr:Online(f, b)
+    if oa ~= ob then return oa end
+    return a < b
+  end)
+  for _, name in ipairs(need) do if Hr:Online(f, name) then on[#on + 1] = name end end
+  return need, on
+end
+-- A dungeon row's line in Own pace when others still need it: who, and Invite while one of them is online (the owner's
+-- picks of 6 Dec 2026: names beside their faces, "and 2 more"; Invite only when online). Returns line, action, short.
+local function ownLine(st, need, on, action)
+  local names = ns.Quests.NameList(need, 2) -- (who is online: their faces, and Invite)
+  if st == "cleared" then return L.TODO_OWN_CLEARED:format(names), #on > 0 and "invite" or nil, L.TODO_OWN_CLEARED_N:format(#need) end
+  return L.TODO_OWN_NEED:format(names), #on > 0 and "invite" or action, L.TODO_OWN_NEED_N:format(#need)
+end
+
 -- Your To do for chapter n, in order: the new Leader's first steps (the current chapter only), reach the floor, the
 -- chapter's dungeons (the suggested order), the cap when it holds the chapter (U227) and its Required milestones, steps
 -- for later dungeons still open (U136), and under If you like the next chapter's dungeons that may be run now and the
@@ -311,7 +335,7 @@ function T:ToDo(f, n, noLater)
   local fl, lvl = J:FloorLevel(f, ch), Hr:Level(f, me)
   -- (A Friend of the fellowship never counts for the floor, SPEC §1.1; a floor of level 1, the Prologue's, is always
   -- reached: no line for it, U236. Nor once you are at one the chapter before held, J:FloorHeld: its last step.)
-  if fl > 1 and not f.solo and not F:IsFriend(f, me) and not (lvl >= fl and J:FloorHeld(f, n)) then
+  if fl > 1 and not J:NoCap(f) and not F:IsFriend(f, me) and not (lvl >= fl and J:FloorHeld(f, n)) then
     local it = { kind = "floor", text = L.TODO_FLOOR:format(fl), done = lvl >= fl }
     -- Your estimate on the line in the current chapter (U232: the waiting box that said it went).
     if now and not it.done then
@@ -325,13 +349,18 @@ function T:ToDo(f, n, noLater)
   for _, x in ipairs(J:ChapterList(f, n)) do
     local st = J:DungeonState(f, n, x)
     local line, action, wait, short = dungeonLine(f, x, st, fl, now and not J:Unlocked(f))
+    local need, on
+    if J:OwnPace(f) and not x.early then
+      need, on = self:StillNeed(f, x.key)
+      if #need > 0 then line, action, short = ownLine(st, need, on, action) end
+    end
     local it = { kind = x.early and "early" or "dungeon", x = x, state = st, line = line, action = action, wait = wait,
-      short = short, done = st == "cleared", you = J:ClearedBy(f, x.key)[me] ~= nil }
+      short = short, done = st == "cleared", you = J:ClearedBy(f, x.key)[me] ~= nil, need = need, on = on }
     if x.early then early[#early + 1] = it else items[#items + 1] = it end
   end
   -- The cap, whenever it holds the chapter (U227): Everyone to the cap first, or no Required dungeons (J:GoalDone).
   -- How many are there only in the current chapter (today's levels say nothing of a chapter already complete).
-  if not f.solo and not F:IsFriend(f, me) and J:CapHolds(f, n) then
+  if not J:NoCap(f) and not F:IsFriend(f, me) and J:CapHolds(f, n) then
     local there, of = J:AtCap(f, ch)
     items[#items + 1] = { kind = "cap", done = lvl >= ch.cap,
       text = now and of > 1 and L.TODO_CAP_N:format(ch.cap, there, of) or L.TODO_CAP:format(ch.cap) }
@@ -349,7 +378,7 @@ function T:ToDo(f, n, noLater)
   end
   -- The milestones (SPEC §2; the owner, 9 Nov 2026): Required ones hold the chapter, Optional ones are goals.
   for _, m in ipairs(ns.Milestones:List(f, n)) do
-    local it = { kind = "milestone", m = m, req = m.req, done = ns.Milestones:Progress(f, m).done }
+    local it = { kind = "milestone", m = m, req = m.req, done = ns.Milestones:Done(f, m) }
     if m.req then items[#items + 1] = it else early[#early + 1] = it end
   end
   if not noLater then
@@ -387,14 +416,14 @@ function T:Focus(f)
   local function page(x) return { key = x.key, text = L.FOCUS_LINK_DUNGEON } end
   -- Viewing another character's fellowship (Fellowship/Watch.lua) is read only: its Leader's first steps are no to-do
   -- of yours there (the owner's pick after the check of 29 Nov 2026, suggestion 6; shot 252 gave Altara's).
-  local viewing = ns.Watch.rendering and not ns.Watch.demo
+  local viewing = ns.Watch:AsOther()
   for _, it in ipairs(items) do
     if it.kind == "start" and not it.done and not viewing then
       return { head = it.text, why = L.FOCUS_START_WHY, button = { kind = "page", page = it.page } }
     end
   end
   local below = J:Below(f, ch.n)
-  if not F:IsFriend(f, me) and Hr:Level(f, me) < J:FloorLevel(f, ch) then
+  if not J:NoCap(f) and not F:IsFriend(f, me) and Hr:Level(f, me) < J:FloorLevel(f, ch) then
     local others = {}
     for _, name in ipairs(below) do if name ~= me then others[#others + 1] = name end end
     local why = self.HowFar(f, me, J:FloorLevel(f, ch), true)
@@ -414,9 +443,18 @@ function T:Focus(f)
       if not pick or (pick.you and not it.you) then pick = it end
     end
   end
+  -- Own pace (U375): your next dungeon, who else still needs it, and Invite those of them online.
+  if pick and pick.need and #pick.need > 0 then
+    local name, need, on = pick.x.d[2], pick.need, pick.on
+    local why = L.FOCUS_OWN_WHY .. " " .. (#need == 1 and L.FOCUS_OWN_NEED_1 or L.FOCUS_OWN_NEED_N):format(ns.Quests.NameList(need, 3))
+    if #on > 0 then why = why .. " " .. (#on == 1 and L.FOCUS_ONLINE_1 or L.FOCUS_ONLINE_N):format(ns.Quests.NameList(on, 3)) end
+    local b = #on > 0 and { kind = "invite", names = on } or { kind = pick.action == "ready" and "ready" or "find", key = pick.x.key }
+    return { head = (pick.action == "ready" and #on == 0 and L.FOCUS_READY or L.FOCUS_RUN):format(name), why = why, button = b,
+      link = page(pick.x), named = need }
+  end
   if pick then
     -- (One you cleared: its line already names who still needs it.)
-    local name, need = pick.x.d[2], not pick.you and needLine(f, pick.x.key)
+    local name, need = pick.x.d[2], not pick.you and not J:OwnPace(f) and needLine(f, pick.x.key)
     local why = need and (pick.line .. " " .. need) or pick.line
     if pick.action == "ready" then
       return { head = L.FOCUS_READY:format(name), why = why, button = { kind = "ready", key = pick.x.key }, link = page(pick.x) }
@@ -455,10 +493,23 @@ T.FOR_JOURNEY = 3
 function T:ForJourney(f)
   local QL, M, me = ns.QuestLists, ns.Milestones, ns.Me()
   local plan, out, have = QL:Plan(f, me), {}, {}
-  local function add(text, key, id) -- (a quest, or a line, once: two quests after one chain share its step's line)
-    if #out < self.FOR_JOURNEY and not have[text] and not (id and have[id]) then out[#out + 1] = { text = text, key = key, id = id } end
+  -- (A quest, or a line, once: two quests after one chain share its step's line; a step an attunement shares with a
+  -- dungeon quest's chain, Dragonkin Menace, once too: step.)
+  local function add(text, key, id, k, step)
+    if #out < self.FOR_JOURNEY and not have[text] and not (id and have[id]) and not (step and have[step]) then
+      out[#out + 1] = { text = text, key = key, id = id, k = k }
+    end
     have[text] = true
     if id then have[id] = true end
+    if step then have[step] = true end
+  end
+  -- An attunement's or key's next step (U374): "Onyxia's Lair: Dragonkin Menace · <where>"; it opens on its page.
+  local atts = QL:AttuneNext(f, me)
+  local function att(e)
+    local s = e.step
+    local where = s.status == "log" and L.TRACK_J_IN_LOG or (next(s.start) and QL.WhereText(s.start))
+    local text = where and L.TRACK_J_ATT:format(e.a.name, s.name, where) or L.TRACK_J_ATT_BARE:format(e.a.name, s.name)
+    add(text, e.place, e.id, e.k, s.id)
   end
   local function line(r)
     local q = r.q
@@ -471,15 +522,23 @@ function T:ForJourney(f)
     return L.TRACK_J_RUN:format(q.name, d and d[2] or r.key)
   end
   local function rows(part, under) -- (not one that opens later, r.at: nothing to do yet)
-    for _, r in ipairs(part) do if not r.at and (not r.started) == (not under) then add(line(r), r.key, r.q.id) end end
+    for _, r in ipairs(part) do
+      if not r.at and (not r.started) == (not under) then add(line(r), r.key, r.q.id, nil, r.step and r.step.id) end
+    end
   end
-  -- First what is done and waits to be handed in, its dungeon cleared already (a quest on two lists once).
+  -- A tracked attunement first of all (Track, §4.6); then what is done and waits to be handed in, its dungeon cleared
+  -- already (a quest on two lists once).
+  if atts[1] and atts[1].tracked then att(atts[1]) end
   for _, r in ipairs(QL:HandIns(f, me)) do add(line(r), r.key, r.q.id) end
   rows(plan.first, true)
   for _, m in ipairs(M:List(f, J:CurrentIndex(f))) do
     if m.kind == "quest" and not M:HeroDone(f, m, me) then add(L.TRACK_J_GOAL:format(m.name)); break end
   end
-  rows(plan.first, false); rows(plan.early, true); rows(plan.early, false); rows(plan.past, true)
+  rows(plan.first, false)
+  -- Then the other attunements and keys you can start, and your raid quests under way (U374), before later dungeons.
+  for _, e in ipairs(atts) do if not e.tracked then att(e) end end
+  for _, r in ipairs(QL:RaidLog(f, me)) do add(line(r), r.key, r.q.id) end
+  rows(plan.early, true); rows(plan.early, false); rows(plan.past, true)
   return out
 end
 
@@ -563,6 +622,7 @@ function T:You(f)
   if not ch then state = L.YOU_DONE
   elseif F:IsFriend(f, me) then state = L.YOU_FRIEND -- (nothing to reach, SPEC §1.1)
   elseif J:Away(f, me) then state = L.YOU_AWAY
+  elseif J:OwnPace(f) then state = L.YOU_OWN:format(J.Roman(ch.n)) -- (no floor or cap to measure you against, U375)
   else
     -- Levels to go count the XP you have, as on the Chapter page; the number alone, so the line fits the tracker
     -- ("Ready, 2.6 levels to the cap" took two lines; the owner's pick of 9 Nov 2026).

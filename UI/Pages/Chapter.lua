@@ -188,6 +188,9 @@ local function build(pf)
     c.brief = UI.Text(c, 12, "ink")
     c.brief:SetPoint("TOPLEFT", c.sub, "BOTTOMLEFT", 0, -2)
     c.brief:SetWordWrap(false)
+    -- Own pace (U375): the faces of the others who still need it, beside their names.
+    c.faces = UI.Faces(c, 14)
+    c.faces:Hide()
     c.state = UI.Text(c, 12, nil, "body", "RIGHT")
     -- Everything else about the dungeon on hover: who ran it, what is missing, quests picked up.
     c.hl = c:CreateTexture(nil, "ARTWORK", nil, 1)
@@ -212,10 +215,12 @@ local function build(pf)
     local function go()
       local f = ns.Fellowship:Current()
       if not (f and c.key) then return end
-      if c.action == "ready" then ns.DungeonPage:Open(c.key) else ns.Together:FindGroup(f, c.key) end
+      if c.action == "invite" then ns.Together:Invite(c.names or {})
+      elseif c.action == "ready" then ns.DungeonPage:Open(c.key) else ns.Together:FindGroup(f, c.key) end
     end
     local function tip()
       local f = ns.Fellowship:Current()
+      if c.action == "invite" then return L.TODO_INVITE_TIP:format(ns.Quests.NameList(c.names or {})) end
       return c.action ~= "ready" and f and L.TODO_FIND_TIP:format(f.rules.minHeroes) or nil
     end
     c.group = UI.TextButton(c, L.FIND_GROUP, go, "primary", 12)
@@ -255,6 +260,8 @@ local function build(pf)
   pf.none.text = UI.WrapText(pf.none, 14, "chipText", width - 28, "book")
   pf.none.text:SetPoint("BOTTOMLEFT", 14, 12)
   pf.none.text:SetShadowOffset(1, -1); pf.none.text:SetShadowColor(0, 0, 0, 1)
+  -- Own pace (U375): under your chapter's dungeons, that you go on by yourself.
+  pf.ownNote = UI.WrapText(Lc, 12, "ink2", width, "book")
   -- Milestones in the To do (Rules/Milestones.lua): each with its mark, Required or Optional, how far, and Tick off.
   -- Framed like the dungeon rows (U224, the check of 15 Nov 2026): its role's colour down the left edge and its border.
   pf.msRows = UI.Pool(function()
@@ -285,6 +292,25 @@ local function build(pf)
   -- The level track above the list (U5, 31 Oct 2026): the chapter's floor and cap with everyone on one line.
   pf.levelTrack = UI.LevelTrack(R, width)
   pf.stand = UI.Standings(R, width)
+  -- Own pace (U375): everyone by chapter instead of the level track, and the last chapter finished.
+  pf.ownLead = UI.WrapText(R, 12, "ink2", width, "book")
+  pf.ownLead:SetText(L.OWN_STAND_LEAD)
+  pf.ownHeads = UI.Pool(function()
+    local t = UI.Text(R, 13, "ink", "title")
+    return t
+  end)
+  pf.ownRows = UI.Pool(function()
+    local row = CreateFrame("Frame", nil, R)
+    row:SetSize(width, 20)
+    row.dot = UI.Presence(row, 8)
+    row.dot:SetPoint("LEFT", 4, 0)
+    row.name = UI.Text(row, 13, "ink")
+    row.name:SetPoint("LEFT", 18, 0)
+    row.note = UI.Text(row, 12, "ink2", "body", "RIGHT")
+    row.note:SetPoint("RIGHT", -4, 0)
+    return row
+  end)
+  pf.ownLast = UI.WrapText(R, 12, "ink2", width, "book")
   -- (On your own the right page was bare under the clears, the check of 17 Nov 2026: the page sketch fills it.)
   pf.art = UI.PageArt(pf.rscroll, "Since")
 
@@ -518,12 +544,52 @@ function ns.ChapterStateLine(f, view)
   local ch = f.journey.chapters[view]
   if not ch then return "" end
   local cur = J:CurrentIndex(f)
+  -- Own pace (U375): the dungeons' best levels, never a floor and cap.
+  if J:OwnPace(f) then
+    local lo, hi = J:BestLevels(f, view)
+    if view == cur then return L.CH_OWN_LINE:format(lo, hi) end
+    return L.CH_OWN_LEVELS:format(lo, hi) .. (view < cur and L.CH_STATE_DONE or L.CH_STATE_NOT)
+  end
   -- (A chapter without dungeons, such as the Prologue, said "Dungeons open"; seen in the check run. So did one whose
   -- dungeons are cleared while Everyone to the cap first holds it, the check of 15 Nov 2026.)
   local open = (#J:InChapter(f, view) > 0 and J:Banner(f, view).stage ~= "level") and L.CH_STATE_OPEN or (f.solo and L.CH_STATE_SOLO or L.CH_STATE_LEVEL)
   local state = view == cur and (J:Unlocked(f) and open or L.CH_STATE_WAIT) or (view < cur and L.CH_STATE_DONE or L.CH_STATE_NOT)
   -- (The run rule moved to the dungeons' heading: the line wrapped to two in game and pushed the rows down.)
   return L.CH_LEVELS:format(ch.floor, ch.cap) .. state
+end
+
+-- Own pace's Where we stand (U375): everyone by chapter, furthest first, with their level and clears; then the last
+-- chapter someone finished.
+local function placeOwn(pf, f, r, cur)
+  local me, nh, nr = ns.Me(), 0, 0
+  r:Place(pf.ownLead, pf.ownLead:GetStringHeight(), 8)
+  local count = #f.journey.chapters
+  for _, g in ipairs(J:OwnGroups(f)) do
+    local head = pf.ownHeads:Get(nh + 1)
+    if not head then break end
+    nh = nh + 1
+    local where = g.n == cur and L.OWN_YOURS or (g.n > cur and L.OWN_AHEAD or L.OWN_BEHIND)
+    head:SetText(g.n > count and L.OWN_DONE_HEAD or L.OWN_HEAD:format(J.Roman(g.n), where))
+    r:Place(head, 18, 4)
+    for _, row in ipairs(g.rows) do
+      local w = pf.ownRows:Get(nr + 1)
+      if not w then break end
+      nr = nr + 1
+      w.dot:Set((Hr:Presence(f, row.name)))
+      w.name:SetText(row.name == me and L.YOU_LABEL or ns.Short(row.name))
+      w.note:SetText(L.OWN_ROW:format(Hr:Level(f, row.name), row.cleared, row.of))
+      r:Place(w, 20, 2)
+    end
+    r:Skip(6)
+  end
+  pf.ownHeads:HideFrom(nh + 1); pf.ownRows:HideFrom(nr + 1)
+  local last
+  for _, e in ipairs(f.history) do if e.type == "own" then last = e break end end
+  pf.ownLast:SetShown(last ~= nil)
+  if last then
+    pf.ownLast:SetText(L.OWN_LAST:format(last.text, ns.TimeAgo(last.time)))
+    r:Place(pf.ownLast, pf.ownLast:GetStringHeight(), 6)
+  end
 end
 
 local function refresh(pf, ctx)
@@ -708,14 +774,14 @@ local function refresh(pf, ctx)
       c.tip, c.roleText = tip, roleText
       local function line(levels) return ("|cff%s%s|r%s"):format(Theme:HexFor(color), label, levels and ("  ·  " .. levels) or "") end
       -- (No chapter name on this chapter's own rows, U192: the page is the chapter.)
-      local levels = L.CH_ROW_LEVELS:format(x.d[3], x.d[4])
+      local levels = (J:OwnPace(f) and L.CH_ROW_BEST or L.CH_ROW_LEVELS):format(x.d[3], x.d[4])
       c.sub:SetText(line(levels))
       c.brief:SetText(it.line or "")
       c.brief:SetShown(true)
       c.brief:SetTextColor(Theme:RGBA(st == "cleared" and "3E7A3A" or "ink"))
       -- At the right: Find group or Get ready (not for a later dungeon or one from the next chapter), and for the
       -- Leader a "⋯" menu with Mark cleared and Undo clear.
-      c.key, c.action = x.key, it.action
+      c.key, c.action, c.names = x.key, it.action, it.on
       -- (On your own only Get ready: there is nobody to find, U241.)
       local showGroup = it.kind == "dungeon" and it.action ~= nil and not ctx.watching and not (ctx.solo and it.action ~= "ready")
       -- The Recommended next one, also when it is the only mandatory dungeon; none once you cleared them all (a red
@@ -726,7 +792,12 @@ local function refresh(pf, ctx)
       if it.wait then main = showGroup and not redGiven; redGiven = redGiven or main
       else main = x.key == firstKey end
       c.group:SetShown(showGroup and main); c.groupDark:SetShown(showGroup and not main)
-      if showGroup then (main and c.group or c.groupDark):SetLabel(it.action == "ready" and L.TODO_GET_READY_BUTTON or L.FIND_GROUP) end
+      if showGroup then
+        local text = it.action == "invite" and (#it.on == 1 and L.OWN_INVITE or L.OWN_INVITE_N:format(#it.on))
+          or (it.action == "ready" and L.TODO_GET_READY_BUTTON or L.FIND_GROUP)
+        local btn = main and c.group or c.groupDark
+        btn:SetLabel(text)
+      end
       c.menu:Update()
       if ctx.watching then c.menu:Hide() end
       c.state:Hide()
@@ -744,6 +815,17 @@ local function refresh(pf, ctx)
       -- form (its page has the rest).
       if c.sub:GetStringWidth() > textW then c.sub:SetText(line(nil)) end
       if it.short and c.brief:GetStringWidth() > textW then c.brief:SetText(it.short) end
+      -- Own pace: the faces of who still needs it, after their names (U375).
+      local faces = {}
+      for _, name in ipairs(it.need or {}) do faces[#faces + 1] = ns.Quests:Face(f, name) end
+      c.faces:SetShown(#faces > 0)
+      if #faces > 0 then
+        local fw = c.faces:Set(faces)
+        c.brief:SetWidth(textW - fw - 6)
+        if it.short and c.brief:GetStringWidth() > textW - fw - 6 then c.brief:SetText(it.short) end
+        c.faces:ClearAllPoints()
+        c.faces:SetPoint("LEFT", c.brief, "LEFT", math.min(c.brief:GetStringWidth(), textW - fw - 6) + 6, 0)
+      end
       local ok, default = ns.SetDungeonArt(c.pic.tex, x.key, THUMB_W - 2 * UI.PIC_INSET, THUMB_H - 2 * UI.PIC_INSET)
       -- No picture of its own (only the game's blurry default tile): the chapter's illustration instead.
       if default then ns.Pages:SetChapterArt(c.pic.tex, ns.Pages:ArtOf(f, it.e and it.e.chapter or view), THUMB_W - 2 * UI.PIC_INSET, THUMB_H - 2 * UI.PIC_INSET, 0.6); ok = true end
@@ -766,13 +848,28 @@ local function refresh(pf, ctx)
     pf.none.text:SetText(L.CH_NO_DUNGEONS) -- (the level to reach is the To do's, above it: U306)
     s:Place(pf.none, BIG_PIC_H, 6)
   end
+  -- Own pace, your chapter: you go on by yourself (U375).
+  local ownNow = J:OwnPace(f) and view == cur and #list > 0
+  pf.ownNote:SetShown(ownNow)
+  if ownNow then
+    local nx = f.journey.chapters[view + 1]
+    pf.ownNote:SetText(nx and L.OWN_NOTE:format(J.Roman(view + 1)) or L.OWN_NOTE_LAST)
+    s:Skip(4)
+    s:Place(pf.ownNote, pf.ownNote:GetStringHeight(), 6)
+  end
   pf.lscroll:SetContentHeight(s.y + 8)
 
   -- Where the Heroes stand (not on your own: U241, no floor or cap; the clears table alone).
   local r = UI.Stack(pf.rscroll.child)
-  pf.head:SetShown(not ctx.solo); pf.levelTrack:SetShown(not ctx.solo)
-  if ctx.solo then pf.stand:Hide() end
-  if not ctx.solo then
+  local ownPace = J:OwnPace(f)
+  pf.head:SetShown(not ctx.solo); pf.levelTrack:SetShown(not ctx.solo and not ownPace)
+  if ctx.solo or ownPace then pf.stand:Hide() end
+  for _, w in ipairs({ pf.ownLead, pf.ownLast }) do w:SetShown(ownPace) end
+  if not ownPace then pf.ownHeads:HideFrom(1); pf.ownRows:HideFrom(1) end
+  if ownPace then
+    r:Place(pf.head, pf.head:GetHeight(), 4)
+    placeOwn(pf, f, r, cur)
+  elseif not ctx.solo then
     r:Place(pf.head, pf.head:GetHeight(), 4)
     local room = view == cur and not ctx.watching and ns.Room:Chapter(f, ns.Me()) or nil
     -- (No lines of names under it, U257: the groups below name everyone, each with the track's class icon.)

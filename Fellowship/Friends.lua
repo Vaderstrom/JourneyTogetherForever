@@ -250,6 +250,6 @@ local rosterSoon
 ns:RegisterEvent("GUILD_ROSTER_UPDATE", function()
   if rosterSoon then return end
   rosterSoon = true
-  C_Timer.After(2, function() rosterSoon = nil; Fr:GuildLevels() end)
+  ns.After(2, function() rosterSoon = nil; Fr:GuildLevels() end)
 end)
-ns:On("LOGIN", function() C_Timer.After(10, function() Fr:Request() end) end)
+ns:On("LOGIN", function() ns.After(10, function() Fr:Request() end) end)

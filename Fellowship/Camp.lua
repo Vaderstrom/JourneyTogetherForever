@@ -252,7 +252,7 @@ end
 -- While I sit at a fire, the check every CHECK seconds; it stops when I leave it.
 local function watch()
   if Cp.ticker or not ns.Fireside:ByFire() then return end
-  Cp.ticker = C_Timer.NewTicker(Cp.CHECK, function()
+  Cp.ticker = ns.NewTicker(Cp.CHECK, function()
     if not ns.Fireside:ByFire() then Cp.ticker:Cancel(); Cp.ticker = nil return end
     Cp:Check()
   end)

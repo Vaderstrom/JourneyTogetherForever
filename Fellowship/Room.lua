@@ -127,7 +127,7 @@ local function myLog(f, name) return name == ns.Self() and ns.Me() == ns.Self() 
 -- chapter, a level size (at the level cap) or any quest XP known (no "about 0.0 levels" line).
 -- Levels are walked one by one with the game's XP table (Pace.Reach, Pace.Back): each is bigger than the last.
 function R:Chapter(f, name)
-  if f and f.solo then return nil end -- (on your own no cap, so no room: U241)
+  if f and ns.Journey:NoCap(f) then return nil end -- (on your own no cap, so no room: U241; nor in Own pace, U375)
   local J = ns.Journey
   local ch = f and J:Current(f)
   local level, xp, max = standing(f, name)
@@ -189,7 +189,7 @@ end
 -- (how many to hand in now), hold (the rest, smallest first), holdXP, levels (what they are worth from where I
 -- stand), full (they would take me past the next chapter's stop point), next (its number) }.
 function R:Hold(f)
-  if not f or f.solo or f.sample then return nil end
+  if not f or ns.Journey:NoCap(f) or f.sample then return nil end
   local J, me = ns.Journey, ns.Me()
   local ch = J:Current(f)
   local level, xp, max = standing(f, me)
@@ -246,6 +246,6 @@ end
 ns:RegisterEvent("PLAYER_XP_UPDATE", function()
   if not R.checking then
     R.checking = true
-    C_Timer.After(2, function() R.checking = nil; R:Check() end)
+    ns.After(2, function() R.checking = nil; R:Check() end)
   end
 end)

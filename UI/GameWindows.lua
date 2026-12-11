@@ -12,7 +12,8 @@ local S, GK, GV = ns.Settings, ns.GameKit, ns.GameViews
 local GW = { marks = {}, calMarks = {}, paths = {}, ours = setmetatable({}, { __mode = "k" }) }
 ns.GameWindows = GW
 
-local function current() return ns.Fellowship:Current() end
+-- (Your own fellowship, also while the book shows one you are a Friend of: U378, SPEC §1.2.)
+local function current() return ns.Fellowship:Home() end
 
 -- A small crest of the fellowship (the map's dungeon entrances, the calendar's days) at frame level level, set before
 -- the crest's own frames are made (UI.Crest gives them levels above it then; as UI/QuestLog.lua's crest).
@@ -206,6 +207,9 @@ function GW.MakeTabs(host, defs, onPick, opts)
     set.buttons[i], set.byKey[d[1]], set.byButton[b] = b, b, true
   end
   set.bottom = set.buttons
+  -- opts.home: the key of our tab that stands for the window's own content, shown first and only where the window
+  -- shows no tabs of its own (WoW Forever's Professions window may show none: without it ours had no way back).
+  set.home = opts.home and set.byKey[opts.home]
   if opts.side then
     local d = defs[1]
     local b = sideTab(holder, d[2])
@@ -214,7 +218,10 @@ function GW.MakeTabs(host, defs, onPick, opts)
     b:Hide()
     set.sideTab, set.byButton[b] = b, true
   end
-  function set:Look(key) for _, b in ipairs(self.buttons) do drawChosen(b, b.key == key) end end
+  function set:Look(key)
+    key = key or (self.home and self.home.key) -- (none of ours chosen: the window's own content, our home tab's)
+    for _, b in ipairs(self.buttons) do drawChosen(b, b.key == key) end
+  end
   function set:Place(level, strata)
     local col = self.sideTab and GW.SideTabs(host)
     if col and col[1] then
@@ -243,9 +250,18 @@ function GW.MakeTabs(host, defs, onPick, opts)
     self.side = nil
     local game, last = GW.HostTabs(host), nil
     for _, t in ipairs(game) do if t:IsShown() then last = t end end
+    local row = {}
+    if self.home then
+      local on = false
+      for _, b in ipairs(self.buttons) do if b ~= self.home and b:IsShown() then on = true end end
+      self.homeOn = last == nil
+      self.home:SetShown(on and self.homeOn)
+      if self.homeOn then row[1] = self.home end
+    end
+    for _, b in ipairs(self.buttons) do if b ~= self.home then row[#row + 1] = b end end
     local gap = 3
     if game[2] and game[1]:GetRight() and game[2]:GetLeft() then gap = game[2]:GetLeft() - game[1]:GetRight() end
-    local first = self.buttons[1]
+    local first = row[1]
     first:ClearAllPoints()
     if last then
       first:SetPoint("TOPLEFT", last, "TOPRIGHT", gap, 0); self.path = "after"
@@ -254,9 +270,9 @@ function GW.MakeTabs(host, defs, onPick, opts)
     else
       first:SetPoint("TOPLEFT", host, "BOTTOMLEFT", 12, 2); self.path = "under"
     end
-    for i = 2, #self.buttons do
-      local b = self.buttons[i]
-      b:ClearAllPoints(); b:SetPoint("TOPLEFT", self.buttons[i - 1], "TOPRIGHT", gap, 0)
+    for i = 2, #row do
+      local b = row[i]
+      b:ClearAllPoints(); b:SetPoint("TOPLEFT", row[i - 1], "TOPRIGHT", gap, 0)
     end
     -- (Inside the window: over what it shows.)
     if not level and self.path == "inside" then level = select(2, GW.Topmost(host, 8, nil, nil, self.byButton)) + 2 end
@@ -266,7 +282,9 @@ function GW.MakeTabs(host, defs, onPick, opts)
     end
     return self.path
   end
-  function set:SetShown(on) for _, b in ipairs(self.buttons) do b:SetShown(on and true or false) end end
+  function set:SetShown(on)
+    for _, b in ipairs(self.buttons) do b:SetShown((on and (b ~= self.home or self.homeOn ~= false)) and true or false) end
+  end
   return set
 end
 
@@ -440,6 +458,17 @@ function GW.WasChosen(memo, t)
   return false
 end
 local function follow(w, onGame)
+  -- The game draws its tabs again while our page is up (a refresh of its own: its chosen tab disabled, so a click on it
+  -- did nothing): drawn as not chosen again. A click on one runs this first, then the click's hook below.
+  local ts = rawget(w.host, "TabSystem")
+  if type(ts) == "table" and type(ts.SetTabVisuallySelected) == "function" and not w.hooked[ts] then
+    w.hooked[ts] = true
+    hooksecurefunc(ts, "SetTabVisuallySelected", function()
+      if not w.cover:IsShown() then return end
+      for i = #w.memo, 1, -1 do w.memo[i] = nil end
+      GW.Unchoose(GW.HostTabs(w.host), w.memo)
+    end)
+  end
   local tabs = GW.HostTabs(w.host)
   -- (Side tabs too: a click on one brings the window's own content back.)
   if w.tabs.side then tabs = { unpack(tabs) }; for _, t in ipairs(w.tabs.side) do tabs[#tabs + 1] = t end end
@@ -644,7 +673,7 @@ function GW:ShowMapTabs()
   if not self.mapHooked then return end -- (not installed: Its own book)
   local m = self:Map()
   if not m then return end
-  local on = S:InGame("questlog") and current() ~= nil
+  local on = S:InGame("maptabs") and current() ~= nil
   m.tabs:SetShown(on)
   if not on then m.cover:Hide() return end
   if not m.cover:IsShown() then m.tabs:Place() end
@@ -710,7 +739,7 @@ end
 function GW:PlaceEntrances(zoomed)
   local MM = ns.MapMark
   local f = current()
-  local c = f and S:InGame("questlog") and WorldMapFrame and WorldMapFrame:IsShown() and MM.Canvas()
+  local c = f and S:InGame("flags") and WorldMapFrame and WorldMapFrame:IsShown() and MM.Canvas()
   local map = c and MM.ShownMap()
   local n, z = 0, map and MM.Zoom() or 1
   for _, e in ipairs(map and self.Entrances(f, map) or {}) do
@@ -740,7 +769,7 @@ end
 -- ours, and Show on map's cross lay under the pins shown then (the check of 29 Nov 2026, shot 221).
 GW.PINS_AGAIN, GW.TOP_LEVEL = 0.3, 9890
 function GW.OverPins(c, marks, level, again)
-  if not again and C_Timer then C_Timer.After(GW.PINS_AGAIN, function() GW.OverPins(c, marks, level, true) end) end
+  if not again and C_Timer then ns.After(GW.PINS_AGAIN, function() GW.OverPins(c, marks, level, true) end) end
   local ours = {}
   -- (Ours: the entrance flags, Show on map's marks, the faces, the crest and Back to the quest.)
   local QM = ns.QuestLogMarks or {}
@@ -979,7 +1008,11 @@ function GW:Professions()
     look = "recipes" })
   p.card = GK.View(p.right, { rows = function(_, ctx) return GV.CraftCard(ctx, p.state, ui) end, inset = { 16, 14, 16, 14 } })
   p.ui = ui
-  local tabs = GW.MakeTabs(host, { { "fellowship", L.NAV_CRAFTING } }, function() GW:ChooseProfessions() end)
+  -- (Recipes: the window's own content, our tab only where it shows no tabs of its own: the owner, 7 Dec 2026, "you
+  -- cannot go back".)
+  local tabs = GW.MakeTabs(host, { { "fellowship", L.NAV_CRAFTING }, { "recipes", L.GV_TAB_RECIPES } }, function(key)
+    if key == "recipes" then p:Hide() else GW:ChooseProfessions() end
+  end, { home = "recipes" })
   local w = window(host, p, tabs)
   p:HookScript("OnShow", function() ui.redraw() end)
   host:HookScript("OnShow", function() GW:ShowProfTab() end)
@@ -1004,7 +1037,7 @@ function GW:ShowProfTab()
   local w = self.prof
   if not w then return end
   local f = current()
-  local on = S:InGame("professions") and f ~= nil and not f.solo
+  local on = S:InGame("crafting") and f ~= nil and not f.solo
   w.tabs:SetShown(on)
   if not on then w.cover:Hide() end
   if on and not w.cover:IsShown() then w.tabs:Place() end
@@ -1065,7 +1098,7 @@ function GW:ShowRecipe()
   if not p then return end
   local f, info = current(), self.recipe
   local item = info and info.recipeID and ns.Crafting.Output(info.recipeID)
-  if not (item and f and not f.solo and S:InGame("professions") and ProfessionsFrame:IsShown()) then p:Hide() return end
+  if not (item and f and not f.solo and S:InGame("recipe") and ProfessionsFrame:IsShown()) then p:Hide() return end
   GW.PlaceRecipe(p)
   p:Show()
   if not p.list:Set(GV.Recipe(f, item, info.name, info.learned)) then GK.dirty[self.recipeView] = true end
@@ -1145,7 +1178,7 @@ function GW:Calendar()
     pcall(Menu.ModifyMenu, "MENU_CALENDAR_DAY", function(owner, root)
       GW.calMenuAt = GetTime()
       local f = current()
-      if not (f and not f.solo and S:InGame("popups") and root and root.CreateTitle) then return end
+      if not (f and not f.solo and S:InGame("calendar") and root and root.CreateTitle) then return end
       local day = type(owner) == "table" and GW.DayOf(owner, dayButtonIndex(owner))
       local n = day and ns.GatherForm.DayOf(time({ year = day.year, month = day.month, day = day.day, hour = 12 }))
       if not n then return end
@@ -1158,7 +1191,7 @@ function GW:Calendar()
     local b = rawget(_G, "CalendarDayButton" .. i)
     if b then b:HookScript("OnClick", function(btn, button)
       if button ~= "RightButton" then return end
-      C_Timer.After(0.05, function()
+      ns.After(0.05, function()
         if GW.calMenuAt and GetTime() - GW.calMenuAt < 0.5 then GW.paths.calendar = "menu" return end
         GW.paths.calendar = "page"
         GW:CalendarDay(GW.DayOf(btn, i))
@@ -1215,7 +1248,7 @@ function GW.PlaceDayName(m, b)
 end
 function GW:MarkCalendar()
   local f = current()
-  local on = f and not f.solo and S:InGame("popups") and CalendarFrame and CalendarFrame:IsShown()
+  local on = f and not f.solo and S:InGame("calendar") and CalendarFrame and CalendarFrame:IsShown()
   for i = 1, 42 do
     local b = rawget(_G, "CalendarDayButton" .. i)
     local list = on and b and self.GatheringsOn(f, self.DayOf(b, i)) or {}
@@ -1249,7 +1282,7 @@ end
 function GW:CalendarDay(day)
   local p = self:Calendar()
   local f = current()
-  if not p or not day or not f or f.solo or not S:InGame("popups") then if p then p:Hide() end return end
+  if not p or not day or not f or f.solo or not S:InGame("calendar") then if p then p:Hide() end return end
   ns.Theme:Dark(GW.FillDay, self, p, f, day)
 end
 function GW:FillDay(p, f, day)
@@ -1294,7 +1327,7 @@ function GW:Install()
     WorldMapFrame:HookScript("OnShow", function() GW:ChooseMap("map"); GW:ShowMapTabs(); GW:PlaceEntrances() end)
     WorldMapFrame:HookScript("OnSizeChanged", function() if GW.mapKey and GW.mapKey ~= "map" then GW:ChooseMap(GW.mapKey) else GW:ShowMapTabs() end end)
     for _, k in ipairs({ "Maximize", "Minimize" }) do
-      pcall(hooksecurefunc, WorldMapFrame, k, function() C_Timer.After(0, function() GW:ShowMapTabs() end) end)
+      pcall(hooksecurefunc, WorldMapFrame, k, function() ns.After(0, function() GW:ShowMapTabs() end) end)
     end
     pcall(hooksecurefunc, WorldMapFrame, "OnMapChanged", function() GW:PlaceEntrances() end)
     self:ShowMapTabs()

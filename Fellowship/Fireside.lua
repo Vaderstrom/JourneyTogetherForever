@@ -124,7 +124,7 @@ function Fs:Announce(at, to, ask, also)
     local t = GetServerTime()
     self.said = t
     -- (In a fight the aura may not read: the check after the fight says it again.)
-    C_Timer.After(self.OLD - 60, function() if Fs.said == t and not InCombatLockdown() then Fs:Check() end end)
+    ns.After(self.OLD - 60, function() if Fs.said == t and not InCombatLockdown() then Fs:Check() end end)
   end
   local d = word(f, at, ask)
   if d.o and not to then self:Beacon(d) end
@@ -186,7 +186,7 @@ function Fs:Tune()
     -- (The channel is mine a moment later: then the fire I sit at goes on it and to my group, asking who is there. A
     -- word said before it missed the channel: at a login, or with the switch turned on as I sit, the review of
     -- 30 Nov 2026; the others would hear of me only with my word 14 minutes on.)
-    C_Timer.After(2, function()
+    ns.After(2, function()
       local f = fellowship()
       if f and Fs.here and Fs:Open() and Fs.Channel() then Fs:Beacon(word(f, true, true)) end
     end)
@@ -200,7 +200,7 @@ function Fs:Beacon(d)
   local grp = (IsInRaid and IsInRaid() and "RAID") or (IsInGroup and IsInGroup() and "PARTY") or nil
   if grp then Comm:Broadcast(grp, nil, "FIRE", d) end
 end
-ns:On("LOGIN", function() C_Timer.After(10, function() Fs:Tune() end) end)
+ns:On("LOGIN", function() ns.After(10, function() Fs:Tune() end) end)
 ns:On("SETTING", function(key)
   if key ~= "fireOthers" then return end
   Fs:Tune()
@@ -246,7 +246,7 @@ function Fs:Check()
     for _, id in ipairs(ns.CAMP_STAY_AURAS) do if Cp.Aura(id) ~= nil then self.lost = nil; return end end
     self.lost = self.lost or GetTime()
     if GetTime() - self.lost < self.GRACE then
-      C_Timer.After(self.GRACE, function() if Fs.lost and not InCombatLockdown() then Fs:Check() end end)
+      ns.After(self.GRACE, function() if Fs.lost and not InCombatLockdown() then Fs:Check() end end)
       return
     end
   end
@@ -283,7 +283,7 @@ function Fs:Check()
 end
 ns:RegisterEvent("UNIT_AURA", function(_, unit) if unit == "player" and not InCombatLockdown() then Fs:Check() end end)
 ns:RegisterEvent("PLAYER_REGEN_ENABLED", function() Fs:Check() end)
-ns:On("LOGIN", function() C_Timer.After(5, function() Fs:Check() end) end)
+ns:On("LOGIN", function() ns.After(5, function() Fs:Check() end) end)
 
 -- guest: a player outside the fellowship (U368): heard only while I am at a fire and they at mine, a place known (the
 -- channel reaches the whole realm); their ask answered once a REPLY.
@@ -462,7 +462,7 @@ function Fs:Clock(g)
   if g.clock == key then return end
   g.clock, g.turnAt = key, GetTime()
   if t ~= ns.Me() then return end
-  C_Timer.After(self.TURN, function()
+  ns.After(self.TURN, function()
     if g.clock == key and g.state == "play" and Fs.Turn(g) == ns.Me() then Fs:Move(g, "out") end
   end)
 end
@@ -495,7 +495,7 @@ function Fs:Challenge(game, to, start)
     return g
   end
   self:Send(g, { k = "ask", g = game, s = g.s, to = g.to })
-  C_Timer.After(Fs.OPEN[game] and self.JOIN or self.ASK, function() Fs:AskOver(g) end)
+  ns.After(Fs.OPEN[game] and self.JOIN or self.ASK, function() Fs:AskOver(g) end)
   fire("game", g)
   return g
 end
@@ -537,7 +537,7 @@ function Fs:Asked(sender, d)
       if to and not crossed then self:Send(g, { k = "no", why = "busy" }) end -- ("anyone": stay quiet)
     else
       g.mine = true -- my answer waits (the box, with its 30 seconds)
-      C_Timer.After(Fs.OPEN[d.g] and self.JOIN or self.ASK, function()
+      ns.After(Fs.OPEN[d.g] and self.JOIN or self.ASK, function()
         if g.mine then g.mine = nil; fire("game", g) end
       end)
       if ns.Sound then ns.Sound("challenge") end
@@ -557,7 +557,7 @@ function Fs:Answer(g, yes)
   if g.said == "yes" then
     self.cur = g
     -- (The host gone before it starts: over, so it does not keep me from another game.)
-    C_Timer.After((Fs.OPEN[g.game] and self.JOIN or self.ASK) + 5, function()
+    ns.After((Fs.OPEN[g.game] and self.JOIN or self.ASK) + 5, function()
       if g.state == "ask" then g.state, g.why, g.by = "off", "left", g.host; fire("off", g) end
     end)
   end
@@ -1194,7 +1194,7 @@ function Fs:Roll(g)
   self.rolling = r
   local roll = RandomRoll or (C_ChatInfo and C_ChatInfo.RandomRoll)
   local ok = type(roll) == "function" and pcall(roll, 1, max)
-  C_Timer.After(ok and self.ROLL_WAIT or 0, function() if Fs.rolling == r then Fs:Landed(r, nil) end end)
+  ns.After(ok and self.ROLL_WAIT or 0, function() if Fs.rolling == r then Fs:Landed(r, nil) end end)
   fire("rolling", g)
   return true
 end
@@ -1285,7 +1285,7 @@ function Fs:Question(g)
   g.answers[g.qi] = g.answers[g.qi] or {}
   if g.host == ns.Me() then
     local qi = g.qi
-    C_Timer.After(self.QTIME, function() if g.qi == qi and g.phase == "ask" then Fs:Reveal(g) end end)
+    ns.After(self.QTIME, function() if g.qi == qi and g.phase == "ask" then Fs:Reveal(g) end end)
   end
 end
 

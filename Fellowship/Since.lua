@@ -148,11 +148,17 @@ ns:On("LOGIN", function()
   -- First time in this fellowship on this character: start counting from now.
   if f and (type(ns.char.since) ~= "table" or ns.char.since.fid ~= f.id) then S:Mark(f) end
 end)
-ns:On("JOINED", function() S:Mark() end)
+-- (A new fellowship of your own: not when you join one as a Friend, which kept your own's Since last time; the
+-- release review of 3.2.0.)
+ns:On("JOINED", function()
+  local f = F:Home()
+  if f and (type(ns.char.since) ~= "table" or ns.char.since.fid ~= f.id) then S:Mark(f) end
+end)
 -- The Overview showed Since last time for your own fellowship (not another character's, not the first tour's sample,
 -- not during /jtf check): closing the book starts it over, so the next time says what came after ("since you last
 -- opened the book").
-function S:Shown(f) if f == F:Current() and not ns.News.Dev() then self.shown = true end end
+-- (Your own: not the one you are a Friend of, drawn in the book, U378; the release review of 3.2.0.)
+function S:Shown(f) if f ~= nil and f == F:Home() and not ns.News.Dev() then self.shown = true end end
 function S:Closed()
   if self.shown and not ns.News.Dev() then self.shown = nil; self:Mark() end
 end

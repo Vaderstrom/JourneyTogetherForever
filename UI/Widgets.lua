@@ -1406,7 +1406,7 @@ function UI.Scroll(parent)
   local function soon()
     if sf.wholeSoon then return end
     sf.wholeSoon = true
-    C_Timer.After(0, function()
+    ns.After(0, function()
       sf.wholeSoon = nil; UI.Whole(sf)
       -- (A line the game had not placed yet: once more, a few frames at most.)
       sf.tries = sf.unplaced and (sf.tries or 0) + 1 or 0
@@ -1938,7 +1938,7 @@ function UI.Autocomplete(box, width, source, onPick, rows)
   end
   eb:HookScript("OnEditFocusGained", function() list.typed = box:GetText(); list:Update(false) end)
   eb:HookScript("OnTextChanged", function(_, user) if user then list:Update(true) end end)
-  eb:HookScript("OnEditFocusLost", function() C_Timer.After(0.2, function() list:Hide() end) end)
+  eb:HookScript("OnEditFocusLost", function() ns.After(0.2, function() list:Hide() end) end)
   eb:SetScript("OnArrowPressed", function(_, key)
     if not list:IsShown() or (key ~= "UP" and key ~= "DOWN") then return end
     local n = math.min(#list.entries, #list.rows)

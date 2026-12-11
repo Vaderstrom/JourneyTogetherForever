@@ -71,7 +71,7 @@ end
 -- windows) stay yours (the review of the batch after the check of 28 Nov 2026).
 local function act(op)
   local W = ns.Watch
-  local watched = W and W.active and not W.demo and W.fid and F:Get(W.fid)
+  local watched = W and W.active and not W.demo and not W.friend and W.fid and F:Get(W.fid)
   if watched then
     local cur = F:Current()
     local mine = op.id and cur and cur.gatherings and cur.gatherings[op.id]
@@ -150,25 +150,31 @@ function G:Host(f, g)
   return names[1]
 end
 
+-- Each fellowship of mine: the one you are a Friend of reminds you of its Gatherings too (U378).
 function G:Tick()
-  local f = F:Current()
-  if not f then return end
+  F:EachMine(nil, function(f) self:TickFor(f) end)
+end
+function G:TickFor(f)
   local me, now = ns.Me(), time()
   local reminded, started = seen("gReminded"), seen("gStarted")
+  -- (The other fellowship's says whose it is, and opens its book: the release review of 3.2.0.)
+  local friend = f == F:FriendOf()
+  local page = friend and function() ns.Watch:OpenFriend("gatherings") end or "gatherings"
+  local kicker = friend and f.name or nil
   for _, g in ipairs(self:Upcoming(f)) do
     local mine = g.answers[me]
     local going = mine == "yes" or mine == "maybe"
     if going and not reminded[g.id] and now >= g.at - self.REMIND and now < g.at then
       reminded[g.id] = true
       -- With the dungeon's picture when it is one (U8, 31 Oct 2026); "something else" keeps the icon.
-      ns:Toast("gathering", L.G_SOON, L.G_SOON_TEXT:format(G.What(g), G.When(g.at)), "gatherings", { dungeon = g.key })
+      ns:Toast("gathering", L.G_SOON, L.G_SOON_TEXT:format(G.What(g), G.When(g.at)), page, { dungeon = g.key, kicker = kicker })
     end
     if now >= g.at and now < g.at + 30 * 60 and not started[g.id] then
       started[g.id] = true
       local host = self:Host(f, g)
       if going then
-        ns:Toast("gathering", L.G_START, L.G_START_TEXT:format(G.What(g), host and ns.Short(host) or "-"), "gatherings",
-          { dungeon = g.key })
+        ns:Toast("gathering", L.G_START, L.G_START_TEXT:format(G.What(g), host and ns.Short(host) or "-"), page,
+          { dungeon = g.key, kicker = kicker })
       end
       if host == me then
         local names = {}
@@ -267,5 +273,5 @@ ns:On("SETTING", function(key)
 end)
 ns:On("LOGIN", function()
   G:Played()
-  C_Timer.NewTicker(G.TICK, function() G:Played(); G:Tick() end)
+  ns.NewTicker(G.TICK, function() G:Played(); G:Tick() end)
 end)

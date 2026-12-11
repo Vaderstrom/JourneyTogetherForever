@@ -124,5 +124,5 @@ end
 ns:RegisterEvent("PLAYER_XP_UPDATE", function() Pa:OnXP() end)
 ns:On("LOGIN", function()
   Pa.last = now()
-  C_Timer.NewTicker(Pa.TICK, function() Pa:Tick() end)
+  ns.NewTicker(Pa.TICK, function() Pa:Tick() end)
 end)

@@ -90,7 +90,7 @@ end
 function C:Kick()
   if self.kicked then return end
   self.kicked = true
-  C_Timer.After(0, function() C.kicked = nil; C:Pump(0) end)
+  ns.After(0, function() C.kicked = nil; C:Pump(0) end)
 end
 
 function C:On(tag, fn) self.handlers[tag] = fn end
@@ -116,7 +116,8 @@ end
 -- urgent "now" (the campfire games, U352: players wait on each move): before everything, after the other "now"
 -- messages waiting, so their order is kept.
 -- replace: an older message with this tag to the same player that has not started going out is dropped (a newer
--- whole-fellowship copy makes the queued one useless).
+-- whole-fellowship copy makes the queued one useless). Only one of the same fellowship (data.fid): a Friend of another
+-- fellowship sends each its own (U378; the audit of 11 Dec 2026: Tour's quest list dropped for The Lion's Oath's).
 function C:Send(target, tag, data, urgent, replace)
   if target then self:SendAll({ target }, tag, data, urgent, replace) end
 end
@@ -168,8 +169,9 @@ function C:SendAll(targets, tag, data, urgent, replace)
         end
       end
       if f.cb then self.cbors = (self.cbors or 0) + 1 end
-      if replace then self:DropTag(target, tag) end
-      self:Queue(target, tag, msg, urgent)
+      local key = replace and type(data) == "table" and data.fid or nil
+      if replace then self:DropTag(target, tag, key) end
+      self:Queue(target, tag, msg, urgent, key)
     end
   end
 end
@@ -191,11 +193,11 @@ local function nowPlace(queue)
   return at
 end
 
-function C:Queue(target, tag, body, urgent)
+function C:Queue(target, tag, body, urgent, key)
   local now = GetTime()
   self:Kick()
   if #body <= MAX then
-    local item = { target = target, msg = body, tries = 0, tag = tag, at = now, last = true, urgent = urgent or nil }
+    local item = { target = target, msg = body, tries = 0, tag = tag, at = now, last = true, urgent = urgent or nil, key = key }
     table.insert(self.queue, urgent == "now" and nowPlace(self.queue) or (urgent and 1 or shortPlace(self.queue, target)), item)
     return
   end
@@ -206,24 +208,25 @@ function C:Queue(target, tag, body, urgent)
   while urgent == true and self.queue[at] and self.queue[at].urgent do at = at + 1 end
   for i = 1, n do
     local part = ("~%x:%d:%d:"):format(self.seq, i, n) .. body:sub((i - 1) * CHUNK + 1, i * CHUNK)
-    local item = { target = target, msg = part, tries = 0, tag = tag, seq = self.seq, part = i, at = now, last = i == n, urgent = urgent or nil }
+    local item = { target = target, msg = part, tries = 0, tag = tag, seq = self.seq, part = i, at = now, last = i == n, urgent = urgent or nil, key = key }
     if urgent then table.insert(self.queue, at + i - 1, item) else self.queue[#self.queue + 1] = item end
   end
 end
 
 -- Drops queued messages with this tag to target, unless their first part has already gone out (the receiver would
--- wait for the rest of a message that never comes).
-function C:DropTag(target, tag)
+-- wait for the rest of a message that never comes). With key: only those queued with it.
+function C:DropTag(target, tag, key)
+  local function same(item) return item.target == target and item.tag == tag and (key == nil or item.key == key) end
   local started = {}
   for _, item in ipairs(self.queue) do
-    if item.target == target and item.tag == tag and item.seq and item.part ~= 1 then started[item.seq] = true end
+    if same(item) and item.seq and item.part ~= 1 then started[item.seq] = true end
   end
   for _, item in ipairs(self.queue) do
-    if item.target == target and item.tag == tag and item.seq and item.part == 1 then started[item.seq] = nil end
+    if same(item) and item.seq and item.part == 1 then started[item.seq] = nil end
   end
   for i = #self.queue, 1, -1 do
     local item = self.queue[i]
-    if item.target == target and item.tag == tag and not (item.seq and started[item.seq]) then table.remove(self.queue, i) end
+    if same(item) and not (item.seq and started[item.seq]) then table.remove(self.queue, i) end
   end
 end
 
@@ -384,11 +387,23 @@ function C:Receive(prefix, msg, channel, sender)
   -- While it is handled the book and the tracker draw its news once a second, not at once (Comm.receiving). Put back
   -- as it was also when the handler fails (your own clicks then waited until the next message) or when a lab message
   -- is handled inside another; the error goes on with its stack, and the event's handler reports it (Core/Init.lua).
-  local was = self.receiving
+  local was, scope = self.receiving, ns.scope
   self.receiving = true
+  ns.scope = C.ScopeOf(sender, data)
   local done, err = xpcall(function() fn(sender, data, chat) end, withStack)
-  self.receiving = was
+  self.receiving, ns.scope = was, scope
   if not done then error(err, 0) end
+end
+
+-- A message of the fellowship this character is a Friend of is handled in its scope (U378, ns.InScope): by the
+-- fellowship it names, else by its sender when only that one lists them.
+function C.ScopeOf(sender, data)
+  local id, F = ns.char and ns.char.friendOf, ns.Fellowship
+  if not id or not F then return "home" end
+  local fid = type(data) == "table" and (data.fid or (type(data.f) == "table" and data.f.id))
+  if fid then return fid == id and "friend" or "home" end
+  local b, h = F:Get(id), F:Home()
+  return b and b.members[sender] and not (h and h.members[sender]) and "friend" or "home"
 end
 
 -- /jtf debug: a pretend Hero's message goes through the same path as a real one.
@@ -433,4 +448,4 @@ ns:RegisterEvent("CHAT_MSG_ADDON", function(_, prefix, msg, channel, sender) C:R
 ns:RegisterEvent("ENCOUNTER_START", function() C.encounter = true end)
 ns:RegisterEvent("ENCOUNTER_END", function() C.encounter = false end)
 ns:RegisterEvent("PLAYER_ENTERING_WORLD", function() C.encounter = false end)
-ns:On("LOGIN", function() C_Timer.NewTicker(0.2, function() C:Pump(0.2) end) end)
+ns:On("LOGIN", function() ns.NewTicker(0.2, function() C:Pump(0.2) end) end)

@@ -331,27 +331,46 @@ local function standLine(f, cur, quiet)
   return table.concat(parts, " ")
 end
 
+-- Own pace (U375): who is in which chapter, furthest first: "Chapter III: Brannic  ·  Chapter II: You, Corwin".
+local function ownLine(f)
+  local parts, me, count = {}, ns.Me(), #f.journey.chapters
+  for _, g in ipairs(J:OwnGroups(f)) do
+    local names = {}
+    for i, row in ipairs(g.rows) do names[i] = row.name == me and L.YOU_LABEL or ns.Short(row.name) end
+    local list = table.concat(names, ", ")
+    parts[#parts + 1] = g.n > count and L.OWN_DONE_NAMES:format(list) or L.OWN_CH_NAMES:format(J.Roman(g.n), list)
+  end
+  return table.concat(parts, "  ·  ")
+end
+
 local function refreshStand(pf, f, cur, ch, watching, focus)
   local st = pf.stand
   local y = 6
+  local own = J:OwnPace(f)
   -- A Friend of the fellowship never holds anyone back (SPEC §1.1): that, with how to count again, in the room's place.
   local friend = not watching and ns.Fellowship:IsFriend(f, ns.Me())
   local room = not watching and not friend and ns.Room:Chapter(f, ns.Me()) or nil
   -- The stop point on the track whenever the line names it, with room to spare too (U179, the owner, 10 Nov 2026: "mark
   -- in the overview where you should stop questing"); the Chapter page's track keeps it for the last half level.
-  local th = st.track:Set(f, cur, room and (room.stopAt or room.stop))
-  st.track:ClearAllPoints(); st.track:SetPoint("TOPLEFT", 12, -y)
+  local th = 0
+  if own then st.track:Hide() -- (no floor or cap: your chapter's line and who is where, U375)
+  else
+    th = st.track:Set(f, cur, room and (room.stopAt or room.stop))
+    st.track:ClearAllPoints(); st.track:SetPoint("TOPLEFT", 12, -y)
+  end
   y = y + th + 2
-  local line = standLine(f, cur, focus.namesBelow)
+  local line = own and J:Banner(f, J:CurrentIndex(f)).text or standLine(f, cur, focus.namesBelow)
   st.line:SetText(line)
   st.line:ClearAllPoints(); st.line:SetPoint("TOPLEFT", 16, -y)
   -- (No line, the Prologue's: Who stands where at the strip's edge, not after a gap.)
   st.who:ClearAllPoints(); st.who:SetPoint("LEFT", st.line, "RIGHT", line == "" and -2 or 10, 0)
   st.line:SetWidth(math.min(st.line:GetStringWidth() + 2, st.w - st.who:GetWidth() - 46))
   y = y + 22
-  st.room:SetShown(room ~= nil or friend)
-  if room or friend then
-    if friend then
+  st.room:SetShown(room ~= nil or friend or own)
+  if room or friend or own then
+    if own and not friend then
+      st.room.text:SetText(ownLine(f)); st.room.tip = nil
+    elseif friend then
       st.room.text:SetText(L.WS_FRIEND); st.room.tip = L.WS_FRIEND_TIP
     else
       local text, color, tip = ns.Room.Answer(room)
@@ -535,6 +554,9 @@ local function refresh(pf, ctx)
   local shownCh = f.journey.chapters[cur]
   pf.pic.title:SetText(ch and L.CHAPTER_N_NAME:format(J.Roman(cur), shownCh.name) or L.BN_JOURNEY_DONE)
   local focus = ns.Together:Focus(f)
+  -- Go on without them (U376): one line in Focus now, its link to the Rules page's votes.
+  local goon = not ctx.watching and ns.Votes:FocusLine(f)
+  if goon then focus.why, focus.link = (focus.why and focus.why ~= "" and focus.why .. " " or "") .. goon, { page = "rules", text = L.GOON_LINK } end
   refreshStand(pf, f, cur, ch, ctx.watching, focus)
   refreshFocus(pf, f, cur, ctx.watching, focus)
   refreshSince(pf, f)

@@ -15,11 +15,11 @@ ns.News = N
 -- pic (U44): the item's own picture, a file in Media: NewsBig (512 x 512), NewsA and NewsB (1024 x 512), made in the
 -- Gemini app from art/prompts/news-art.json and converted by tools/convert-art.ps1 -Only news. Without the file the
 -- dungeon's loading screen shows, as before.
-N.ID = "3.0" -- (the owner picked the three, 2 Dec 2026)
-N.BIG = { art = "smlib", title = "NEWS_BIG_TITLE", text = "NEWS_BIG_TEXT" }
+N.ID = "3.2" -- (the owner picked the three, 11 Dec 2026)
+N.BIG = { art = "ulda", title = "NEWS_BIG_TITLE", text = "NEWS_BIG_TEXT" }
 N.CARDS = {
-  { art = "rfc", title = "NEWS_A_TITLE", text = "NEWS_A_TEXT" },
-  { art = "dal", title = "NEWS_B_TITLE", text = "NEWS_B_TEXT" },
+  { art = "sfk", title = "NEWS_A_TITLE", text = "NEWS_A_TEXT" },
+  { art = "wc", title = "NEWS_B_TITLE", text = "NEWS_B_TEXT" },
 }
 
 local BOX_W, BOX_H = 800, 510
@@ -217,7 +217,7 @@ function N:ShowIfDue()
 end
 -- A frame later, once the page and any box its caller lays on the book are drawn (Schedule's form, the share box).
 function N:ShowSoon()
-  C_Timer.After(0, function() if ns.Window:IsOpen() then self:ShowIfDue() end end)
+  ns.After(0, function() if ns.Window:IsOpen() then self:ShowIfDue() end end)
 end
 
 ---------------------------------------------------------------------------
@@ -535,7 +535,7 @@ end
 function N:RefillSoon()
   if self.refilling or not (self.scroll and self.scroll:IsShown()) then return end
   self.refilling = true
-  C_Timer.After(1, function() N.refilling = nil; N:Refill() end)
+  ns.After(1, function() N.refilling = nil; N:Refill() end)
 end
 
 function N:CloseAway()
@@ -595,7 +595,7 @@ function N:AwaySoon(sec)
   local now = GetTime()
   if not self.waitEnd or now > self.waitEnd then return end
   if self.timer then self.timer:Cancel() end
-  self.timer = C_Timer.NewTimer(math.min(math.max(sec, self.firstAt - now), self.waitEnd - now), function()
+  self.timer = ns.NewTimer(math.min(math.max(sec, self.firstAt - now), self.waitEnd - now), function()
     self.timer = nil
     self:AwayCheck()
   end)

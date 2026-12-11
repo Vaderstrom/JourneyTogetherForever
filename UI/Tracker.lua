@@ -163,7 +163,7 @@ function TK:Build()
       elseif b.page == "dungeon" then
         -- For the journey: a dungeon quest opens on its Dungeon page, a goal on the Chapter page.
         local t = TK.journey and TK.journey[b.key == "early" and 1 or b.key == "early2" and 2 or 3]
-        if t and t.key then ns.DungeonPage:Open(t.key, t.id) elseif t then ns.Window:Open("chapter") end
+        if t and t.key then ns.DungeonPage:Open(t.key, t.id, t.k) elseif t then ns.Window:Open("chapter") end
       else ns.Window:Open(b.page) end
     end)
     TK:Draggable(b)
@@ -339,7 +339,7 @@ function TK:BuildDock()
   hooksecurefunc(ot, "SetPoint", function()
     if not (TK:Docked() and fr.waiting) or fr.placeSoon then return end
     fr.placeSoon = true
-    C_Timer.After(0, function() fr.placeSoon = nil; TK:Place() end)
+    ns.After(0, function() fr.placeSoon = nil; TK:Place() end)
   end)
   -- Edit Mode's Opacity and Text Size for the game's tracker: ours follows them (the lines' heights change with the
   -- text size).
@@ -535,8 +535,9 @@ function TK:Content(f)
   -- the floor" above "Help Corwin to the floor" said it twice; the Overview does the same since U239).
   if focus and focus.floor and banner.stage == "floor" then status, nextText = focus.head, nil end
   -- For the journey (U217, the owner, 15 Nov 2026; it was one Prequest line, U124): up to three things to do next for
-  -- your dungeon quests and this chapter's goals.
-  local journey = ch and Settings:TrackerLineOn("early") and T:ForJourney(f) or {}
+  -- your dungeon quests and this chapter's goals; after the last chapter too, for the raids' attunements and quests
+  -- (U374; the release review of 3.2.0).
+  local journey = Settings:TrackerLineOn("early") and T:ForJourney(f) or {}
   TK.journey = journey
   local me = ns.Me()
   -- Where to stop questing for the dungeon quests (U85), in red on its own line under your little bar (it ran into
@@ -561,7 +562,7 @@ function TK:Content(f)
     local iname, _, _, _, _, _, _, instID = GetInstanceInfo()
     for _, base in ipairs(ns.Clears:KeysHere(instID, iname)) do
       for _, key in ipairs(ns.Clears:Placements(f, base)) do
-        if not run and ns.Endgame:Tracked(f, key) then
+        if not run and ns.Endgame:Tracked(f, key, me) then
           local n, of = ns.Clears:Progress(f, key, me)
           local d = ns.Dungeon(key)
           if of > 0 then run = L.TRACK_RUN:format(d and d[2] or key, n, of) end
@@ -590,7 +591,7 @@ function TK:Content(f)
   -- The little bar under "you" (U13): below the floor, the way from the chapter before's floor to this one; else
   -- from the floor to the cap. Your XP into the level counts.
   local bar
-  if ch and not f.solo then -- (on your own no floor or cap, U241)
+  if ch and not J:NoCap(f) then -- (on your own no floor or cap, U241; nor in Own pace, U375)
     local lvl = ns.Hero:Level(f, me) + (pct or 0)
     local fl = J:FloorLevel(f, ch)
     if lvl < fl then
@@ -644,6 +645,8 @@ local ALIAS = { stop = "you", early2 = "early", early3 = "early" }
 local function lineOn(key) return Settings:TrackerLineOn(ALIAS[key] or key) end
 
 function TK:Refresh()
+  -- (Your own fellowship's, also while the book shows one you are a Friend of: U378, ns.InScope.)
+  if ns.char.friendOf and ns.scope ~= "home" then return ns.InScope("home", self.Refresh, self) end
   local fr = self.frame
   if not fr then return end
   fr.held = nil
@@ -700,7 +703,7 @@ function TK:Refresh()
   local hiddenMode = Settings:Get("trackerHover") == true
   if hiddenMode and Settings:Get("trackerPeek") ~= false and fr.sig and sig ~= fr.sig then
     fr.peekUntil = GetTime() + self.PEEK
-    C_Timer.After(self.PEEK + 0.1, function() TK:Refresh() end)
+    ns.After(self.PEEK + 0.1, function() TK:Refresh() end)
   end
   fr.sig = sig
   local peeking = fr.peekUntil and GetTime() < fr.peekUntil
@@ -835,14 +838,14 @@ end
 ns:On("LOGIN", function()
   Combat:AfterCombat(function()
     TK:Build(); TK:Refresh()
-    C_Timer.NewTicker(TK.EVERY, function() TK:Refresh() end)
+    ns.NewTicker(TK.EVERY, function() TK:Refresh() end)
   end)
 end)
 -- Like the book: one redraw per burst of news from other Heroes.
 function TK:RefreshSoon()
   if self.soon or not self.frame then return end
   self.soon = true
-  C_Timer.After(ns.Window.SOON, function() self.soon = nil; self:Refresh() end)
+  ns.After(ns.Window.SOON, function() self.soon = nil; self:Refresh() end)
 end
 
 -- A change from another Adventurer's message draws once a second, like the book (U74): the changes of four

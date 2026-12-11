@@ -14,15 +14,57 @@ function F:Get(id) return id and ns.db.fellowships[id] or nil end
 
 -- This character's fellowship (nil when none, or when it was disbanded or this character is no longer in it). Without
 -- one, the journey on your own (U241): ns.char.solo, this character's only and never sent.
+-- A Friend of another fellowship too (U378, SPEC §1.2): that one in its scope (ns.InScope: its messages and timers),
+-- and for the book's clicks while the book shows it (Fellowship/Watch.lua, WT:OpenFriend).
 function F:Current()
   -- While the book draws another character's fellowship (Fellowship/Watch.lua): that one.
   local W = ns.Watch
   if W and W.rendering then return W:Fellowship() end
+  if ns.char.friendOf then
+    local s = ns.scope
+    if s == "friend" or (s == nil and W and W.active and W.friend and W.fid == ns.char.friendOf and ns.Window and ns.Window:IsOpen()) then
+      return self:FriendOf()
+    end
+  end
+  return self:Home()
+end
+
+-- The fellowship this character is an Adventurer of (or a Friend, with no other), or the journey on its own.
+function F:Home()
   local f = self:Get(ns.char.fellowshipId)
   if f and not f.disbanded and f.members[ns.Me()] then return f end
   local s = ns.char.solo
   if type(s) == "table" and type(s.members) == "table" and s.members[ns.Me()] then return s end
   return nil
+end
+
+-- The other fellowship this character is a Friend of (U378), or nil.
+function F:FriendOf()
+  local id = ns.char.friendOf
+  local f = id and id ~= ns.char.fellowshipId and self:Get(id)
+  if f and not f.disbanded and f.members[ns.Me()] then return f end
+  return nil
+end
+
+-- The fellowships this character sends its own news to (its state, gear, quests), each run in its scope: its own and
+-- the one it is a Friend of; with to, only those to is in.
+function F:Mine(to)
+  local out = {}
+  local h, b = self:Home(), self:FriendOf()
+  if h and (not to or h.members[to]) then out[#out + 1] = h end
+  if b and (not to or b.members[to]) then out[#out + 1] = b end
+  return out
+end
+function F:ScopeOf(f) return f ~= nil and f == self:FriendOf() and "friend" or "home" end
+-- fn(f) for each of F:Mine(to), in its scope.
+function F:EachMine(to, fn)
+  for _, f in ipairs(self:Mine(to)) do ns.InScope(self:ScopeOf(f), fn, f) end
+end
+
+-- In a fellowship of your own with others (not the journey on your own), whichever the book shows.
+function F:InHome()
+  local h = self:Home()
+  return h ~= nil and not h.solo
 end
 
 -- The fellowship this character is in with others: not the journey on your own (invites, restoring, the guides).
@@ -145,14 +187,49 @@ function F:HeardSince(f, t)
   end
   return false
 end
--- The rules changed (published, or a vote passed); was: the rules before. (After the change: an op in an op.)
-function F:RulesChanged(f, was)
+-- The rules changed (published, or a vote passed); was: the rules before, op: the change. (After the change: an op in
+-- an op.)
+function F:RulesChanged(f, was, op)
+  self:OwnPaceChanged(f, was, op)
   if (not f.rules.capFirst) ~= (not was.capFirst) and f.leader == ns.Me() then
     self.rulesKnown = true -- (changed here, now: the rules are known without waiting for news)
-    C_Timer.After(0, function() self:CapBackCheck() end)
+    ns.After(0, function() self:CapBackCheck() end)
   end
 end
-ns:On("LOGIN", function() F.since, F.rulesKnown = time(), nil; F:CapBackCheck() end)
+-- Own pace turned on or off (U375): where everyone starts, as the change's maker saw it (F.Claim). On: each in the
+-- chapter of their level, never behind the fellowship's chapter today (worked out by the rules before). Off: the
+-- fellowship goes to the chapter of the counted Adventurer furthest behind.
+function F:OwnPaceChanged(f, was, op)
+  local J = ns.Journey
+  local on, before = f.rules.ownPace == true, was.ownPace == true
+  if on == before or f.solo or type(op) ~= "table" then return end
+  if on then
+    local from = F.Claim(op, "opf", function()
+      local now = f.rules
+      f.rules = was
+      local cur = J:CurrentIndex(f)
+      f.rules = now
+      local t = {}
+      for name in pairs(f.members) do t[name] = math.max(cur, J:LevelChapter(f, ns.Hero:Level(f, name))) end
+      return t
+    end)
+    for name, m in pairs(f.members) do
+      local n = type(from) == "table" and tonumber(from[name])
+      m.from, m.catching = n and math.floor(n) or nil, nil
+    end
+  else
+    local back = tonumber(F.Claim(op, "opb", function()
+      local low
+      for _, name in ipairs(J:Counted(f)) do low = math.min(low or math.huge, J:ChapterOf(f, name)) end
+      return low or J:Reached(f)
+    end))
+    if back then
+      f.reached = ns.Clamp(math.floor(back), 1, #f.journey.chapters + 1)
+      f.reopenV = f.v + 1
+    end
+  end
+end
+ns:On("LOGIN", function() F.since, F.rulesKnown = time(), nil; F:CapBackCheck(); F:CheckFriendOf() end)
 -- While it waits: once a second at most, after the news is stored (not an op inside another); a level heard, or the
 -- journey published (the draft it waited for).
 local capBackSoon
@@ -160,7 +237,7 @@ local function capBackSoonCheck()
   local f = F:Current()
   if capBackSoon or not (f and f.rules.capFirst and f.leader == ns.Me()) or (ns.db.capFirstSeen or {})[f.id] then return end
   capBackSoon = true
-  C_Timer.After(1, function() capBackSoon = nil; F:CapBackCheck() end)
+  ns.After(1, function() capBackSoon = nil; F:CapBackCheck() end)
 end
 ns:On("HEROES", capBackSoonCheck)
 ns:On("FELLOWSHIP", capBackSoonCheck)
@@ -270,7 +347,10 @@ function F:Sanitize(f)
   f.entrances = nil
   for name, m in pairs(f.members) do
     if type(m) ~= "table" then f.members[name] = { role = "DPS" }
-    elseif m.friend ~= nil then m.friend = (m.friend and name ~= f.leader) or nil end
+    else
+      if m.friend ~= nil then m.friend = (m.friend and name ~= f.leader) or nil end
+      m.from = tonumber(m.from) and math.max(1, math.floor(m.from)) or nil -- (where they started in Own pace, U375)
+    end
   end
   return f
 end
@@ -305,6 +385,9 @@ function F:Create(o)
     -- 2026, 19:18: a fellowship founded at level 25 blamed its founder at once).
     capLogged = { [me] = tonumber(info.level) },
   }
+  -- Founded in Own pace (U375): the founder starts in the chapter of their level, as one who joins (the audit of 11 Dec
+  -- 2026: a founder at 40 owed Chapter I).
+  if ns.Journey:OwnPace(f) then f.members[me].from = ns.Journey:OwnStart(f, info.level) end
   if o.solo then
     -- (Invitations stay: accepting one replaces it.)
     f.solo, f.rules.minHeroes, f.rules.clearMode = true, 1, "one"
@@ -344,6 +427,14 @@ local function claim(op, key, fn)
   return v
 end
 F.Claim = claim
+
+-- Joining (or another character taking a place) in Own pace (U375): they start in the chapter of their level, never
+-- behind the fellowship's (J:OwnStart), as the change's maker saw it.
+function F:OwnFrom(f, n, op)
+  if not ns.Journey:OwnPace(f) then return end
+  local from = tonumber(claim(op, "from", function() return ns.Journey:OwnStart(f, op.level) end))
+  f.members[n].from = from and math.floor(from) or nil
+end
 
 -- Did name still lead at time t? f.led[name]: when they stopped leading.
 function F:LedAt(f, name, t)
@@ -406,6 +497,7 @@ function F:ApplyChange(f, op, by, t)
     cameAt(f, n, op.level)
     -- (A Friend never counts, so never catches up either.)
     if not friend and claim(op, "c", function() return ns.Journey:Newcomer(f, op.level) end) then f.members[n].catching = true end
+    self:OwnFrom(f, n, op)
     -- "X was invited" is folded into "X joined the fellowship" (by its kind and who: another version of the addon may
     -- word its text otherwise; an old line without them by its text).
     local invited = L.CHR_INVITED:format(ns.Short(n))
@@ -443,7 +535,7 @@ function F:ApplyChange(f, op, by, t)
     local was = f.rules
     f.rules = R.Clean(R.KeepNewer(op.rules, f.rules))
     self:Log(f, L.CHR_RULES:format(ns.Short(by)), t, "rules", by)
-    self:RulesChanged(f, was)
+    self:RulesChanged(f, was, op)
     if by ~= ns.Me() and not f.sample then ns:Toast(nil, L.RULES_PUBLISHED_T, L.RULES_PUBLISHED:format(ns.Short(by)), "rules") end
   elseif k == "disband" then
     if not P.Can(f, by, "disband") then return false end
@@ -493,6 +585,13 @@ function F:ApplyChange(f, op, by, t)
     if not on and claim(op, "c", function() return ns.Journey:Newcomer(f, tonumber(op.level) or ns.Hero:Level(f, n)) end) then
       f.members[n].catching = true
     end
+    -- (Own pace: back in the chapter of their level, as on joining, never before where they stood; the release review
+    -- of 3.2.0.)
+    if not on then
+      local was = tonumber(m.from)
+      self:OwnFrom(f, n, op)
+      if was and was > (m.from or 0) then m.from = was end
+    end
     self:Log(f, (on and L.CHR_FRIEND_ON or L.CHR_FRIEND_OFF):format(ns.Short(n)), t, on and "friendon" or "friendoff", n)
     if on then ns.Challenges:PassRing(f, n, t) end
   elseif k == "swap" then
@@ -504,6 +603,7 @@ function F:ApplyChange(f, op, by, t)
     f.members[n] = { role = m.role, second = m.second, joined = m.joined, class = op.class, level = tonumber(op.level), friend = m.friend }
     cameAt(f, n, op.level)
     if claim(op, "c", function() return ns.Journey:Newcomer(f, op.level) end) then f.members[n].catching = true end
+    self:OwnFrom(f, n, op)
     f.members[by] = nil
     if f.leader == by then newLeader(f, n, tonumber(op.st) or t) end
     if f.heroes then f.heroes[by] = nil end
@@ -544,7 +644,7 @@ function F:ApplyChange(f, op, by, t)
     self:Log(f, (op.on and L.CHR_TICKED or L.CHR_UNTICKED):format(ns.Short(by), m.name), t, op.on and "ticked" or "unticked", by)
   elseif k == "clear" or k == "unclear" or k == "cell" then
     -- Mark cleared, Undo clear, one Hero's clear (Fellowship/Clears.lua): the leader.
-    if not P.Can(f, by, "clears") or type(op.key) ~= "string" or not ns.Endgame:Tracked(f, op.key) then return false end
+    if not P.Can(f, by, "clears") or type(op.key) ~= "string" or not ns.Endgame:Shared(f, op.key) then return false end
     if not ns.Clears:ApplyOp(f, op, by, t) then return false end
   elseif k == "fell" then
     -- An Adventurer's own death, under a survival challenge (Fellowship/Challenges.lua): only they record it.
@@ -592,9 +692,42 @@ function F:AfterChange(f)
     if ns.char.started then ns.char.started[f.id] = nil end
     if not self.leaving then ns:Toast(nil, L.GONE_T, (f.disbanded and L.GONE_DISBANDED or L.GONE_REMOVED):format(f.name)) end
   end
+  -- The fellowship you are a Friend of (U378): its end, or its copy without you, ends that; the book leaves it.
+  if ns.char.friendOf == f.id and (f.disbanded or not f.members[ns.Me()]) then
+    ns.char.friendOf = nil
+    self:EndVisit()
+    if not self.leaving then
+      ns:Toast(nil, L.GONE_T, (f.disbanded and L.GONE_DISBANDED or L.GONE_REMOVED):format(f.name), nil, { friend = true })
+    end
+  end
+  self:CheckFriendOf()
   -- Something that cannot be in one copy is reported (Fellowship/Conflicts.lua).
   if ns.Conflicts and f.id == ns.char.fellowshipId then ns.Conflicts:Check(f) end
   self:Changed()
+end
+
+-- Your own fellowship gone (left, ended, removed) while a Friend of another: that one becomes yours, as a Friend
+-- (SPEC §1.2, the owner's pick of 8 Dec 2026).
+function F:CheckFriendOf()
+  local id = ns.char.friendOf
+  if not id then return end
+  local h = self:Get(ns.char.fellowshipId)
+  if h and not h.disbanded and h.members[ns.Me()] then
+    -- Made an Adventurer there (an older addon's Leader): a Friend again, as you only are while you have your own.
+    local b = self:FriendOf()
+    if b and not b.members[ns.Me()].friend then ns.InScope("friend", ns.After, 1, function() self:SetFriend(true) end) end
+    return
+  end
+  if not self:FriendOf() then ns.char.friendOf = nil return end
+  ns.char.fellowshipId, ns.char.friendOf, ns.char.solo = id, nil, nil
+  self:EndVisit()
+  ns:Fire("JOINED")
+end
+
+-- The book back on your own fellowship when it showed the one you were a Friend of (Fellowship/Watch.lua).
+function F:EndVisit()
+  local W = ns.Watch
+  if W and W.active and W.friend then W.active, W.fid, W.friend = false, nil, nil end
 end
 
 -- Makes a change as this character and sends it to the other Heroes. Returns true when it was allowed.
@@ -711,10 +844,11 @@ end
 -- Invitations to this character (only while not in a fellowship), newest first. Older than a day: gone.
 function F:MyInvites()
   local list = {}
-  if self:Real() then return list end
+  -- In a fellowship: only invites as a Friend of another one (U378).
+  local home = self:InHome()
   for fid, inv in pairs(ns.char.invites) do
     if time() - (inv.time or 0) > ns.Sync.EXPIRE then ns.char.invites[fid] = nil
-    else list[#list + 1] = { fid = fid, inv = inv } end
+    elseif not home or inv.friend then list[#list + 1] = { fid = fid, inv = inv } end
   end
   table.sort(list, function(a, b) return (a.inv.time or 0) > (b.inv.time or 0) end)
   return list
@@ -723,9 +857,20 @@ end
 -- Accept: an Adventurer's addon must take it now (ACCOK, then the fellowship comes as SNAP): the inviter first, then
 -- the others the invite names, in turn (F:AcceptNext). If none of them is online, the player is told and the invite
 -- stays open to try later; if it is no longer open (ACCX), the player is told to ask for a new one.
+-- An invite's words (its banner and the Inbox): as a Friend while in a fellowship, that you stay in yours and, a Friend
+-- of another one already, stop being that (U378, SPEC §1.2).
+function F:InviteText(inv)
+  local who, home, b = ns.Short(inv.leader or inv.from), self:InHome() and self:Home(), self:FriendOf()
+  if home and inv.friend then
+    return (b and L.FRIENDOF_INVITE_SWAP or L.FRIENDOF_INVITE):format(who, inv.name, home.name, b and b.name)
+  end
+  return (inv.friend and L.INBOX_INVITE_FRIEND or L.INBOX_INVITE):format(who, inv.name)
+end
+
 function F:AcceptInvite(fid, role)
   local inv = ns.char.invites[fid]
-  if not inv or self:Real() then return end
+  -- (In a fellowship: as a Friend of another one only, U378.)
+  if not inv or (self:InHome() and not inv.friend) then return end
   if ns.Trial() then ns:Toast(nil, L.TRIAL_T, L.TRIAL) end
   if ns.Comm:Held() then
     ns:Toast(nil, L.ACCEPT_FAILED, L.ACCEPT_BUSY)
@@ -739,6 +884,8 @@ function F:AcceptInvite(fid, role)
     ns:Toast(nil, L.ACCEPT_FAILED, why)
     return false
   end
+  -- (A Friend of another fellowship already: that one is left once this join is in, Sync's SNAP; the audit of 11 Dec
+  -- 2026: left at Accept, a join nobody answered lost both.)
   local p = { list = self:InviteAnswerers(inv), i = 0, name = inv.name, at = GetTime(),
     msg = { fid = fid, role = F.ROLES[role] and role or "DPS", class = info.class, level = info.level, guild = info.guild, gm = info.gm } }
   self.pendingJoin[fid] = p
@@ -777,7 +924,7 @@ function F:AcceptNext(fid)
   p.from = to
   ns.Comm:Send(to, "ACC", p.msg, true)
   local i = p.i
-  C_Timer.After(ns.Sync.ACCEPT_WAIT, function()
+  ns.After(ns.Sync.ACCEPT_WAIT, function()
     if F.pendingJoin[fid] == p and not p.ok and p.i == i then F:AcceptNext(fid) end
   end)
 end
@@ -803,7 +950,8 @@ end
 function F:Successor(f)
   local best, bestKey
   for name, m in pairs(f.members) do
-    if name ~= f.leader and self:CanLead(f, name) then
+    -- (Never a Friend here who has a fellowship of their own: the Leader counts, U378.)
+    if name ~= f.leader and self:CanLead(f, name) and not (m.friend and self:Elsewhere(f, name)) then
       local fallen = f.falls and ns.Challenges:Fallen(f, name)
       local key = { (fallen and 3) or (m.friend and 2) or (m.away and 1) or 0, m.joined or 0, name }
       if not best or key[1] < bestKey[1] or (key[1] == bestKey[1] and (key[2] < bestKey[2] or (key[2] == bestKey[2] and key[3] < bestKey[3]))) then
@@ -854,7 +1002,12 @@ function F:SetBanner(color, emblem) return self:Do({ k = "banner", color = color
 function F:SetRules(rules) return self:Do({ k = "rules", rules = rules }) end
 function F:Disband() return yourself(function() return self:Do({ k = "disband" }) end) end
 function F:SetRoles(name, role, second) return self:Do({ k = "role", name = name, role = role, second = second or "" }) end
-function F:SetAway(name, on) return self:Do({ k = "away", name = name, on = on and true or false }) end
+function F:SetAway(name, on)
+  -- (Back from a go-on vote by your own I'm back: you catch up like a newcomer, as at your next login. U376)
+  local f = self:Current()
+  if not on and name == ns.Me() and f and f.members[name] and f.members[name].away == "vote" then return self:Do({ k = "vote", a = "back" }) end
+  return self:Do({ k = "away", name = name, on = on and true or false })
+end
 
 -- Become a Friend of the fellowship (on), or play on as an Adventurer: you, or a member the Leader switches (name; the
 -- owner, 10 Nov 2026). Returns true, or false and why: "leader" (the Leader always counts), "cap" (back only at or
@@ -866,11 +1019,22 @@ function F:FriendBlock(f, on, name)
   if f.leader == name then return "leader" end
   if ns.Challenges:Fallen(f, name) then return "fallen" end
   if not on then
+    if self:Elsewhere(f, name) then return "elsewhere" end
     if name ~= ns.Me() and not ns.Hero:Online(f, name) then return "offline" end
-    local ch = ns.Journey:Current(f)
+    -- (Own pace has no cap to skip: they start in the chapter of their level, the "friend" change; the release review
+    -- of 3.2.0.)
+    local ch = not ns.Journey:NoCap(f) and ns.Journey:Current(f)
     if ch and ns.Hero:Level(f, name) > ns.Journey:CapLevel(f, ch) then return "cap" end
   end
   return nil
+end
+
+-- Has name a fellowship of their own besides f (U378, SPEC §1.2)? Your copy knows it (friendOf), the others' by the
+-- card's fr. Such a Friend never plays on as an Adventurer in f, nor leads it (a Fallen one neither: the release review
+-- of 3.2.0).
+function F:Elsewhere(f, name)
+  local h = name ~= ns.Me() and ns.Hero:Get(f, name)
+  return (name == ns.Me() and f == self:FriendOf()) or (h and h.fr ~= nil) or false
 end
 
 function F:SetFriend(on, name)
@@ -911,7 +1075,7 @@ function F:TakePlace(main)
   local function done(fresh) F:FinishTake(main, fresh.id) end
   W.onNews[fid] = done
   W:Poll(fid)
-  C_Timer.After(self.TAKE_WAIT, function()
+  ns.After(self.TAKE_WAIT, function()
     if W.onNews[fid] ~= done then return end
     W.onNews[fid] = nil
     ns:Toast(nil, L.TAKE_FAILED, L.TAKE_NO_ANSWER:format(name, ns.Short(main)))

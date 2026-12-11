@@ -417,9 +417,11 @@ end
 -- (a login, a newcomer): the ponytail audit of 6 Nov 2026 measured a list at about 9 KB, half of it links, sent to
 -- every Hero every 15 seconds while questing; with five Adventurers that is all the bytes the game lets an addon send,
 -- and the lists piled up (in a dungeon, one more each time a quest moved), with every change waiting behind them.
+-- To each fellowship of mine (U378: F:EachMine); what each last heard, by its id.
 function Q:Send(to, force)
-  local f = F:Current()
-  if not f then return end
+  F:EachMine(to, function(f) self:SendTo(f, to, force) end)
+end
+function Q:SendTo(f, to, force)
   local log = self:MyLog()
   local doneList = self:MyDone()
   local keys = ns.QuestLists and ns.QuestLists:MyKeys() or {}
@@ -429,11 +431,12 @@ function Q:Send(to, force)
   local doneMoved = self:Store(f, ns.Me(), data, data.t)
   local mine = f.heroes and f.heroes[ns.Me()]
   self.sentDone = mine and mine.questsDone -- (what the others have heard I did, U265)
-  if not to and not force and key == self.lastKey then return end
-  if not to then self.lastKey = key end
+  self.lastKey, self.lastLinks = self.lastKey or {}, self.lastLinks or {}
+  if not to and not force and key == self.lastKey[f.id] then return end
+  if not to then self.lastKey[f.id] = key end
   local lkey = ns.Serialize.Encode(links)
-  local same = not to and not force and lkey == self.lastLinks
-  if not to then self.lastLinks = lkey end
+  local same = not to and not force and lkey == self.lastLinks[f.id]
+  if not to then self.lastLinks[f.id] = lkey end
   local short
   if same then
     short = {}
@@ -937,6 +940,40 @@ end
 -- yet: the map of where it is picked up, else of the nearest step with a zone, before it first (the check of 30 Nov
 -- 2026 14:01, shot 87: no map at all). { map, marks, target ({ st, map }), who (the Adventurers on it, you too) }, or
 -- nil without a map.
+-- U344's maps: a map's name; the nearest map at or above m in the game's map tree that has art (nil: none); your
+-- continent (nil outside one, or without art); a spot (0-100) of map a on map b, from a's place on b (nil when b does
+-- not hold a).
+local function mapName(m)
+  local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(m)
+  return type(info) == "table" and type(info.name) == "string" and not secret(info.name) and info.name or nil
+end
+local function artAbove(m)
+  for _ = 1, 8 do
+    if not m or ns.BookMap.Art(m) then return m end
+    local info = C_Map and C_Map.GetMapInfo and C_Map.GetMapInfo(m)
+    m = type(info) == "table" and tonumber(info.parentMapID) or nil
+    if m == 0 then m = nil end
+  end
+  return nil
+end
+local function continent()
+  local m = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  local kind = Enum and Enum.UIMapType and Enum.UIMapType.Continent
+  for _ = 1, 8 do
+    local info = m and C_Map.GetMapInfo and C_Map.GetMapInfo(m)
+    if type(info) ~= "table" then return nil end
+    if kind and info.mapType == kind then return ns.BookMap.Art(m) and m or nil end
+    m = tonumber(info.parentMapID)
+  end
+  return nil
+end
+local function onMap(a, b, x, y)
+  if not (C_Map and C_Map.GetMapRectOnMap and x and y) then return nil end
+  local ok, x1, x2, y1, y2 = pcall(C_Map.GetMapRectOnMap, a, b)
+  if not ok or not (tonumber(x1) and tonumber(x2) and tonumber(y1) and tonumber(y2)) or x2 <= x1 or y2 <= y1 then return nil end
+  return (x1 + x / 100 * (x2 - x1)) * 100, (y1 + y / 100 * (y2 - y1)) * 100
+end
+
 function Q:MapPlan(x)
   local QL, me, zones = ns.QuestLists, ns.Me(), db().questZones
   local id, name, zone, k
@@ -968,8 +1005,21 @@ function Q:MapPlan(x)
     map = mapOf(z)
     if map then zone = z break end
   end
-  if not map then return nil end
-  if inLog and C_QuestLog.GetQuestsOnMap then
+  -- U344, a map every time: a quest done inside a dungeon, its entrance; a zone without art, the nearest map above it
+  -- with art, its places moved onto it; nowhere known, your continent and who is on it.
+  local door, note
+  if not map then
+    local key = self.DungeonOf(id, zone)
+    door = key and ns.DungeonPage.Entrance(key)
+    if door and door.map then map, note = door.map, L.Q_MAP_DOOR:format(door.by, door.zone) else door = nil end
+  end
+  local shown = map and (artAbove(map) or map)
+  if not map then shown, note = continent(), L.Q_MAP_UNKNOWN end
+  if not shown then return nil end
+  if shown ~= map and map then note = note or L.Q_MAP_ABOVE:format(mapName(map) or zone or "", mapName(shown) or "") end
+  if door then
+    marks[1] = { st = door, map = map, items = { item }, next = true }
+  elseif map and inLog and C_QuestLog.GetQuestsOnMap then
     local ok, list = pcall(C_QuestLog.GetQuestsOnMap, map)
     for _, q in ipairs(ok and type(list) == "table" and list or NONE) do
       if not (secret(q.questID) or secret(q.x) or secret(q.y)) and q.questID == id and type(q.x) == "number"
@@ -980,11 +1030,125 @@ function Q:MapPlan(x)
   elseif at then
     marks[1] = { st = st, map = at, items = { item }, next = true }
   end
+  local target = marks[1] and { st = marks[1].st, map = marks[1].map } or nil
+  -- (Drawn on the map above: the place moved onto it; Set waypoint keeps the zone's own spot.)
+  if marks[1] and marks[1].map ~= shown then
+    local mx, my = onMap(marks[1].map, shown, marks[1].st.x, marks[1].st.y)
+    if mx then marks[1] = { st = { x = mx, y = my, zone = marks[1].st.zone, by = marks[1].st.by }, map = shown, items = { item }, next = true }
+    else marks[1] = nil end
+  end
   marks.focus = #marks > 0 and 1 or nil
   local who = {}
   for name2 in pairs(x.chain and x.at or x.have) do who[#who + 1] = name2 end
   table.sort(who, Q.MeFirst)
-  return { map = map, marks = marks, who = who, target = marks[1] and { st = marks[1].st, map = marks[1].map } or nil }
+  return { map = shown, marks = marks, who = who, target = target, note = note, id = id, inLog = inLog, start = st }
+end
+
+-- The dungeon a quest is done in (U344): by the zone the log files it under (the dungeon's name), else the dungeon
+-- whose list has it. nil for any other.
+function Q.DungeonOf(id, zone)
+  for _, d in ipairs(ns.DUNGEONS) do if d[2] == zone then return d[1] end end
+  for key, list in pairs(id and ns.DUNGEON_QUESTS or NONE) do
+    for _, q in ipairs(list) do if q[1] == id then return key end end
+  end
+  return nil
+end
+
+-- The pick-up line (U343, SPEC §4.6) for x and its MapPlan (or nil): where to pick it up ("Pick it up: Verna
+-- Furlbrow, Westfall", the zone alone where the giver is not known), in your log where it is from, and with every
+-- objective done where to hand it in, where known.
+function Q:PickUpLine(x, plan)
+  local QL, me = ns.QuestLists, ns.Me()
+  local id = plan and plan.id or (x.chain and x.ids[math.min((x.at[me] or 0) + 1, #x.ids)] or Q.QuestID(x))
+  local st = id and QL:Start(id)
+  local inLog = plan and plan.inLog
+  if inLog == nil then inLog = id and C_QuestLog and C_QuestLog.GetLogIndexForQuestID and C_QuestLog.GetLogIndexForQuestID(id) ~= nil end
+  if inLog then
+    local ready = C_QuestLog.IsComplete and C_QuestLog.IsComplete(id)
+    if not x.chain and x.have[me] and x.goal and x.have[me] >= x.goal then ready = true end
+    if ready == true then return st and st.hand and L.Q_LINE_HAND:format(QL.HandText(st)) or L.Q_LINE_HAND_DONE end
+    local from = st or self:QuestiePlace(id)
+    return from and (from.by or from.zone) and L.Q_LINE_LOG_FROM:format(QL.WhereText(from)) or L.Q_LINE_LOG
+  end
+  local from = plan and plan.start or (id and (st or self:QuestiePlace(id)))
+  if from and (from.by or from.zone or from.item or from.inside) then return L.Q_LINE_PICK:format(QL.WhereText(from)) end
+  local zone = x.chain and id and db().questZones[id] or x.zone
+  return zone and zone ~= "" and L.Q_LINE_PICK_ZONE:format(zone) or L.Q_LINE_PICK_NONE
+end
+
+-- The quest's own text and rewards for The quest tab (U343, U345): { objectives = { { text, done } }, summary, story,
+-- choose = { item }, items = { item }, xp, money, rep = { { name, n } } } where item = { id, name, icon, n, q }. In your
+-- log as the game's quest log gives it; else what is known: the objectives the others' addons sent, a dungeon quest's
+-- objective, items and XP from our data. Nothing is sent for it.
+function Q:Text(x)
+  local me = ns.Me()
+  local id = x.chain and x.ids[math.min((x.at[me] or 0) + 1, #x.ids)] or Q.QuestID(x)
+  local t = { objectives = {}, choose = {}, items = {}, rep = {} }
+  local function ok(s) return type(s) == "string" and not secret(s) and s ~= "" and s or nil end
+  local CQ = C_QuestLog
+  local idx = id and CQ and CQ.GetLogIndexForQuestID and CQ.GetLogIndexForQuestID(id)
+  if idx then
+    for _, o in ipairs(CQ.GetQuestObjectives and CQ.GetQuestObjectives(id) or NONE) do
+      local need = tonumber(o.numRequired)
+      if ok(o.text) then t.objectives[#t.objectives + 1] = { text = o.text, done = o.finished == true or (need and need > 0 and (tonumber(o.numFulfilled) or 0) >= need) or false } end
+    end
+    -- (Some of the game's old functions read the quest the log has selected: ours for the read, then theirs back.)
+    local was = CQ.GetSelectedQuest and CQ.GetSelectedQuest()
+    if CQ.SetSelectedQuest then CQ.SetSelectedQuest(id) end
+    pcall(function()
+      if GetQuestLogQuestText then
+        local story, summary = GetQuestLogQuestText(idx)
+        t.story, t.summary = ok(story), ok(summary)
+      end
+      local function add(list, name, icon, n, q, itemID)
+        if ok(name) then list[#list + 1] = { id = tonumber(itemID), name = name, icon = icon, n = tonumber(n) or 1, q = tonumber(q) } end
+      end
+      for i = 1, GetNumQuestLogChoices and GetNumQuestLogChoices(id, false) or 0 do
+        local name, icon, n, q, _, itemID = GetQuestLogChoiceInfo(i)
+        add(t.choose, name, icon, n, q, itemID)
+      end
+      for i = 1, GetNumQuestLogRewards and GetNumQuestLogRewards(id) or 0 do
+        local name, icon, n, q, _, itemID = GetQuestLogRewardInfo(i, id)
+        add(t.items, name, icon, n, q, itemID)
+      end
+      t.xp = GetQuestLogRewardXP and tonumber(GetQuestLogRewardXP(id)) or nil
+      t.money = GetQuestLogRewardMoney and tonumber(GetQuestLogRewardMoney(id)) or nil
+      local reps = CQ.GetQuestLogMajorFactionReputationRewards and CQ.GetQuestLogMajorFactionReputationRewards(id)
+      for _, r in ipairs(type(reps) == "table" and reps or NONE) do
+        local info = r.factionID and C_Reputation and C_Reputation.GetFactionDataByID and C_Reputation.GetFactionDataByID(r.factionID)
+        local name = type(info) == "table" and ok(info.name)
+        if name and tonumber(r.rewardAmount) then t.rep[#t.rep + 1] = { name = name, n = tonumber(r.rewardAmount) } end
+      end
+    end)
+    if CQ.SetSelectedQuest then CQ.SetSelectedQuest(was or 0) end -- (0: none was selected)
+    if t.xp == 0 then t.xp = nil end
+    if t.money == 0 then t.money = nil end
+    if #t.choose == 1 then t.items, t.choose = { t.choose[1], unpack(t.items) }, {} end
+    t.inLog = true
+    return t
+  end
+  -- Not in your log: the objectives another Adventurer's addon sent (their names, the counts to reach).
+  local f = F:Current()
+  for _, name in ipairs(x.chain and NONE or x.others) do
+    local h = f and f.heroes and f.heroes[name]
+    local q = h and h.quests and h.quests[id]
+    if q and #t.objectives == 0 then
+      for _, o in ipairs(type(q.ob) == "table" and q.ob or NONE) do
+        if ok(o[3]) and tonumber(o[2]) then t.objectives[#t.objectives + 1] = { text = L.Q_OBJ_LINE:format(o[3], 0, o[2]) } end
+      end
+      if #t.objectives == 0 and ok(q.o) then t.objectives[1] = { text = L.Q_OBJ_LINE:format(q.o, 0, tonumber(q.g) or 1) } end
+    end
+  end
+  -- A dungeon quest: its objective, items and XP from our data (Data/DungeonQuests.lua).
+  local st = id and ns.QuestLists:Start(id)
+  if st then
+    t.summary, t.xp = st.obj, st.xp
+    local list = st.rwc and #(st.rw or NONE) > 1 and t.choose or t.items
+    for _, rw in ipairs(st.rw or NONE) do
+      list[#list + 1] = { id = rw[1], name = rw[2], icon = ns.Hero.ItemIcon(rw[1]), n = 1, q = rw[3] }
+    end
+  end
+  return t
 end
 
 ---------------------------------------------------------------------------
@@ -1106,7 +1270,9 @@ function Q:Asks()
 end
 
 function Q:Answer(from, yes)
-  local f, a = F:Current(), self.asks[from]
+  -- (The ask's own fellowship: one you are a Friend of is answered from your own book too, U378.)
+  local a = self.asks[from]
+  local f = a and F:Get(a.fid) or F:Current()
   self.asks[from] = nil
   if f and a then Comm:Send(from, "GRPA", { fid = f.id, q = a.q, yes = yes and true or nil }, true) end
   ns:Fire("HEROES", true)
@@ -1115,7 +1281,7 @@ end
 Comm:On("GRPQ", function(sender, d)
   local f = type(d) == "table" and F:Get(d.fid)
   if not f or f ~= F:Current() or not f.members[sender] or type(d.q) ~= "string" then return end
-  Q.asks[sender] = { q = d.q, t = time() }
+  Q.asks[sender] = { q = d.q, t = time(), fid = f.id }
   -- Part of the game (U279): an ask on the book's banner with Yes and No, as the other asks (§10.7); in the book the
   -- asks wait on the Quests page. (U371: "and share it" when the asker lacks it and my addon said I can share it.)
   local asked = Q.asks[sender]
@@ -1123,7 +1289,7 @@ Comm:On("GRPQ", function(sender, d)
   local popup = ns.GameWays and ns.GameWays:Popup(nil, L.GROUP_ASKED, text, "quests",
     { icon = ns.ICONS.bn_group, actions = { { L.YES, function() Q:Answer(sender, true) end }, { L.NO, function() Q:Answer(sender, false) end } },
       still = function() return Q.asks[sender] == asked end })
-  if not popup then ns:Toast(nil, L.GROUP_ASKED, text) end
+  if not popup then ns:Toast(nil, L.GROUP_ASKED, text, nil, { friend = true }) end
   ns:Print(text, true)
   ns:Fire("HEROES")
 end)
@@ -1132,10 +1298,10 @@ Comm:On("GRPA", function(sender, d)
   local f = type(d) == "table" and F:Get(d.fid)
   if not f or f ~= F:Current() or not f.members[sender] or type(d.q) ~= "string" then return end
   if d.yes then
-    ns:Toast(nil, L.GROUP_YES, L.GROUP_YES_TEXT:format(ns.Short(sender), d.q))
+    ns:Toast(nil, L.GROUP_YES, L.GROUP_YES_TEXT:format(ns.Short(sender), d.q), nil, { friend = true })
     ns.Together:Invite({ sender })
   else
-    ns:Toast(nil, L.GROUP_NO, L.GROUP_NO_TEXT:format(ns.Short(sender), d.q))
+    ns:Toast(nil, L.GROUP_NO, L.GROUP_NO_TEXT:format(ns.Short(sender), d.q), nil, { friend = true })
   end
 end)
 
@@ -1258,9 +1424,9 @@ end)
 
 function Q:Soon()
   if self.timer then return end
-  self.timer = C_Timer.NewTimer(self.SEND_DELAY, function() Q.timer = nil; Q:Send() end)
+  self.timer = ns.NewTimer(self.SEND_DELAY, function() Q.timer = nil; Q:Send() end)
 end
 
 ns:RegisterEvent("QUEST_LOG_UPDATE", function() if F:Current() then Q:Soon() end end)
 ns:On("JOINED", function() Q:Send(nil, true) end)
-ns:On("LOGIN", function() C_Timer.After(6, function() Q:Send(nil, true) end) end)
+ns:On("LOGIN", function() ns.After(6, function() Q:Send(nil, true) end) end)

@@ -72,7 +72,7 @@ end
 function P:Offer(key)
   if not Settings:Get("picture") or not self.frame then return false end
   self.waiting, self.calm = key, 0
-  self.ticker = self.ticker or C_Timer.NewTicker(1, function() P:Tick() end)
+  self.ticker = self.ticker or ns.NewTicker(1, function() P:Tick() end)
   return true
 end
 
@@ -97,7 +97,7 @@ function P:Show(key)
   self:Refresh()
   f:Show()
   local token = self.token
-  C_Timer.After(self.STAY, function() if P.token == token then P:Hide() end end)
+  ns.After(self.STAY, function() if P.token == token then P:Hide() end end)
   return true
 end
 
@@ -121,16 +121,16 @@ function P:Take(clean)
   local f = self.frame
   if clean then
     UIParent:Hide()
-    C_Timer.After(0.1, function()
+    ns.After(0.1, function()
       if Screenshot then Screenshot() end
-      C_Timer.After(0.4, function() UIParent:Show() end)
+      ns.After(0.4, function() UIParent:Show() end)
     end)
   else
     -- The banner itself stays out of the picture.
     f:SetAlpha(0)
-    C_Timer.After(0.05, function()
+    ns.After(0.05, function()
       if Screenshot then Screenshot() end
-      C_Timer.After(0.3, function() f:SetAlpha(1) end)
+      ns.After(0.3, function() f:SetAlpha(1) end)
     end)
   end
   self.taken = self.taken + 1

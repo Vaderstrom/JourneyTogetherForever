@@ -32,11 +32,20 @@ end
 
 local function heroes(f, n)
   local note, standing = {}, {}
-  local groups = J:Groups(f, n)
-  for i, g in ipairs(groups) do
-    for _, r in ipairs(g.rows) do note[r.name], standing[r.name] = r.note, STANDING[i] end
+  if J:OwnPace(f) then
+    -- Own pace (U375): each one's own chapter and its clears, no floor or cap.
+    for _, g in ipairs(J:OwnGroups(f)) do
+      for _, r in ipairs(g.rows) do
+        note[r.name] = g.n > #f.journey.chapters and L.BN_JOURNEY_DONE or L.BOARD_OWN_NOTE:format(J.Roman(g.n), r.cleared, r.of)
+      end
+    end
+  else
+    local groups = J:Groups(f, n)
+    for i, g in ipairs(groups) do
+      for _, r in ipairs(g.rows) do note[r.name], standing[r.name] = r.note, STANDING[i] end
+    end
+    for _, r in ipairs(groups.catching or {}) do note[r.name], standing[r.name] = r.note, "below" end
   end
-  for _, r in ipairs(groups.catching or {}) do note[r.name], standing[r.name] = r.note, "below" end
   local counted, catching, friends, away, fallen = {}, {}, {}, {}, {}
   for _, name in ipairs(J:Counted(f)) do
     if J:CatchingUp(f, name) then catching[#catching + 1] = name else counted[#counted + 1] = name end
@@ -193,6 +202,8 @@ function B:Build(f)
   end
   local nodes, banner = J:Stages(f, n)
   b.title = L.CHIP_CHAPTER:format(cur.n, cur.of, cur.floor, cur.cap)
+  -- Own pace (U375): the chapter is the board writer's own; each Adventurer's is on their row.
+  if J:OwnPace(f) then b.ownPace, b.title = true, L.BOARD_OWN_TITLE:format(cur.n, cur.of) end
   b.chapter = { n = cur.n, of = cur.of, name = cur.name, floor = cur.floor, cap = cur.cap, picture = chapterPicture(f, n) }
   b.summary = L.BOARD_SUMMARY:format(f.name, b.title, banner.title)
   b.stageColor = banner.color -- the current stage's colour, as on the Chapter page's track

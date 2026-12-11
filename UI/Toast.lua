@@ -93,6 +93,9 @@ function T:Push(kind, title, text, page, more)
   -- (Settings' example shows with Reduce effects too, calm: pointing at a line showed nothing; release review of 2.0.)
   if kind and not Settings:ToastOn(kind) and not (more and more.example) then return "off" end
   more = more or {}
+  -- From the fellowship you are a Friend of (its scope, U378, SPEC §1.2): only what asks something of you, its
+  -- Gatherings and the asks marked friend.
+  if ns.scope == "friend" and kind ~= "gathering" and not more.friend and not more.example then return "off" end
   -- Part of the game (U279, SPEC §10.7): an invitation is an ask, queued with the others (GameWays:Popup). Only the
   -- asks SPEC names: the share on entering a dungeon stays a toast.
   if more.actions and self.POPUP[kind] and not more.example and not more.ask and ns.GameWays
@@ -324,7 +327,7 @@ function T:Build()
   -- 1.3.0: until a /reload no toast showed any more).
   -- And what waits shows once it goes (T:Next).
   f:SetScript("OnHide", function()
-    C_Timer.After(0, function() T:Next() end)
+    ns.After(0, function() T:Next() end)
     if not T.dragging then return end
     T.dragging, T.waiting = nil, nil
     f:StopMovingOrSizing()
@@ -746,7 +749,7 @@ function T:Settle(f, mid)
   self.mid = token
   if not mid then return self:Place() end
   f:ClearAllPoints(); f:SetPoint("CENTER", UIParent, "CENTER", 0, self.MID_Y)
-  C_Timer.After(self.MID_HOLD, function()
+  ns.After(self.MID_HOLD, function()
     if self.mid ~= token or not f:IsShown() then return end
     -- Where the place puts its centre, as an offset from the screen's centre in the banner's own scale.
     local k = UIParent:GetEffectiveScale() / f:GetEffectiveScale()

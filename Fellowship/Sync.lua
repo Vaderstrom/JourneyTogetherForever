@@ -127,7 +127,7 @@ function S:SendInvite(f, name, again)
     t = tonumber(f.invites[name]), who = self:Answerers(f, name) }, true)
   if again then return end
   -- Only this invite: a newer one to the same player has its own wait.
-  C_Timer.After(self.RECEIPT_WAIT, function()
+  ns.After(self.RECEIPT_WAIT, function()
     local cur = F:Current()
     if S.sent[name] == s and not s.received and not s.offline and cur and cur.invites[name] then
       S:DropInvite(cur, name, S:NoAnswerText(), true)
@@ -316,7 +316,7 @@ function S:CompareSoon(sender, f, d)
     local first = self.later[sender] == nil
     self.later[sender] = { fid = f.id, d = d }
     if first then
-      C_Timer.After(self.compared.EVERY - (GetTime() - (self.compared.at[sender] or GetTime())) + 1, function()
+      ns.After(self.compared.EVERY - (GetTime() - (self.compared.at[sender] or GetTime())) + 1, function()
         local w = S.later and S.later[sender]
         if S.later then S.later[sender] = nil end
         local g = w and F:Get(w.fid)
@@ -329,7 +329,7 @@ function S:CompareSoon(sender, f, d)
   if v < f.v or (v == f.v and (not d.h or d.h == mine)) then return end
   if not self.compared:Take(sender, f.v .. ":" .. v .. ":" .. tostring(d.h) .. ":" .. mine) then return end
   if v > f.v then self:AskSnap(sender, f) return end
-  C_Timer.After(self.GRACE, function()
+  ns.After(self.GRACE, function()
     local g = F:Get(f.id)
     if g and g.members[sender] and g.v == v and d.h ~= self:Digest(g) then self:Compare(sender, g, d) end
   end)
@@ -360,8 +360,8 @@ Comm:On("INV", function(sender, d)
   local no = type(ns.char.declined) == "table" and tonumber(ns.char.declined[d.fid])
   -- (An older addon sends no t and never tries again: its invite is a new one.)
   if no and tonumber(d.t) and tonumber(d.t) <= no then Comm:Send(sender, "DEC", { fid = d.fid }) return end
-  local cur = F:Current()
-  if cur and cur.id == d.fid then return end
+  local cur, b = F:Current(), F:FriendOf()
+  if (cur and cur.id == d.fid) or (b and b.id == d.fid) then return end
   -- Who may take the answer (an older addon sends none: only the sender).
   local who = {}
   for _, n in ipairs(type(d.who) == "table" and d.who or {}) do
@@ -381,12 +381,15 @@ Comm:On("INV", function(sender, d)
   if not old then
     F:Changed()
     -- A toast with Accept and Decline (U109); the role is the Join page's choice, as in the Inbox. Never while you are
-    -- in a fellowship (Accept would ask to leave it first: the Join page does that).
+    -- in a fellowship (Accept would ask to leave it first: the Join page does that), but as a Friend of another one
+    -- (U378): you stay in yours, and leave the one you were a Friend of.
     local fid, inv = d.fid, ns.char.invites[d.fid]
+    local home = F:Real()
+    local function open() return (not F:InHome() or inv.friend) and ns.char.invites[fid] ~= nil end
     -- (Not one past its day: a courier's copy hours late; MyInvites no longer lists it.)
-    if not F:Real() and now - inv.time <= S.EXPIRE then
-      ns:Toast("invite", L.T_INVITE, (inv.friend and L.INBOX_INVITE_FRIEND or L.INBOX_INVITE):format(ns.Short(inv.leader or sender), inv.name),
-        nil, { icon = ns.ICONS.toast_invite, still = function() return not F:Real() and ns.char.invites[fid] ~= nil end, actions = {
+    if (not home or inv.friend) and now - inv.time <= S.EXPIRE then
+      ns:Toast("invite", L.T_INVITE, F:InviteText(inv),
+        nil, { icon = ns.ICONS.toast_invite, still = open, actions = {
           { L.ACCEPT, function() F:AcceptInvite(fid, ns.CreateState.role) end },
           { L.DECLINE, function() F:DeclineInvite(fid) end } } })
     end
@@ -405,8 +408,10 @@ end)
 -- A whisper to someone failed: they are offline (Core/Comm.lua). An invite to them waits (the inviter is told once);
 -- an Accept goes on to the next Adventurer who may take it.
 ns:On("OFFLINE", function(name)
-  local s, f = S.sent[name], F:Current()
-  if s and not s.received and not s.offline and f and f.invites[name] then
+  local s, invited = S.sent[name], false
+  -- (An invite from the fellowship you are a Friend of too, U378; the release review of 3.2.0.)
+  for _, f in ipairs(F:Mine()) do if f.invites and f.invites[name] then invited = true end end
+  if s and not s.received and not s.offline and invited then
     s.offline = true
     if not s.again then
       ns:Print(L.INVITE_OFFLINE:format(ns.Short(name)), true)
@@ -485,7 +490,7 @@ Comm:On("DEC", function(sender, d)
     if g and g.id == d.fid and g.invites[sender] then F:Do({ k = "uninvite", name = sender, declined = true }) end
   end
   local i = math.floor(tonumber(d.i) or 1)
-  if i <= 1 then take() else C_Timer.After(math.min(i - 1, 5) * S.DEC_WAIT, take) end
+  if i <= 1 then take() else ns.After(math.min(i - 1, 5) * S.DEC_WAIT, take) end
 end)
 
 Comm:On("OP", function(sender, d)
@@ -606,9 +611,19 @@ Comm:On("SNAP", function(sender, d)
     -- (How long it took from Accept: /jtf debug sync.)
     ns.Comm.waits.JOIN = GetTime() - (F.pendingJoin[snap.id].at or GetTime())
     F.pendingJoin[snap.id] = nil
-    ns.char.fellowshipId = snap.id
-    wipe(ns.char.invites)
-    ns:Toast(nil, L.WELCOME_TOAST, L.WELCOME_TOAST_TEXT:format(snap.name), "overview")
+    local home = F:Home()
+    if home and not home.solo and home.id ~= snap.id and snap.members[me].friend then
+      -- A Friend of another fellowship too (U378): yours stays yours; this one waits under My fellowships. The one you
+      -- were a Friend of before is left now, as its invite said (F:InviteText), not at Accept.
+      local was = F:FriendOf()
+      if was and was.id ~= snap.id then ns.InScope("friend", F.Leave, F) end
+      ns.char.friendOf, ns.char.invites[snap.id] = snap.id, nil
+      ns:Toast(nil, L.FRIENDOF_TITLE, L.FRIENDOF_WELCOME_TEXT:format(snap.name))
+    else
+      ns.char.fellowshipId = snap.id
+      wipe(ns.char.invites)
+      ns:Toast(nil, L.WELCOME_TOAST, L.WELCOME_TOAST_TEXT:format(snap.name), "overview")
+    end
   end
   F:AfterChange(snap)
   if joining then ns:Fire("JOINED") end
@@ -708,13 +723,15 @@ end
 -- The question, in the book: "Lea says you are in Band. Restore it?"
 function S:OfferRestore()
   local r = self.restore
-  if not r or F:Real() then return end
+  -- (Not while the tour takes its pictures: it shows a fellowship of its own, and a real member's word covered
+  -- them, the check of 10 Dec 2026, shots 10 and 24.)
+  if not r or F:Real() or (ns.Tour and ns.Tour.running) then return end
   ns.Window:Confirm(L.RESTORE_Q:format(ns.Short(r.from), r.f.name), L.RESTORE_OK, function() S:Restore(r.f) end)
 end
 
 ns:On("LOGIN", function()
-  C_Timer.After(6, function() S:Tidy() end)
-  C_Timer.NewTicker(3600, function() S:Tidy() end)
-  C_Timer.After(30, function() S:Deliver() end)
-  C_Timer.NewTicker(S.DELIVER_EVERY, function() S:Deliver() end)
+  ns.After(6, function() S:Tidy() end)
+  ns.NewTicker(3600, function() S:Tidy() end)
+  ns.After(30, function() S:Deliver() end)
+  ns.NewTicker(S.DELIVER_EVERY, function() S:Deliver() end)
 end)

@@ -78,6 +78,10 @@ function Hr:MyState()
   local lvl = (ns.Dev and ns.Dev.myLevel) or UnitLevel("player")
   -- run: in a fellowship run right now (levels gained there may pass the cap, Fellowship/Progress.lua).
   local f = F:Current()
+  -- A Friend of another fellowship too (U378, SPEC §1.2): each card names the other ("from Tour", "Also a Friend of").
+  local b, home = F:FriendOf(), F:Home()
+  local fr = b and f == b and home and home.name or nil
+  local fo = b and f ~= b and b.name or nil
   local xp, xpMax = UnitXP("player"), UnitXPMax("player")
   -- A pretend level has no XP bar of its own: pretend 40% of it, its size from the game's table (the real one was
   -- level 1's in the check of 7 Nov 2026).
@@ -89,6 +93,7 @@ function Hr:MyState()
     zone = GetZoneText and GetZoneText() or nil, class = class, className = className, race = race, guild = guild,
     gm = guild ~= nil and rankIndex == 0 or nil, run = f and ns.Progress:InRun(f) or nil,
     pace = ns.Pace and ns.Pace:PerHour() or nil, ver = ns.VERSION, t = time(), alts = self:MyAlts(),
+    op = true, -- this addon knows Own pace (U375, J:OwnPaceBlockers)
     mark = ns.Watch and ns.Watch:Mark() or nil, -- this account's mark: any character of it may follow (U68)
     -- My deeds and tallies, for the fellowship's firsts (Fellowship/Firsts.lua).
     deeds = ns.Firsts and (ns.Firsts:State()) or nil, tally = ns.Firsts and select(2, ns.Firsts:State()) or nil,
@@ -106,7 +111,7 @@ function Hr:MyState()
     needs = ns.Crafting and ns.Crafting:MyNeeds(f) or nil, made = ns.Crafting and ns.Crafting:MyMade(f) or nil,
     onit = ns.Crafting and ns.Crafting:MyOnIt(f) or nil, fa = ns.Crafting and ns.Crafting:StateFit(f) or nil,
     -- My campfire wins (U333, Fellowship/Fireside.lua): the notches on my tag by the fire and my card's line.
-    cw = ns.char and ns.char.cw or nil, cwg = ns.char and ns.char.cwg or nil }
+    cw = ns.char and ns.char.cw or nil, cwg = ns.char and ns.char.cwg or nil, fr = fr, fo = fo }
 end
 
 -- The other characters on this account the addon has seen: they may watch this fellowship while you play them.
@@ -166,8 +171,13 @@ function Hr:Store(f, name, s, heardAt, relayed)
   -- (An older addon sends no grid: the last one stays.)
   if s.pt == false or ns.Gatherings.Valid(s.pt) then h.pt = s.pt end
   h.race = str(s.race) or h.race
+  local function name64(v) return type(v) == "string" and #v <= 64 and v or nil end
+  -- (U378: the other fellowship's name, on the card. Kept when an older addon passes the state on without them, as
+  -- op; the release review of 3.2.0.)
+  if not (relayed and s.fr == nil and s.fo == nil) then h.fr, h.fo = name64(s.fr), name64(s.fo) end
   h.pace = num(s.pace) -- XP per hour of play (Fellowship/Pace.lua)
   h.ver = str(s.ver) or h.ver -- the Hero's addon version
+  if s.op == true then h.op = true end -- (kept: a state passed on by an older addon lacks it)
   -- A Hero with a newer version: say once per session that an update is out, in chat and as a toast that opens the
   -- Adventurers page (it says so at the top until you update; 28 Oct 2026).
   if name ~= ns.Me() then Hr:TellNewer(name, h.ver, "heroes") end
@@ -279,7 +289,7 @@ end
 -- When this Hero was last heard from (or joined, if never). Me: now (not the character a watched fellowship is drawn
 -- as: it said "Seen just now" for a character last played hours ago; seen in the tour).
 function Hr:LastSeen(f, name)
-  if name == ns.Me() and not (ns.Watch and ns.Watch.rendering and not ns.Watch.demo) then return time() end
+  if name == ns.Me() and not (ns.Watch and ns.Watch:AsOther()) then return time() end
   local h = self:Get(f, name)
   return (h and h.heard) or (f.members[name] and f.members[name].joined) or time()
 end
@@ -296,7 +306,7 @@ function Hr:Status(f, name)
   if f.falls and ns.Challenges:Fallen(f, name) then return L.STATUS_FALLEN, Hr.FALLEN end
   if F:IsFriend(f, name) then return L.STATUS_FRIEND, Hr.FRIEND end
   local away = ns.Journey:Away(f, name)
-  if away then return away == "forced" and L.STATUS_AWAY_FORCED or L.STATUS_AWAY, "ink2" end
+  if away then return (away == "forced" and L.STATUS_AWAY_FORCED) or (away == "vote" and L.STATUS_AWAY_VOTE) or L.STATUS_AWAY, "ink2" end
   local text, color = self:Standing(f, name)
   if text then return text, color end
   if self:Online(f, name) then return L.STATUS_ONLINE, "3E9A52" end
@@ -313,6 +323,12 @@ Hr.FRIEND = "3A7A78"
 function Hr:Standing(f, name)
   if f.falls and ns.Challenges:Fallen(f, name) then return L.STATUS_FALLEN, Hr.FALLEN end
   if F:IsFriend(f, name) then return L.STATUS_FRIEND, Hr.FRIEND end
+  -- (No floor or cap to stand against on your own or in Own pace, U375: the chapter would be the viewer's own; the
+  -- release review of 3.2.0.)
+  if ns.Journey:NoCap(f) then
+    if ns.Endgame:DoneFor(f, name) then return L.STATUS_DONE, "3E9A52" end
+    return nil
+  end
   local ch = F:CurrentChapter(f)
   if not ch then return L.STATUS_DONE, "3E9A52" end
   local lvl, fl = self:Level(f, name), ns.Journey:FloorLevel(f, ch)
@@ -329,12 +345,12 @@ end
 --   online   green       their addon is heard
 --   quiet    green ring  the game says online, but their addon is not heard (turned off, or a trial account)
 --   offline  red         neither
--- Also returns whether they are online at all (addon or game), and why they are away ("self", "forced", "auto").
+-- Also returns whether they are online at all (addon or game), and why they are away ("self", "forced", "vote", "auto").
 function Hr:Presence(f, name)
   local game
   -- (Following another character's fellowship, "me" is that character, not the one being played: it showed online
   -- with "Addon not heard"; seen in the check, 28 Oct 2026.)
-  local watching = ns.Watch and ns.Watch.rendering and not ns.Watch.demo
+  local watching = ns.Watch and ns.Watch:AsOther()
   if name == ns.Me() and not watching then game = { online = true, afk = UnitIsAFK and UnitIsAFK("player") or nil }
   else game = ns.Friends:Status(name) end
   local addon = self:Online(f, name)
@@ -352,9 +368,10 @@ function Hr:PresenceText(f, name)
   local kind, online, away = self:Presence(f, name)
   local seen = L.STATUS_SEEN:format(ns.TimeAgo(self:LastSeen(f, name)))
   if kind == "away" then
-    local detail = away == "forced" and L.PRESENCE_BY_LEADER or (online and L.PRESENCE_ONLINE_NOW or seen)
+    local detail = (away == "forced" and L.PRESENCE_BY_LEADER) or (away == "vote" and L.PRESENCE_BY_VOTE) or (online and L.PRESENCE_ONLINE_NOW or seen)
     local days = math.floor((time() - self:LastSeen(f, name)) / 86400)
-    local tip = away == "forced" and L.PRESENCE_TIP_FORCED or (away == "auto" and L.PRESENCE_TIP_AUTO:format(days) or L.PRESENCE_TIP_AWAY)
+    local tip = (away == "forced" and L.PRESENCE_TIP_FORCED) or (away == "vote" and L.PRESENCE_TIP_VOTE)
+      or (away == "auto" and L.PRESENCE_TIP_AUTO:format(days) or L.PRESENCE_TIP_AWAY)
     return L.PRESENCE_AWAY, detail, tip
   elseif kind == "afk" then return L.PRESENCE_AFK, nil, L.PRESENCE_TIP_AFK
   elseif kind == "online" then return L.PRESENCE_ONLINE, nil, L.PRESENCE_TIP_ONLINE
@@ -426,9 +443,11 @@ function Hr:Counts(f)
   return sq, gq, qq
 end
 
+-- To each fellowship of mine (your own, and the one you are a Friend of, U378: F:EachMine), each in its scope.
 function Hr:SendState(tag, to)
-  local f = F:Current()
-  if not f then return end
+  F:EachMine(to, function(f) self:StateTo(f, tag, to) end)
+end
+function Hr:StateTo(f, tag, to)
   local s = self:MyState()
   local mine = self:Get(f, ns.Me())
   s.seq = nextCount("seq", mine and mine.seq)
@@ -455,8 +474,9 @@ function Hr:SharingGear() return ns.Settings:Get("shareGear") ~= false end
 -- they had (an older addon keeps no items of it either); sent when it is turned off, at login and to whoever says
 -- hello, never on a change of gear (PLAYER_EQUIPMENT_CHANGED below).
 function Hr:SendGear(to)
-  local f = F:Current()
-  if not f then return end
+  F:EachMine(to, function(f) self:GearTo(f, to) end)
+end
+function Hr:GearTo(f, to)
   local off = not self:SharingGear() or nil
   local g, t = off and {} or self:MyGear(), time()
   -- A new count only when the gear changed (it is passed on to whoever has an older count).
@@ -484,9 +504,10 @@ function Hr:Relay(f, to, sq, gq, qq)
         -- (A level from the guild roster is this addon's own reading: their addon's last one goes on, U319.)
         local o = self:Own(h)
         states[name] = { level = o.level, xp = o.xp, xpMax = o.xpMax, rested = o.rested, zone = h.zone, class = h.class,
-          className = h.className, race = h.race, guild = h.guild, gm = h.gm, pace = h.pace, ver = h.ver, t = h.t,
+          className = h.className, race = h.race, guild = h.guild, gm = h.gm, pace = h.pace, ver = h.ver, op = h.op, t = h.t,
           alts = h.alts, mark = h.mark, seq = h.seq, heard = h.heard, deeds = h.deeds, tally = h.tally, ton = h.ton,
-          pt = h.pt, prof = h.prof, needs = h.needs, made = h.made, onit = h.onit, fa = h.fa, cw = h.cw, cwg = h.cwg }
+          pt = h.pt, prof = h.prof, needs = h.needs, made = h.made, onit = h.onit, fa = h.fa, cw = h.cw, cwg = h.cwg,
+          fr = h.fr, fo = h.fo }
       end
       -- (Share my gear off is passed on too: none, so the one behind forgets it as well.)
       if (h.gear or h.gearOff) and (h.gseq or 0) > (tonumber(gq[name]) or 0) then
@@ -512,7 +533,7 @@ end
 -- Runs fn once after sec seconds, however often it is asked for in between.
 function Hr:Soon(key, sec, fn)
   if self.timers[key] then return end
-  self.timers[key] = C_Timer.NewTimer(sec, function() Hr.timers[key] = nil; fn() end)
+  self.timers[key] = ns.NewTimer(sec, function() Hr.timers[key] = nil; fn() end)
 end
 
 ---------------------------------------------------------------------------
@@ -604,19 +625,23 @@ Comm:On("RELAYG", function(sender, d)
   if any then ns:Fire("HEROES", nil, "gear") end
 end)
 
--- A whisper to this Hero failed: they are offline.
+-- A whisper to this Hero failed: they are offline, in each fellowship of yours they are in (the one you are a Friend
+-- of too, U378; the release review of 3.2.0).
 ns:On("OFFLINE", function(name)
-  local f = F:Current()
-  local h = f and Hr:Get(f, name)
-  if h and h.offline == nil then h.offline = true; ns:Fire("HEROES") end
+  local any = false
+  for _, f in ipairs(F:Mine(name)) do
+    local h = Hr:Get(f, name)
+    if h and h.offline == nil then h.offline, any = true, true end
+  end
+  if any then ns:Fire("HEROES") end
 end)
 
 ---------------------------------------------------------------------------
 -- Game events
 ---------------------------------------------------------------------------
 ns:On("LOGIN", function()
-  C_Timer.After(5, function() Hr:Hello() end)
-  C_Timer.NewTicker(Hr.HEARTBEAT, function() Hr:SendState() end)
+  ns.After(5, function() Hr:Hello() end)
+  ns.NewTicker(Hr.HEARTBEAT, function() Hr:SendState() end)
 end)
 ---------------------------------------------------------------------------
 -- Is a newer version out? (the owner, 6 Nov 2026: "report themselves if there is a newer version out", as other
@@ -661,12 +686,12 @@ ns:RegisterEvent("CHAT_MSG_ADDON", function(_, prefix, msg, channel, sender)
   Hr:TellNewer(sender, ver)
   if ns.NewerVersion(ns.VERSION, ver) then Hr:Announce(channel) end
 end)
-ns:On("LOGIN", function() C_Timer.After(20, function() Hr:Announce("GUILD"); Hr:Announce(groupChannel()) end) end)
+ns:On("LOGIN", function() ns.After(20, function() Hr:Announce("GUILD"); Hr:Announce(groupChannel()) end) end)
 ns:RegisterEvent("GROUP_ROSTER_UPDATE", function() Hr:Soon("announce", 10, function() Hr:Announce(groupChannel()) end) end)
 
 -- After joining (or founding), say hello at once.
 ns:On("JOINED", function() Hr:Hello() end)
-ns:RegisterEvent("PLAYER_LEVEL_UP", function() C_Timer.After(ns.LEVEL_UP.state, function() Hr:SendState() end) end)
+ns:RegisterEvent("PLAYER_LEVEL_UP", function() ns.After(ns.LEVEL_UP.state, function() Hr:SendState() end) end)
 ns:RegisterEvent("PLAYER_XP_UPDATE", function() Hr:Soon("xp", Hr.XP_EVERY, function() Hr:SendState() end) end)
 ns:RegisterEvent("UPDATE_EXHAUSTION", function() Hr:Soon("xp", Hr.XP_EVERY, function() Hr:SendState() end) end)
 ns:RegisterEvent("ZONE_CHANGED_NEW_AREA", function() Hr:Soon("zone", 10, function() Hr:SendState() end) end)

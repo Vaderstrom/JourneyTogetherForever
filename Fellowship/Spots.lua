@@ -38,7 +38,7 @@ end
 function S:Watch(map, names, owner)
   local fresh = map ~= self.map or owner ~= self.owner
   self.map, self.names, self.owner = map, names, owner
-  if not self.ticker then self.ticker = C_Timer.NewTicker(self.ASK_EVERY, function() S:Ask() end) end
+  if not self.ticker then self.ticker = ns.NewTicker(self.ASK_EVERY, function() S:Ask() end) end
   if fresh then self:Ask() end
 end
 

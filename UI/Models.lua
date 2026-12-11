@@ -107,7 +107,7 @@ end
 local function loading(m)
   m.ready = nil
   if m.holder and m.holder.onFace then m.holder.onFace(false) end
-  C_Timer.After(1, function() if not m.ready then MD.Ready(m) end end)
+  ns.After(1, function() if not m.ready then MD.Ready(m) end end)
 end
 
 -- Sets the unit on a model frame when the game can draw that Companion now; false when it cannot.
@@ -141,7 +141,7 @@ function MD:Load(name, kind)
     -- hidden, your head stayed an empty box on a member's Adventurers page (seen in the check, 30 Oct 2026).
     m:SetScript("OnShow", function(shown)
       loading(shown)
-      C_Timer.After(0, function() if shown:IsVisible() then apply(shown, name) end end)
+      ns.After(0, function() if shown:IsVisible() then apply(shown, name) end end)
     end)
   end
   local first = not m.loaded
@@ -180,7 +180,7 @@ function MD:Place(name, kind, holder)
   if moved then
     loading(m)
     apply(m, name)
-    C_Timer.After(0, function() if m.holder == holder and m:IsVisible() then apply(m, name) end end)
+    ns.After(0, function() if m.holder == holder and m:IsVisible() then apply(m, name) end end)
   end
   return true
 end
@@ -226,7 +226,7 @@ function MD:Spot(unit)
   if ns.Photo then ns.Photo:Preload(name) end
 end
 
-ns:On("LOGIN", function() C_Timer.NewTicker(MD.TICK, function() MD:Tick() end) end)
+ns:On("LOGIN", function() ns.NewTicker(MD.TICK, function() MD:Tick() end) end)
 ns:RegisterEvent("GROUP_ROSTER_UPDATE", function() MD:Tick() end)
 ns:RegisterEvent("NAME_PLATE_UNIT_ADDED", function(_, unit) MD:Spot(unit) end)
 ns:RegisterEvent("PLAYER_TARGET_CHANGED", function() MD:Spot("target") end)

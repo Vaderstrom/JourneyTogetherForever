@@ -13,6 +13,7 @@ R.DEFAULTS = {
   awayDays = 14, awayNever = false, showFuture = false,
   gmT = false, tStart = "manual", tFormat = "single", tBo = 1, tSeed = "level", tMin = 4, tSignup = 48, tRound = 72, tTotal = 14,
   tCap = true, -- (U320: an Adventurer over the cap can't sign up for the tournament)
+  ownPace = false, -- (U375: Own pace, each Adventurer in their own chapter; Rules/Journey.lua, J:OwnPace)
 }
 
 -- Founding in a few choices (27 Oct 2026): the fellowship's size and a play style each set part of the rules, so
@@ -36,11 +37,14 @@ function R.Suggest(size)
   return R.SIZE_SUGGEST[size] or R.SIZE_SUGGEST.party
 end
 -- Play style: the slack. How far under the floor or over the cap a Companion may be, and XP from runs over the cap.
-R.STYLE_ORDER = { "relaxed", "together", "strict" }
+-- Own pace (U375, the owner, 6 Dec 2026): no slack to set, each Adventurer moves through the chapters alone; turned off,
+-- the floor and cap rules the fellowship had come back.
+R.STYLE_ORDER = { "relaxed", "together", "strict", "own" }
 R.STYLES = {
-  relaxed = { floorTol = 2, capTol = 2, runXp = true, runXpMax = 2, capFirst = false },
-  together = { floorTol = 0, capTol = 0, runXp = true, runXpMax = 1, capFirst = true },
-  strict = { floorTol = 0, capTol = 0, runXp = false, runXpMax = 1, capFirst = true },
+  relaxed = { floorTol = 2, capTol = 2, runXp = true, runXpMax = 2, capFirst = false, ownPace = false },
+  together = { floorTol = 0, capTol = 0, runXp = true, runXpMax = 1, capFirst = true, ownPace = false },
+  strict = { floorTol = 0, capTol = 0, runXp = false, runXpMax = 1, capFirst = true, ownPace = false },
+  own = { ownPace = true },
 }
 
 local function matches(rules, set)
@@ -106,7 +110,7 @@ R.ALLOWED = {
   takeover = { range = { 7, 30 } }, takeoverNever = { true, false }, awayDays = { range = { 1, 30 } }, awayNever = { true, false },
   showFuture = { true, false }, gmT = { true, false }, tStart = { "manual", "auto" }, tFormat = { "single", "double", "groups", "rr" }, tBo = { 1, 3, 5 },
   tSeed = { "level", "random" }, tMin = { 2, 4, 6, 8 }, tSignup = { dur = true }, tRound = { dur = true }, tTotal = { range = { 1, 21 } },
-  tCap = { true, false },
+  tCap = { true, false }, ownPace = { true, false },
 }
 
 -- Durations in hours, from 30 minutes to 7 days.
@@ -151,7 +155,7 @@ function R.New(overrides) return R.Clean(overrides or {}) end
 -- the ones an older addon does not know (U226), so a copy on the last release still agrees with this one (each copy
 -- cleans the rules it gets to the keys it knows). shortcut: a difference in those alone goes unnoticed; a change of
 -- the rules is a new version, which is noticed.
-R.NEWER = { capFirst = true, tCap = true }
+R.NEWER = { capFirst = true, tCap = true, ownPace = true }
 function R.Shared(rules)
   local out = {}
   for k, v in pairs(rules or {}) do if not R.NEWER[k] then out[k] = v end end
@@ -171,10 +175,11 @@ R.Days = days
 
 -- The plain-language summary at the top of the Rules page.
 function R.Summary(r)
+  local away = r.awayNever and L.SUM_AWAY_NEVER or L.SUM_AWAY:format(days(r.awayDays))
+  if r.ownPace then return L.SUM_OWN .. " " .. L.SUM_RUN:format(r.minHeroes) .. " " .. away end
   local cap = r.capTol > 0 and L.SUM_CAP:format(levels(r.capTol)) or L.SUM_CAP_NONE
   if r.runXp then cap = cap .. L.SUM_RUNXP:format(levels(r.runXpMax)) end
   local clear = r.clearMode == "one" and L.SUM_CLEAR_ONE or (r.clearMode == "n" and L.SUM_CLEAR_N:format(r.clearN) or L.SUM_CLEAR_ALL)
-  local away = r.awayNever and L.SUM_AWAY_NEVER or L.SUM_AWAY:format(days(r.awayDays))
   -- Plain words for no allowance ("at most 0 levels below the floor" read oddly; seen in the tour).
   local floor = r.floorTol > 0 and L.SUM_FLOOR:format(levels(r.floorTol)) or L.SUM_FLOOR_NONE
   return floor .. " " .. cap .. ". " .. (r.capFirst and L.SUM_CAPFIRST .. " " or "") .. L.SUM_RUN:format(r.minHeroes) .. " " .. clear .. " " .. away
@@ -187,7 +192,7 @@ local NAMES = {
   offClears = "RN_OFFCLEARS", offAdmin = "RN_OFFADMIN", takeover = "RN_TAKEOVER", takeoverNever = "RN_TAKEOVERNEVER",
   awayDays = "RN_AWAYDAYS", awayNever = "RN_AWAYNEVER", showFuture = "R_SHOWFUTURE", gmT = "R_GMT", tStart = "RN_TSTART",
   tFormat = "RN_TFORMAT", tBo = "R_BO", tSeed = "R_SEED", tMin = "R_TMIN", tSignup = "R_SIGNUP", tRound = "R_ROUND",
-  tTotal = "R_TOTAL", tCap = "R_TCAP",
+  tTotal = "R_TOTAL", tCap = "R_TCAP", ownPace = "R_OWNPACE",
 }
 local ENUMS = {
   clearMode = { one = "R_CLEAR_ONE", n = "R_CLEAR_N", all = "R_CLEAR_ALL" },
@@ -195,7 +200,7 @@ local ENUMS = {
   tFormat = { single = "F_BRACKET", double = "F_DOUBLE", groups = "F_GROUPS", rr = "F_RR" },
   tBo = { [1] = "BO_1", [3] = "BO_3", [5] = "BO_5" }, tSeed = { level = "SEED_LEVEL", random = "SEED_RANDOM" },
 }
-local ONOFF = { runXp = true, gmT = true, capFirst = true, tCap = true }
+local ONOFF = { runXp = true, gmT = true, capFirst = true, tCap = true, ownPace = true }
 local NEVER = { takeoverNever = true, awayNever = true }
 
 function R.Name(key) return NAMES[key] and L[NAMES[key]] or key end
@@ -215,7 +220,8 @@ end
 -- that order they are offered to propose a change). The officer rules (off*) went with the officers. Away and the
 -- Leader's takeover are two rules, so two articles (29 Oct 2026; they were one, "Away and the Leader").
 R.BOOK = {
-  { title = "BOOK_LEVELING", rules = { "floorTol", "capTol", "capFirst", "runXp", "runXpMax" } },
+  -- (ownPace, U375: a vote on it waits until every counted Adventurer's addon knows it, J:OwnPaceBlockers.)
+  { title = "BOOK_LEVELING", rules = { "floorTol", "capTol", "capFirst", "runXp", "runXpMax", "ownPace" } },
   { title = "BOOK_RUNS", rules = { "minHeroes", "clearMode", "clearN" } },
   { title = "BOOK_AWAY", rules = { "awayNever", "awayDays" } },
   { title = "BOOK_LEADER", rules = { "takeoverNever", "takeover" } },
@@ -246,7 +252,7 @@ function R.Book(r, hl)
   local function adv(n) return hl(L.BOOK_ADV_N:format(n)) end
   local lines = {}
   -- I. Leveling together.
-  lines[1] = {
+  lines[1] = r.ownPace and { L.BOOK_OWN:format(hl(L.BOOK_OWN_PACE)) } or {
     L.BOOK_FLOOR:format(hl(r.floorTol > 0 and L.BOOK_FLOOR_N:format(levels(r.floorTol)) or L.BOOK_FLOOR_0)),
     L.BOOK_CAP:format(hl(r.capTol > 0 and L.BOOK_CAP_N:format(levels(r.capTol)) or L.BOOK_CAP_0)),
     L.BOOK_CAPFIRST:format(hl(r.capFirst and L.BOOK_CAPFIRST_ON or L.BOOK_CAPFIRST_OFF)),
@@ -255,7 +261,7 @@ function R.Book(r, hl)
   -- II. Dungeon runs.
   lines[2] = {
     L.BOOK_RUN:format(adv(r.minHeroes)),
-    r.clearMode == "one" and L.BOOK_CLEAR_ONE:format(hl(L.BOOK_ONE_RUN))
+    r.ownPace and L.BOOK_CLEAR_OWN:format(hl(L.BOOK_EACH_OWN)) or r.clearMode == "one" and L.BOOK_CLEAR_ONE:format(hl(L.BOOK_ONE_RUN))
       or (r.clearMode == "n" and L.BOOK_CLEAR_N:format(adv(r.clearN)) or L.BOOK_CLEAR_ALL:format(hl(L.BOOK_EVERY))),
   }
   -- III. Away.

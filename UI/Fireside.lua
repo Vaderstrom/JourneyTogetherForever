@@ -1027,14 +1027,14 @@ function FU:Spin(on)
       stopTurning()
       self.sway = { dir = dir, at = GetTime(), base = base, len = secs }
       swayTurn(dir, self.SPIN)
-      C_Timer.After(secs, function() swing(-dir, 2 * self.SWAY) end)
+      ns.After(secs, function() swing(-dir, 2 * self.SWAY) end)
     end
     self.sway = { dir = 1, at = GetTime(), base = off, len = 0 }
     swing(1, math.max(0.1, self.SWAY - off))
   elseif can and math.abs(off) > 0.05 then
     -- Back to the middle, where you sat facing.
     swayTurn(off > 0 and -1 or 1, self.SPIN)
-    C_Timer.After(math.abs(off), function() if self.swayGen == gen then stopTurning() end end)
+    ns.After(math.abs(off), function() if self.swayGen == gen then stopTurning() end end)
   end
   if self.frame then self.frame.cam:SetLabel(L[CAMERA_LABEL[ns.Settings:Get("fireCamera")] or "FS_CAMERA_CIRCLING"]) end
 end
@@ -1297,7 +1297,7 @@ function FU:Refresh(what, g)
   self:Game(cur, what)
   if cur.state == "done" and not self.shownEnd[cur.id] then
     self.shownEnd[cur.id] = true
-    C_Timer.After(cur.game == "quiz" and 0.3 or 1.3, function() if Fs.cur == cur and FU.on then FU:Won(cur) end end)
+    ns.After(cur.game == "quiz" and 0.3 or 1.3, function() if Fs.cur == cur and FU.on then FU:Won(cur) end end)
   end
 end
 
@@ -1537,7 +1537,7 @@ function FU:Versus(g)
   slideIn(v.left, -200, 0, 0.38); slideIn(v.right, 200, 0, 0.38)
   pop(v.vs, 3, 0.4, 0.25)
   shake(self.frame.hide)
-  C_Timer.After(1.15, function() if Fs.cur == g and FU.on then FU:Refresh("start", g) end end)
+  ns.After(1.15, function() if Fs.cur == g and FU.on then FU:Refresh("start", g) end end)
 end
 
 -- Who stands left and right: me on the left when I play (in every game: Tic-tac-toe and Four in a row had you on the
@@ -1830,12 +1830,12 @@ function FU:Draw_rps(g)
       if n > 0 then
         v.count:SetText(tostring(n)); pop(v.count, 2.2, 0.3); ns.Sound("count")
         n = n - 1
-        C_Timer.After(0.43, tick)
+        ns.After(0.43, tick)
         return
       end
       v.count:SetText("")
       flip(v.slots[1], sh[a]); flip(v.slots[2], sh[b])
-      C_Timer.After(0.45, function()
+      ns.After(0.45, function()
         if not sh.tie then
           local win = sh.w == a and v.slots[1] or v.slots[2]
           play(win, "push", { { t = "Translation", d = 0.22, x = sh.w == a and 30 or -30 },
@@ -1843,7 +1843,7 @@ function FU:Draw_rps(g)
           shake(FU.frame.hide); FU:Sparks(win, 14); ns.Sound("land")
         end
         say(v, rpsShown(sh, a))
-        C_Timer.After(1.5, function()
+        ns.After(1.5, function()
           v.busy = nil
           if Fs.cur == g and FU.on and g.state == "play" then v.slots[1]:Set(nil); v.slots[2]:Set(nil); FU:Refresh("move", g) end
         end)
@@ -2609,7 +2609,7 @@ function FU:Won(g)
   if t then
     self:DrawTags()
     play(t, "cheer", { { t = "Translation", d = 0.18, y = 14 }, { t = "Translation", d = 0.25, o = 2, y = -14 } })
-    C_Timer.After(0.5, function() FU:Sparks(t, 10) end)
+    ns.After(0.5, function() FU:Sparks(t, 10) end)
   end
 end
 

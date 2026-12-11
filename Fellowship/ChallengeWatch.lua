@@ -163,7 +163,7 @@ function CW:CheckCrafted(again)
   for _, s in ipairs(ns.Hero.SLOTS) do
     if self.Unmade(f, s[2]) then
       if not again then
-        C_Timer.After(self.CRAFT_WAIT, function() CW:CheckCrafted(true) end)
+        ns.After(self.CRAFT_WAIT, function() CW:CheckCrafted(true) end)
         return
       end
       local _, name = ns.Hero.ParseLink(GetInventoryItemLink("player", s[2]))
@@ -378,7 +378,7 @@ function CW:CheckRings()
     if guid then return F:Do({ k = "ringclaim", item = now[guid].name, id = now[guid].id, guid = guid }) end
   elseif r and not r.state and r.who == me() and r.guid and not now[r.guid] then
     -- (Moved between bags, or from bag to finger: looked at again in a moment.)
-    C_Timer.After(self.RING_WAIT, function()
+    ns.After(self.RING_WAIT, function()
       local cur = F:Current()
       local ring = cur and cur.ring
       if not ring or ring.state or ring.who ~= me() or CW.Rings()[ring.guid] then return end
@@ -420,7 +420,7 @@ local function hook(t, name, fn)
 end
 ns:On("LOGIN", function()
   CW:XPGained()
-  C_Timer.After(10, function() CW.rings = CW.Rings(); CW:CheckAll(); CW:CheckRings() end)
+  ns.After(10, function() CW.rings = CW.Rings(); CW:CheckAll(); CW:CheckRings() end)
   hook("TakeInboxItem", function(i) CW:TookMail(i) end)
   hook("TakeInboxMoney", function(i) CW:TookMail(i) end)
   hook("AutoLootMailItem", function(i) CW:TookMail(i) end)
@@ -438,7 +438,7 @@ ns:On("LOGIN", function()
   end)
   hook("UseItemByName", function(name) CW:UsedItem(name) end)
 end)
-ns:On("JOINED", function() C_Timer.After(3, function() CW:CheckAll() end) end)
+ns:On("JOINED", function() ns.After(3, function() CW:CheckAll() end) end)
 ns:On("HEROES", function() CW:CheckRace() end)
 -- The Ring passed to me: a ring I carry becomes it (CW:CheckRings).
 ns:On("CHALLENGES", function()
@@ -446,7 +446,7 @@ ns:On("CHALLENGES", function()
   local r = f and f.ring
   if r and not r.state and r.passes and not r.guid and r.who == me() and not CW.claimSoon then
     CW.claimSoon = true
-    C_Timer.After(1, function() CW.claimSoon = nil; CW:CheckRings() end)
+    ns.After(1, function() CW.claimSoon = nil; CW:CheckRings() end)
   end
 end)
 ns:RegisterEvent("TRADE_SHOW", function() CW:TradeShow() end)
@@ -454,17 +454,17 @@ ns:RegisterEvent("UI_INFO_MESSAGE", function(_, _, text) if text == ERR_TRADE_CO
 ns:RegisterEvent("PLAYER_EQUIPMENT_CHANGED", function() CW:CheckGear(); CW:CheckCrafted() end)
 ns:RegisterEvent("PLAYER_REGEN_ENABLED", function() if CW.craftLater then CW.craftLater = nil; CW:CheckCrafted() end end)
 ns:RegisterEvent("PLAYER_MONEY", function() CW:CheckGold() end)
-ns:RegisterEvent("PLAYER_CONTROL_LOST", function() C_Timer.After(CW.TAXI_WAIT, function() CW:CheckTaxi() end) end)
+ns:RegisterEvent("PLAYER_CONTROL_LOST", function() ns.After(CW.TAXI_WAIT, function() CW:CheckTaxi() end) end)
 ns:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player", function(_, unit, _, spell) CW:Cast(unit, spell) end)
 ns:RegisterEvent("QUEST_TURNED_IN", function(_, id, xp) CW:QuestDone(id, xp) end)
-ns:RegisterEvent("PLAYER_XP_UPDATE", function() C_Timer.After(CW.XP_WAIT, function() CW:CheckXP() end) end)
-ns:RegisterEvent("PLAYER_LEVEL_UP", function() C_Timer.After(ns.LEVEL_UP.race, function() CW:CheckRace() end) end)
+ns:RegisterEvent("PLAYER_XP_UPDATE", function() ns.After(CW.XP_WAIT, function() CW:CheckXP() end) end)
+ns:RegisterEvent("PLAYER_LEVEL_UP", function() ns.After(ns.LEVEL_UP.race, function() CW:CheckRace() end) end)
 ns:RegisterEvent("TRAIT_CONFIG_UPDATED", function() CW:CheckTalents() end)
 ns:RegisterEvent("CHARACTER_POINTS_CHANGED", function() CW:CheckTalents() end)
 ns:RegisterEvent("SKILL_LINES_CHANGED", function() CW:CheckProfessions() end)
 ns:RegisterUnitEvent("UNIT_AURA", "player", function() CW:CheckFood() end)
 ns:RegisterEvent("BAG_UPDATE_DELAYED", function() CW:CheckRings() end)
 ns:RegisterEvent("AUCTION_HOUSE_SHOW", function() CW.atAuction = true end)
-ns:RegisterEvent("AUCTION_HOUSE_CLOSED", function() CW.atAuction = nil; C_Timer.After(1, function() CW.rings = CW.Rings() end) end)
+ns:RegisterEvent("AUCTION_HOUSE_CLOSED", function() CW.atAuction = nil; ns.After(1, function() CW.rings = CW.Rings() end) end)
 ns:RegisterEvent("BANKFRAME_OPENED", function() CW.atBank = true end)
-ns:RegisterEvent("BANKFRAME_CLOSED", function() CW.atBank = nil; C_Timer.After(1, function() CW.rings = CW.Rings() end) end)
+ns:RegisterEvent("BANKFRAME_CLOSED", function() CW.atBank = nil; ns.After(1, function() CW.rings = CW.Rings() end) end)

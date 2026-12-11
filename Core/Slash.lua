@@ -36,7 +36,7 @@ function ns.GiveDefaultKey()
   SaveBindings(set)
   return true
 end
-ns:On("LOGIN", function() C_Timer.After(5, ns.GiveDefaultKey) end)
+ns:On("LOGIN", function() ns.After(5, ns.GiveDefaultKey) end)
 SlashCmdList.JOURNEYTOGETHERFOREVER = function(msg)
   local cmd, rest = (msg or ""):match("^%s*(%S*)%s*(.-)%s*$")
   cmd = cmd:lower()

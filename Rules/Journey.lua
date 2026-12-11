@@ -14,7 +14,83 @@ function J.Roman(n) return ROMAN[n] or tostring(n) end
 
 local function level(f, name) return ns.Hero:Level(f, name) end
 
--- Why a Hero is away: "self", "forced" (by the leader), "auto" (not seen for the rule's number of days), or nil.
+-- Own pace (U375, SPEC §2, the owner, 6 Dec 2026): each Adventurer moves through the chapters alone. Your chapter is the
+-- first, from where you started (members[name].from), whose Required dungeons you have not cleared yourself in runs
+-- that count (a chapter without them: until you reach its cap), with its Required milestones done by you alone. Your
+-- level never holds you and you hold nobody; the cap is a guide only. The fellowship's own chapter (f.reached) waits
+-- meanwhile. Never on your own (the journey for one already follows you alone, U241).
+function J:OwnPace(f) return f.rules.ownPace == true and not f.solo end
+-- No floor or cap to hold anyone: on your own (U241) or in Own pace (U375).
+function J:NoCap(f) return f.solo == true or self:OwnPace(f) end
+
+-- The last chapter whose floor lvl has reached (1 when none).
+function J:LevelChapter(f, lvl)
+  local cur = 1
+  for n, ch in ipairs(f.journey.chapters) do if (tonumber(lvl) or 1) >= ch.floor then cur = n end end
+  return cur
+end
+
+-- Where someone at level lvl starts in Own pace: the chapter of their level, never behind the fellowship's (the
+-- chapters before it are not owed).
+function J:OwnStart(f, lvl) return math.max(self:Reached(f), self:LevelChapter(f, lvl)) end
+
+-- Is chapter n done for name in Own pace?
+function J:DoneFor(f, n, name)
+  local ch = f.journey.chapters[n]
+  if not ch then return true end
+  local req = self:Required(f, n)
+  for _, x in ipairs(req) do if not self:ClearedBy(f, x.key)[name] then return false end end
+  if #req == 0 and level(f, name) < ch.cap then return false end
+  return #ns.Milestones:OpenRequired(f, n, name) == 0
+end
+
+-- name's chapter in Own pace (#chapters + 1 when their journey is done).
+function J:ChapterOf(f, name)
+  local m = f.members[name]
+  local n = math.max(1, m and tonumber(m.from) or 1)
+  while f.journey.chapters[n] and self:DoneFor(f, n, name) do n = n + 1 end
+  return math.min(n, #f.journey.chapters + 1)
+end
+
+-- The best levels of chapter n's dungeons (lo, hi), its floor and cap when it has none: Own pace's guide.
+function J:BestLevels(f, n)
+  local ch, lo, hi = f.journey.chapters[n], nil, nil
+  if not ch then return nil end
+  for _, x in ipairs(self:InChapter(f, n)) do
+    lo, hi = math.min(lo or x.d[3], x.d[3]), math.max(hi or x.d[4], x.d[4])
+  end
+  return lo or ch.floor, hi or ch.cap
+end
+
+-- Where everyone stands in Own pace (U375): the counted Adventurers by chapter, furthest first: { { n, rows = { { name,
+-- cleared, of } } } }, n = #chapters + 1 for those whose journey is done; cleared of its Required dungeons.
+function J:OwnGroups(f)
+  local by, out = {}, {}
+  for _, name in ipairs(self:Counted(f)) do -- (highest level first)
+    local n = self:ChapterOf(f, name)
+    if not by[n] then by[n] = { n = n, rows = {} }; out[#out + 1] = by[n] end
+    local req, have = self:Required(f, n), 0
+    for _, x in ipairs(req) do if self:ClearedBy(f, x.key)[name] then have = have + 1 end end
+    table.insert(by[n].rows, { name = name, cleared = have, of = #req })
+  end
+  table.sort(out, function(a, b) return a.n > b.n end)
+  return out
+end
+
+-- Counted Adventurers whose addon does not know Own pace yet (Hero:MyState's op): until none is left it cannot be
+-- picked, so every copy follows the same chapters (an older addon drops the rule it does not know).
+function J:OwnPaceBlockers(f)
+  local out = {}
+  for _, name in ipairs(self:Counted(f)) do
+    local h = ns.Hero:Get(f, name)
+    if name ~= ns.Me() and not (h and h.op) then out[#out + 1] = name end
+  end
+  table.sort(out)
+  return out
+end
+
+-- Why a Hero is away: "self", "forced" (by the leader), "vote" (the fellowship's vote to go on without them, U376),
+-- "auto" (not seen for the rule's number of days), or nil.
 -- Never counted: a Friend of the fellowship (SPEC §1.1), or one of the Fallen of a survival challenge (§9.2). Never away
 -- either, not in the counts, and never the next Leader before someone who plays on.
 function J:Uncounted(f, name)
@@ -146,6 +222,7 @@ end
 function J:Cleared(f, key)
   local who = self:ClearedBy(f, key)
   if not next(who) then return false end
+  if self:OwnPace(f) then return who[ns.Me()] ~= nil end
   local r = f.rules
   if r.clearMode == "one" then
     -- Anyone counted (not a Friend of the fellowship, whose clears are never needed, nor the Fallen), or who has left
@@ -193,6 +270,10 @@ end
 function J:GoalDone(f, n)
   local ch = f.journey.chapters[n]
   if not ch then return true end
+  if self:OwnPace(f) then
+    for _, x in ipairs(self:Required(f, n)) do if not self:Cleared(f, x.key) then return false end end
+    return #self:Required(f, n) > 0 or level(f, ns.Me()) >= ch.cap
+  end
   local req = self:Required(f, n)
   for _, x in ipairs(req) do if not self:Cleared(f, x.key) then return false end end
   if f.solo then return true end -- (on your own no cap holds a chapter, U241)
@@ -217,6 +298,7 @@ end
 -- the best levels the copy knows (the owner, 17 Nov 2026: "make sure that the chapter actually moves back"; waiting for
 -- a level heard since the Leader's login never came for an Adventurer who plays at other times).
 function J:CapBack(f)
+  if self:OwnPace(f) then return nil end
   for n = 1, self:CurrentIndex(f) - 1 do
     local ch = f.journey.chapters[n]
     if #self:Required(f, n) > 0 then
@@ -228,7 +310,7 @@ end
 
 -- Complete: reached past it, or its goal and its Required milestones (Rules/Milestones.lua) are done.
 function J:Done(f, n)
-  if f.solo then return n < self:CurrentIndex(f) end
+  if f.solo or self:OwnPace(f) then return n < self:CurrentIndex(f) end
   if n < self:Reached(f) then return true end
   return self:Complete(f, n)
 end
@@ -236,6 +318,7 @@ end
 -- is greyed while it is, since the chapter would complete again at once.
 function J:Complete(f, n)
   if not f.journey.chapters[n] then return true end
+  if self:OwnPace(f) then return self:DoneFor(f, n, ns.Me()) end
   return self:GoalDone(f, n) and #ns.Milestones:OpenRequired(f, n) == 0
 end
 
@@ -244,9 +327,11 @@ end
 function J:CurrentIndex(f)
   -- On your own (U241): the chapter your level is in, the last whose floor you have reached; complete at the last
   -- chapter's cap once its dungeons are cleared.
+  -- In Own pace your own (U375); the fellowship's (f.reached) waits meanwhile.
+  if self:OwnPace(f) then return self:ChapterOf(f, ns.Me()) end
   if f.solo then
-    local chs, lvl, cur = f.journey.chapters, level(f, ns.Me()), 1
-    for n, ch in ipairs(chs) do if lvl >= ch.floor then cur = n end end
+    local chs, lvl = f.journey.chapters, level(f, ns.Me())
+    local cur = self:LevelChapter(f, lvl)
     if chs[cur] and cur == #chs and lvl >= chs[cur].cap and self:GoalDone(f, cur) then cur = cur + 1 end
     return cur
   end
@@ -272,7 +357,7 @@ function J:CapLevel(f, ch) return ch.cap + f.rules.capTol end
 -- joins, or takes a place, below the floor counts from the time they reach it (J:CatchingUp).
 function J:Below(f, n)
   local ch, list = f.journey.chapters[n], {}
-  if not ch then return list end
+  if not ch or self:OwnPace(f) then return list end -- (in Own pace nobody holds anyone, U375)
   for _, name in ipairs(self:Counted(f)) do
     if level(f, name) < self:FloorLevel(f, ch) and not self:CatchingUp(f, name) then list[#list + 1] = name end
   end
@@ -293,6 +378,7 @@ end
 function J:Newcomer(f, lvl)
   local ch = self:Current(f)
   local first = (f.journey.chapters[1] and f.journey.chapters[1].art == "prologue") and 2 or 1
+  if self:OwnPace(f) then return false end -- (nobody catches up: each starts in their own chapter, U375)
   return ch ~= nil and ch.n > first and (tonumber(lvl) or 0) < self:FloorLevel(f, ch)
 end
 
@@ -321,7 +407,9 @@ end
 function J:Open(f, key)
   if not ns.IsOpen(key, f) then return false end
   local p = f.journey.place[key]
-  if not p then return ns.Raid(key) ~= nil and ns.Endgame:Open(f) end
+  if not p then return ns.Endgame:Tracked(f, key) end -- (a raid: open for one of the fellowship, U373)
+  -- In Own pace every dungeon of the journey: one run early or above its levels counts when your chapter reaches it.
+  if self:OwnPace(f) then return true end
   local cur = self:CurrentIndex(f)
   local unlocked = self:Unlocked(f)
   return p.ch < cur or (p.ch == cur and unlocked) or (p.ch == cur + 1 and p.role == "b" and unlocked)
@@ -362,7 +450,7 @@ function J:Banner(f, n)
     -- The chapter just before it, and where the fellowship is when that is further back (every later chapter said
     -- "opens when Chapter I is complete"; seen in game).
     local text = L.BN_NOT_STARTED_TEXT:format(J.Roman(n - 1))
-    if n - 1 > cur then text = text .. L.BN_NOT_STARTED_NOW:format(J.Roman(cur)) end
+    if n - 1 > cur then text = text .. (self:OwnPace(f) and L.BN_OWN_NOW or L.BN_NOT_STARTED_NOW):format(J.Roman(cur)) end
     return { icon = "locked", title = L.BN_NOT_STARTED, text = text, color = "7A6A55", step = "", stage = "later" }
   end
   if n < cur then
@@ -382,6 +470,13 @@ function J:Banner(f, n)
   end
   local left = {}
   for _, x in ipairs(req) do if not self:Cleared(f, x.key) then left[#left + 1] = x end end
+  -- Own pace (U375): your chapter, by its dungeons' best levels, never a floor or cap.
+  if self:OwnPace(f) then
+    local lvl = level(f, ns.Me())
+    if #req == 0 then return { icon = "level", title = L.BN_OWN_LEVEL, text = L.BN_OWN_LEVEL_TEXT:format(ch.cap, lvl), color = "2E5E9A", step = "", stage = "level" } end
+    local lo, hi = self:BestLevels(f, n)
+    return { icon = "open", title = L.BN_OWN, text = L.BN_OWN_TEXT:format(#req - #left, #req, lo, hi, lvl), color = "2E7A3E", step = "", stage = "run" }
+  end
   -- On your own, done here: the next chapter comes with your level (U241).
   if #left == 0 and f.solo then
     local nx = f.journey.chapters[n + 1]
@@ -405,6 +500,7 @@ function J:Stages(f, n)
   local ch = f.journey.chapters[n]
   if not ch then return {}, self:Banner(f, n) end
   local b = self:Banner(f, n)
+  if self:OwnPace(f) then return {}, b end -- (Own pace: no floor or cap to step through, U375)
   local hasDungeons = #self:Required(f, n) > 0
   local nodes, fl = {}, self:FloorLevel(f, ch)
   -- (A floor of level 1, the Prologue's, is always reached: no stage for it, U236. Nor one the chapter before held,
@@ -497,7 +593,7 @@ function J:Groups(f, n)
   table.sort(away)
   for _, name in ipairs(away) do
     local why = self:Away(f, name)
-    table.insert(g[5].rows, { name = name, note = why == "forced" and L.NOTE_AWAY_FORCED
+    table.insert(g[5].rows, { name = name, note = (why == "forced" and L.NOTE_AWAY_FORCED) or (why == "vote" and L.NOTE_AWAY_VOTE)
       or (why == "auto" and L.NOTE_AWAY_AUTO:format(math.floor((time() - ns.Hero:LastSeen(f, name)) / 86400)) or L.NOTE_AWAY) })
   end
   return g
@@ -533,7 +629,7 @@ end
 function J:OverCap(f)
   local ch = self:Current(f)
   local list = {}
-  if not ch or f.solo then return list end
+  if not ch or self:NoCap(f) then return list end
   for _, name in ipairs(self:Counted(f)) do if level(f, name) > self:CapLevel(f, ch) then list[#list + 1] = name end end
   return list
 end

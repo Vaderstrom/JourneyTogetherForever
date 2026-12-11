@@ -199,7 +199,7 @@ prep(function()
   W():Open("overview")
 end, 0.5)
 -- The setup guide a new Companion sees once (the tour marks it seen, so here it is opened by hand).
-shot("setup-1", "Setup guide: Where it lives", "Where should Journey Together live? Part of the game and Its own book (chosen), each option's words right under its own button, its name not written again (finding 029 of the check of 29 Nov 2026); the step strip Where, Look, While you play, Reminders (U277); the book's own title, Setup guide, under the printed band", function() ns.SetupGuide:Open("overview") end)
+shot("setup-1", "Setup guide: Where it lives", "Where should Journey Together live? Part of the game and Its own book (chosen), each option's words right under its own button, its name not written again (finding 029 of the check of 29 Nov 2026); under Part of the game's words every part of the game's windows with its tick, grouped by window: each window's name with its ? and its parts after it in one column, two to a line, the Esc menu's under its long name in the same columns, or every window's parts on the line under its name where those columns leave a part no room (U377, the check of 8 Dec 2026); the step strip Where, Look, While you play, Reminders (U277); the book's own title, Setup guide, under the printed band", function() ns.SetupGuide:Open("overview") end)
 shot("setup-2", "Setup guide: Look", "The theme as picture tiles; the book changes at once; the book's own title under the printed band; the themes' tiles with their words on a dark band", function()
   ns.SetupGuide.step = 2; W():Refresh()
 end)
@@ -473,15 +473,30 @@ shot("moments", "Moments", "The journey's moments as picture tiles; the chosen o
 end)
 -- The group photo (UI/Photo.lua): you standing in for the pretend Adventurers, over the world, then in the studio
 -- with poses and one chosen.
+-- Its remembered choices (U342) as they first are, for the shots; the owner's own come back after them.
+local function photoFresh()
+  local PH = ns.Photo
+  if not TR.photoKeep then
+    TR.photoKeep = { db = ns.db.photo, fields = {} }
+    for k in pairs(PH.KEEP) do TR.photoKeep.fields[k] = PH[k] end
+  end
+  for k, v in pairs(PH.KEEP) do PH[k] = v end
+end
+local function photoBack()
+  local k = TR.photoKeep
+  if not k then return end
+  for name, v in pairs(k.fields) do ns.Photo[name] = v end
+  ns.db.photo, TR.photoKeep = k.db, nil
+end
 shot("group-photo", "Group photo (the world)", "The interface hidden; everyone side by side at true size, names under their feet (20, with class icons: U16), the crest and name top left, the controls at the bottom", function()
   hideOverlays()
   -- The photo keeps the backdrop it last had (the self-test's was the studio; seen in the check of 30 Oct 2026).
-  ns.Photo.backdrop = "world"
+  photoFresh()
   ns.Photo:Open({ standIns = true })
 end, { wait = 0.8 })
 shot("group-photo-studio", "Group photo (studio, poses)", "The studio backdrop; everyone cheering, the second one chosen (gold name) and saluting", function()
   local PH = ns.Photo
-  PH:SetBackdrop("studio")
+  PH:SetScene("studio")
   PH:Choose(nil)
   PH:StepPose(2)
   -- The salute a moment later, as a click would set it, and close to the shot: it is short, and the shot 0.8 seconds
@@ -495,7 +510,7 @@ local function twelve() ns.Photo:Open({ standIns = true, extra = ns.Dev:Crowd(cu
 shot("group-photo-twelve", "Group photo (twelve)", "Two rows of six, the back row between the heads in front; the camera a little higher; names under the front row's feet and over the back row's heads", function()
   -- Over the studio photo, not closed first: closing brought the whole interface back and opening hid it in the same
   -- frame, and the eight new stand-ins got no model (the check of 22 Nov 2026 19:43).
-  ns.Photo.backdrop, photoAgain = "studio", nil
+  ns.Photo.backdrop, ns.Photo.light, photoAgain = "studio", "day", nil
   twelve()
 end, { wait = 1.5, ready = function()
   -- Opened right after it closed, the game drew no one and only the four loaded before stood there by name (the check
@@ -510,7 +525,24 @@ shot("group-photo-look", "Group photo (look around)", "Over the world in first p
   PH:SetBackdrop("world")
   PH:Look(true)
 end, { wait = 1.5 }) -- the game's camera glides into first person (the check caught it on the way)
-prep(function() ns.Photo:Close() end)
+-- U342: a Scene in the bar and Change...'s side panel; then your own mix in the gold frame, with the Poses tab.
+shot("group-photo-scene", "Group photo (a scene, Change)", "Scene: Camp at night in the bar: the painted camp behind, everyone in the campfire's glow; Change… open on the right: the side panel's five tabs, Backdrop shown (the world, the chapter's picture, the studio's light, dark and the fellowship's colours, the four painted sets), Camp at night checked", function()
+  local PH = ns.Photo
+  PH:Look(false)
+  PH:SetScene("camp")
+  PH.tab = "backdrop"
+  PH:Panel(true)
+end, { wait = 0.8 })
+shot("group-photo-poses", "Group photo (your own mix, poses)", "Scene: Your own: the throne hall at dusk in the game's gold frame (dark round it, the caption in gold under it); the Poses tab: Everyone and each one with a pose (the second applauds), Weapons drawn, Move people, Back in a row, and the note that poses open at Stand", function()
+  local PH = ns.Photo
+  PH:Pick("backdrop", "throne")
+  PH:Pick("light", "dusk")
+  PH:Pick("frame", PH.goldOk and "gold" or "leather")
+  if PH.cast[2] then PH:StepPose(13 - PH.cast[2].pose + 1, 2) end -- (Applaud, the 14th)
+  PH.tab = "poses"
+  PH:Panel(true)
+end, { wait = 0.9 })
+prep(function() ns.Photo:Close(); photoBack() end)
 prep(function() hideOverlays() end)
 prep(function()
   for _, n in ipairs(PRETEND) do dev("hero " .. n .. " level 22") end
@@ -585,7 +617,7 @@ shot("dungeon-map", "Show on map (a prequest chain)", "The world map alone, no b
   local open = cardOpen(c)
   if not (c.q and open:IsShown()) then error("no Show on map on the chain's card") end
   open:GetScript("OnClick")(open)
-end, { game = true, wait = 0.4 })
+end, { game = true, wait = 1.5 }) -- (the zone's map art loads a moment later: blank brown at 0.4 in the check of dquests of 11 Dec 2026)
 -- Class quests (the owner, 14 Nov 2026): a guide after the dungeon's own quests; the Sunken Temple has one for every
 -- class.
 shot("dungeon-page-class", "Dungeon page, Quests (class quests)", "The Sunken Temple at its Quests tab, under its last heading, Class quests with a tome: your class's quest first (\"Paladin quest\" for a Paladin, the class in its colour), then, with Show the other Adventurers' class quests ticked, each other class's in the fellowship naming who (\"Rogue quest, for Brannic\"); each a short row with its status and its level", function()
@@ -689,7 +721,7 @@ prep(function()
   if R.realChapter then R.Chapter, R.realChapter = R.realChapter, nil end
   pf("dungeon").everyone = nil
 end)
-shot("quests", "Quests (Together tab)", "Three folder tabs, Together, Dungeon quests, Attunements & keys (U263), each word inside its tab; no line under the title. On the left Do together now, You could join and They could join you, each with its count and a ?, by zone (the zone you are in first, with You are here; then Nearby); each quest or chain a short row: its icon, its name, Level N or Step N of M on the right, and the faces of who has it (lit when online, a green dot when in the quest's zone; faded who could join you). On the right your quest: its name, zone and type, the answer first (who to do it with, a gold dot before each line), its buttons, the map of its zone drawn in the book, the parts you have explored drawn in as on the game's map (the check of 28 Nov 2026), with its places and your class icon where you stand (where this game has the zone's art), then where everyone stands: a bar each, you first", function()
+shot("quests", "Quests (Together tab)", "Three folder tabs, Together, Dungeon quests, Attunements & keys (U263), each word inside its tab; no line under the title. On the left Do together now, You could join and They could join you, each with its count and a ?, by zone (the zone you are in first, with You are here; then Nearby); each quest or chain a short row: its icon, its name, Level N or Step N of M on the right, and the faces of who has it (lit when online, a green dot when in the quest's zone; faded who could join you). On the right your quest: its name, zone and type; under it in gold where to pick it up (or In your quest log, or Hand it in) with Set waypoint at its right (U343); the map of its zone drawn in the book, half as tall, the band round its mark, the parts you have explored drawn in as on the game's map (the check of 28 Nov 2026), with its places and your class icon where you stand, Open the game's map with who is elsewhere beside it (a zone without art: the map above it and a line saying so, U344); then two tabs, Together chosen: the answer first (who to do it with, a gold dot before each line), its buttons, then where everyone stands: a bar each, you first; the open quest marked in the list with a gold bar at its left", function()
   page("quests"); local p = pf("quests"); p.tabs.buttons[1]:Click()
   -- (A quest with the book's map, where the one it opens on has none in this game: the check of 30 Nov 2026 14:01.)
   if p.map:IsShown() then return end
@@ -698,6 +730,11 @@ shot("quests", "Quests (Together tab)", "Three folder tabs, Together, Dungeon qu
     if plan and ns.BookMap.Art(plan.map) then p.sel = x.id; W():Refresh(); break end
   end
 end)
+-- U343, U345: the same quest at The quest tab.
+shot("quests-text", "Quests (The quest tab)", "The same quest at The quest tab (U343, U345): Objectives (the game's summary, then each objective as the quest log shows it, a tick when done), Description (the story in full), Rewards (a choice under \"Choose one of these:\", the rest under \"You will also receive:\", the items two to a row with their icons and the game's tooltip on pointing, then XP, money and reputation on one line). A quest not in your log: the objectives the others' addons send, a dungeon quest's from our data, and \"The story shows once you have the quest.\"", function()
+  local p = pf("quests"); p.qtab = "quest"; W():Refresh(); top(p.rscroll)
+end)
+prep(function() local p = pf("quests"); p.qtab = "together"; W():Refresh() end)
 shot("quests-join", "Quests (a quest you could join)", "Another Adventurer's quest you have not done, under You could join: the answer says where to pick it up to do it with them, then where they stand", function()
   local p = pf("quests")
   for _, x in ipairs(ns.Quests:Items(cur())) do
@@ -895,8 +932,13 @@ shot("quests-attune", "Quests (Attunements & keys tab)", "The grid with an icon 
   end
   pf("quests").attSel = sel or 1; W():Refresh()
 end)
-shot("quests-attune-ony", "Quests (Onyxia's steps)", "A long attunement chain: a box per step, the line between them green up to the step you are on (U214), none under the last", function()
+shot("quests-attune-ony", "Quests (Onyxia's steps)", "A long attunement chain: a box per step, the line between them green up to the step you are on (U214), none under the last; Track under the steps (U374)", function()
   pf("quests").attSel = attRow("ony"); W():Refresh()
+end)
+-- U374: a raid's page has its quests; its attunement first, as on the Attunements tab, with the same made-up steps.
+shot("raid-quests", "A raid's page, Quests (U374)", "Onyxia's Lair (where the game has it): The raid and Quests tabs; under 1. Attunement its attunement first, a row like a chain's with its steps open and the step you are on picked, then its quests (Victory for the Alliance or the Horde's) under Starts inside; on the right the step's card with Track", function()
+  local key = ns.Raid("ony") and "ony" or ns.RAIDS[1][1]
+  ns.DungeonPage:Open(key, "att:" .. key)
 end)
 shot("heroes", "Adventurers", "Banner with the count under its name (\"4 Adventurers · Alliance · led by\", U201), the roles right under it (no number tiles: U190), no title over the right page: Invite Adventurers heads it (U201), no tournament line while it is off, no level track (its home is the Chapter page, U168), every Adventurer with a 3D head (yours) or class crest, status and XP", function()
   ns.QuestLists.viewLevel = nil; attBack()
@@ -1165,6 +1207,35 @@ end)
 shot("rules-vote-passed", "Rules (a passed vote)", "Passed, the rule changed", function()
   dev("hero Elyra vote yes"); dev("hero Corwin vote yes"); W():Refresh()
 end, { toast = true })
+shot("rules-goon", "Rules (go on without them)", "Corwin, below the floor, has held the chapter for 8 days: under Open votes, Go on without them with his line and Start a vote (U376)", function()
+  hideOverlays(); TR.goonLevel = ns.Hero:Level(cur(), full("Corwin")); dev("hero Corwin held"); page("rules"); top(pf("rules").rscroll)
+end)
+prep(function()
+  dev("level off")
+  if TR.goonLevel then dev(("hero Corwin level %d"):format(TR.goonLevel)) end
+  TR.goonLevel = nil
+end)
+-- U375: Own pace for one picture (put back after).
+shot("chapter-own", "Chapter (Own pace)", "The chip says Your chapter; the left page, your chapter's dungeons, each row with the faces of who still needs it and Invite while one of them is online; the right page, Where we stand: who is in which chapter (U375)", function()
+  local f = cur()
+  TR.ownKeep = { rules = f.rules, reached = f.reached, reopenV = f.reopenV, from = {} }
+  for name, m in pairs(f.members) do
+    TR.ownKeep.from[name] = m.from
+    local h = ns.Hero:Get(f, name)
+    if h then h.op = true end
+  end
+  ns.Fellowship:SetRules(ns.Rules.WithStyle(f.rules, "own"))
+  local p = pf("chapter"); p.sel = nil; page("chapter"); top(p.lscroll); top(p.rscroll)
+end)
+prep(function()
+  local f, k = cur(), TR.ownKeep
+  if k then
+    ns.Fellowship:SetRules(k.rules)
+    f.reached, f.reopenV = k.reached, k.reopenV
+    for name, m in pairs(f.members) do m.from = k.from[name] end
+  end
+  TR.ownKeep = nil
+end)
 shot("gatherings-empty", "Gatherings (none yet)", "The left page: Schedule, the week ahead as seven plain day cards (U4), then no Gatherings yet; the right page: how Gatherings work with the campfire under it (the owner, 26 Nov 2026)", function()
   hideOverlays(); page("gatherings")
 end)
@@ -1368,14 +1439,27 @@ shot("chapter-milestones", "Chapter (milestones)", "A Required level milestone a
   ns.Fellowship:Tick("tour2", true)
   pf("chapter").sel = nil; page("chapter"); return bottom(pf("chapter").lscroll)
 end)
--- U165: Settings → Raids page: Show all, before the journey is complete.
-shot("raids-early", "Raids (before the journey is complete)", "Settings → Dungeons and raids → Raids page set to Show all: Raids in the sidebar before the last chapter, its help saying the raids open for the fellowship when the journey is complete, each raid locked with \"After the journey\" (or its date) and no Find group; put back after (U165)", function()
-  TR.raidsShow = TR.raidsShow or ns.Settings:Get("raidsShow")
-  ns.Settings:Set("raidsShow", "all")
+-- U373: a raid open for you before the journey is complete, as at its attunement's level (Onyxia's Lair: 50 for the
+-- Alliance, 55 for the Horde), opened by date for the shot where its day has not come.
+shot("raids-early", "Raids (before the journey is complete)", "At the level of a raid's attunement (U373): Raids in the sidebar, its subtitle \"1 open for you\", that raid chosen and in colour with \"Open for you\" and Find group, the others greyed with why (\"Opens at level 60\"), and the help saying each raid opens for you with its attunement or level, and on its day", function()
+  local f, E = cur(), ns.Endgame
+  local r
+  for _, x in ipairs(ns.RAIDS) do if not r and E:Attunement(f, x) then r = x end end
+  TR.raidView, TR.raidKey = ns.QuestLists.viewLevel, r and r[1]
+  if r then
+    ns.QuestLists.viewLevel = E:Attunement(f, r).level + 2
+    ns.db.opened = ns.db.opened or {}
+    TR.raidOpened = ns.db.opened[r[1]]
+    ns.db.opened[r[1]] = ns.db.opened[r[1]] or time()
+  end
   if pf("raids") then pf("raids").raid = nil end
   page("raids")
 end)
-prep(function() ns.Settings:Set("raidsShow", TR.raidsShow or "open"); TR.raidsShow = nil end)
+prep(function()
+  ns.QuestLists.viewLevel = TR.raidView
+  if TR.raidKey then ns.db.opened[TR.raidKey] = TR.raidOpened end
+  TR.raidView, TR.raidKey, TR.raidOpened = nil, nil, nil
+end)
 -- The Endgame, as if the journey were complete (only for this shot; no "Endgame is open" toast).
 local tourReached
 shot("raids", "Raids (the Endgame)", "Each raid with its picture (Barrow Deeps its own, 6 Nov 2026), attunement and boss progress; a raid not open yet: its picture large and \"Opens in N days · 9 December\" on the right page (U63), its card's ribbon \"Opens in N days\" and no date on the card (U89)", function()
@@ -1384,6 +1468,8 @@ shot("raids", "Raids (the Endgame)", "Each raid with its picture (Barrow Deeps i
   ns.char.endgameSeen[f.id] = time()
   tourReached = f.reached
   f.reached = #f.journey.chapters + 1
+  -- (No "The journey is complete" banner over the Raids pictures: the check of 10 Dec 2026, shot 169.)
+  ns.Progress.snap = nil
   -- The first raid chosen, as a player opening the page sees it (the self-test chose its own raid before, and the
   -- right page showed one far down the list; check of 30 Oct 2026, 22:00).
   if pf("raids") then pf("raids").raid = nil end
@@ -1463,8 +1549,8 @@ shot("tourney-20", "Tournament (20 entrants)", "Round by round: round 1's winner
 end)
 prep(function() dev("tourney big off") end)
 local toastFolds -- (the toast groups' folds before the settings shot)
-shot("settings", "Settings", "Folding sections (U10): on the left The book open with Theme, Sounds and Reduce effects (Full screen is the header's button, U301), In the game folded to what is set (\"Journey Together Book Addon\": the tour runs in Its own book), By the fire, Messages and Help and commands folded to what is set (they take turns with The book); on the right Banners open under three headings, The journey, The fellowship, Dungeons and raids (U86), each heading with a tick of its own that turns its whole group on or off, in line with the ticks under it (U116); The journey and Dungeons and raids folded to their tick, a fold mark and how many are on (\"6 of 6 on\", \"8 of 8 on\"), The fellowship open with its lines two to a line, the last one whole (U233); the tracker folded with what is set; Dungeons and raids folded: \"dungeons: all · raids: open ones\" (U164, U165); where both columns end early, the Companions sketch across the sheet under them (the style guide's full pages)", function()
-  ns.AdminDraft:Discard(); W():OpenSettings(); pf("settings"):Fold("toasts", true)
+shot("settings", "Settings", "Folding sections (U10): on the left In the game open (U377, the owner, 7 Dec 2026: \"parts, not a mode\"): Where it lives with its two choices (Journey Together Book Addon lit: the tour runs in the book alone), then each window's tick, its name and ?, its parts after it in one column, two to a line (the Esc menu's under its long name, in the same columns: the check of 8 Dec 2026), all unticked but In the game's quest log and map, none faded; The book (folded to its theme), By the fire, Messages and Help and commands folded to what is set (they take turns); on the right Banners open under three headings, The journey, The fellowship, Dungeons and raids (U86), each heading with a tick of its own that turns its whole group on or off, in line with the ticks under it (U116); The journey and Dungeons and raids folded to their tick, a fold mark and how many are on (\"6 of 6 on\", \"8 of 8 on\"), The fellowship open with its lines two to a line, the last one whole (U233); the tracker folded with what is set; Dungeons and raids folded: \"dungeons: all · raids: open ones\" (U164, U165); where both columns end early, the Companions sketch across the sheet under them (the style guide's full pages)", function()
+  ns.AdminDraft:Discard(); W():OpenSettings(); pf("settings"):Fold("toasts", true); pf("settings"):Fold("ingame", true)
   -- (Your folds put back by the next shot.)
   local st = ns.char.setFold or {}
   ns.char.setFold = st
@@ -1869,14 +1955,16 @@ local gameWas, gameOpened = nil, {}
 -- Where the book lives (Its own book or Part of the game, its places, asked), to put back as it was.
 local function livesNow()
   local S = ns.Settings
-  local w = { lives = S:Get("lives"), asked = ns.char.livesAsked, places = {} }
+  local w = { lives = S:Get("lives"), asked = ns.char.livesAsked, places = {}, parts = {} }
   for _, k in ipairs(S.GAME_PLACES) do w.places[k] = S.data.gamePlaces[k] end
+  for _, k in ipairs(S.GAME_PARTS) do w.parts[k] = S.data.gameParts[k] end
   return w
 end
 local function livesBack(w)
   local S = ns.Settings
   S.data.lives = w.lives
   for _, k in ipairs(S.GAME_PLACES) do S.data.gamePlaces[k] = w.places[k] end
+  for _, k in ipairs(S.GAME_PARTS) do S.data.gameParts[k] = w.parts[k] end
   ns.char.livesAsked = w.asked
 end
 local function gameLives()
@@ -1972,7 +2060,7 @@ function TR:Takes(id)
   for _, k in ipairs(ck.areas) do set[k] = true end
   return ns.CheckAreas:ForShot(id, set) ~= nil
 end
-shot("lives-sheet", "Where it lives (the sheet)", "Over the right page: \"Where should Journey Together live?\" with Part of the game and Its own book, each one's words right under its own button (its name not again), that Settings can change it later, and Skip (U277)", function()
+shot("lives-sheet", "Where it lives (the sheet)", "Over the right page: \"Where should Journey Together live?\" with Part of the game and Its own book, each one's words right under its own button (its name not again); under Part of the game's words every part of the game's windows with its tick, grouped by window, each window's name with its ? and its parts after it in one grid, or every window's parts on the line under its name where the grid after the names leaves a part no room, in the same columns everywhere (U377, the check of 8 Dec 2026); that Settings can change it later, then Done and Skip (U277)", function()
   W():Open("overview"); W():TogglePanel("lives", true)
 end)
 shot("game-map-chapter", "The map window: the Chapter tab", "Part of the game: the world map, no book over it; under its bottom edge (inside it when the map is full screen) four tabs of the game's own kind, Map, Chapter, Dungeons and Quests, Chapter chosen; inside the window, over the map and its quest list, the book's own Chapter page, sized to fit and whole, as in the book (U312; the owner: \"I still like what we built in the book how it looks\"), filling the window with no dark strips beside, over or under it, the extra width as margin beside each page (the owner, 24 Nov 2026: \"Size it so there are no black bars\"); with the map full screen, the page ends above the tabs. Where the window is too small for it: no picture, the book opens instead", function()
@@ -2020,7 +2108,7 @@ shot("game-entrances", "The game's world map: the chapter's dungeons", "The zone
     if e and ns.MapMark:Open(e.map) then return end
   end
   return "same"
-end, { game = true, wait = 0.6 })
+end, { game = true, wait = 1.5 }) -- (a far zone's map art loads a moment later: blank brown at 0.6, the check of 8 Dec 2026)
 -- (No shot of the Esc menu: shown from our code, its buttons would be made in our name and Logout blocked, §10.9.)
 shot("game-social", "The Social window: the Adventurers tab", "Part of the game: the game's Social window, our Adventurers tab one of its side tabs, under its last, with the fellowship's crest (U302; after its own tabs at the foot where it has none), chosen, the game's drawn as not chosen; the window's title says Adventurers; inside the window, filling it, on the game's own dark inset (the owner's style guide picks, 28 Nov 2026 evening: \"Book's cards, dark\"; no parchment): at the top the fellowship's crest and its name in the game's gold, under it Open to group up with its tick, then the book's own Adventurer cards in one column as wide as the window, full-size text, online first: a small class crest at the left, the name in its class colour with the online dot after it, the level and the ⋯ at the right (no ⋯ on your own card); under the name the role icon and role (the Leader's card: Leader · Tank), at the right where they stand (2 to the floor, At the cap) when they do; the gold XP bar and its % to the next level; every card dark, its words light, in every theme. The Friends of the fellowship under their heading after the others; no Fallen. A list longer than the window shows whole lines only; nothing overlaps or runs past a card's edge (a long name ends in ...). Invite Adventurers, the game's red button, at the foot (U297)", function()
   if not socialAt() then return "same" end
@@ -2036,7 +2124,7 @@ shot("game-invite", "The Adventurers tab: Invite Adventurers", "As before, with 
   if not socialAt() then return "same" end
   ns.GameWays.InviteName()
 end, { game = true, wait = 0.4 })
-shot("game-prof-tab", "The Professions window: the Crafting tab", "Part of the game: your first profession's window, our Crafting tab after its own tabs and chosen, as its Recipes tab in the game's own look (U362): on the left its search box (no Search button) and a list in the game's own category bars with their fold marks, plain rows with only the picked one lit (suggestion 8 of the check of 29 Nov 2026), I need first, then each profession with who has it and their skill and what is asked for in it; on the right the card of the first row picked (who can make it, what it takes, On it, its buttons). No profession on this character: no picture (U298)", function()
+shot("game-prof-tab", "The Professions window: the Crafting tab", "Part of the game: your first profession's window, our Crafting tab after its own tabs and chosen (where it shows none of its own, our Recipes tab before it, the way back), as its Recipes tab in the game's own look (U362): on the left its search box (no Search button) and a list in the game's own category bars with their fold marks, plain rows with only the picked one lit (suggestion 8 of the check of 29 Nov 2026), I need first, then each profession with who has it and their skill and what is asked for in it; on the right the card of the first row picked (who can make it, what it takes, On it, its buttons). No profession on this character: no picture (U298)", function()
   return tradeAt()
 end, { game = true, wait = 1.4, hold = function()
   if not profHold() then return false end
@@ -2108,6 +2196,20 @@ shot("tracker-all", "The tracker, every line on", "The status still one line (U2
   TR.roomChapter = R.Chapter
   R.Chapter = function() return fake end
   ns.Tracker:Refresh()
+end)
+-- U374: an attunement you can start, tracked: its next step first of For the journey's lines.
+shot("tracker-attune", "The tracker: a tracked attunement", "Track on the first attunement in the list (Blackrock Depths here, the check of 8 Dec 2026): its next step first of For the journey's lines, as \"Blackrock Depths: Dark Iron Legacy · Franclorn Forgewright, Blackrock Mountain\", before this chapter's (as at level 60)", function()
+  local QL = ns.QuestLists
+  TR.attView, TR.track = QL.viewLevel, ns.char.trackAtt or false
+  QL.viewLevel = 60
+  local e = QL:AttuneNext(cur(), ns.Me())[1]
+  ns.char.trackAtt = e and e.a.key or nil
+  ns.Tracker:Refresh()
+end)
+prep(function()
+  ns.QuestLists.viewLevel = TR.attView
+  if TR.track ~= nil then ns.char.trackAtt = TR.track or nil end
+  TR.attView, TR.track = nil, nil
 end)
 shot("tracker-hand", "The tracker: a dungeon quest to hand in", "For the journey with a quest whose objectives are done: \"Hand in: The Defias Brotherhood · Gryan Stoutmantle, Westfall\", the giver and the zone, no longer \"finish it in The Deadmines\" (made up; the owner, 25 Nov 2026); the status in the game's bright colour", function()
   TR.handGroups = ns.QuestLists.Groups -- (put back in tracker-docked: the docked tracker shows your own quests)
@@ -2225,6 +2327,31 @@ shot("watch-characters", "Your Adventurers: View this fellowship", "Another char
   if p and p.list then p.list.selected = full(ns.Dev.WATCH_ALT); W():Refresh() end
 end)
 prep(function() W():HidePanels(); ns.Dev:WatchForget() end)
+
+-- A Friend of another fellowship (U378, SPEC §1.2): the pretend "Altara's Band" (/jtf debug friendof).
+shot("toast-friendof", "Banner: an invitation as a Friend of another fellowship", "\"Altara invites you to Altara's Band as a Friend of the fellowship. You stay in <your fellowship>.\" with Accept and Decline (U378, the approved look E3)", function()
+  ns.Toasts:StopMove(); W():Close()
+  local home = cur()
+  ns.Toasts:Push("invite", L.T_INVITE, L.FRIENDOF_INVITE:format(ns.Dev.FRIEND_LEADER, L.DEV_WATCH_FELLOWSHIP, home and home.name or "?"), nil,
+    { icon = ns.ICONS.toast_invite, actions = { { L.ACCEPT, function() end }, { L.DECLINE, function() end } } })
+end, { toast = true })
+prep(function() ns.Toasts:StopMove(); ns.Picture:Hide(); hideOverlays(); W():Open(); dev("friendof"); ns.Hero:SendState() end, 1)
+shot("friendof-own", "My fellowships: your own book", "A small arrow after the fellowship's name on the banner (My fellowships); your card: \"Also a Friend of Altara's Band\" on a teal plate under it, the card one line taller (U378, the approved look E1)", function()
+  page("heroes")
+end)
+shot("friendof-menu", "My fellowships: the menu", "The arrow opens the game's own menu, \"My fellowships\": your fellowship ticked with Adventurer, Altara's Band with Friend of the fellowship in teal (U378, E1)", function()
+  page("heroes")
+  ns.GameWays:Menu(W().frame.header.mine, W():MineItems(), L.FRIENDOF_MENU)
+end, { wait = 0.4 })
+shot("friendof-heroes", "A Friend of the fellowship: its Adventurers", "Altara's Band picked in My fellowships: its name on the banner with the arrow, the cover silver-blue, the ribbon \"A Friend of the fellowship\" with Back to your own; your card \"<class> · from <your fellowship>\" with Friend of the fellowship, Leave the fellowship at the page's foot (U378, E2)", function()
+  local mgr = Menu and Menu.GetManager and Menu.GetManager()
+  if mgr and mgr.CloseMenus then mgr:CloseMenus() end
+  ns.Watch:OpenFriend(); page("heroes")
+end)
+shot("friendof-overview", "A Friend of the fellowship: its Overview", "Altara's Band's Overview as you see it as its Friend: its chapter, where it stands, the ribbon and Back to your own (U378)", function()
+  page("overview")
+end)
+prep(function() ns.Watch:Close(); dev("friendof off") end)
 
 -- Newcomers, trial accounts and a restore (27 Oct 2026).
 shot("chapter-catching", "Chapter: a newcomer catching up", "Fenna joined far below the floor: one grey line under the list, Catching up: Fenna (level 2), not a red Below the floor row (U252)", function()
@@ -2384,11 +2511,12 @@ shot("book-picture", "Window: Book: picture after the final boss", "The picture 
 end)
 shot("book-photo", "Window: Book: the group photo", "The photo as a picture pasted into the Chronicle (U340): a parchment border round the world, brass photo corners, the crest, name and place in ink under it; the controls at the bottom", function()
   ns.Picture:Hide()
-  ns.Photo.backdrop = "world"
+  photoFresh()
   ns.Photo:Open({ standIns = true })
 end, { wait = 0.8 })
 prep(function()
   ns.Photo:Close()
+  photoBack()
   GameTooltip:Hide(); ns.Tracker:SetFolded(false)
   ns.Book:FinishAll(); ns.Book.play = nil
   ns.Settings:Set("window", TR.saved.window); ns.Settings:Set("trackerDock", TR.saved.trackerDock)
@@ -2511,6 +2639,9 @@ function TR:Finish(keep)
   -- The walkthrough shots start and stop tours: what this character has seen, as it was.
   ns.char.walk = self.savedWalk.walk
   dev("pace off"); dev("level off"); dev("group off"); dev("tourney off")
+  -- The pretend Altara's Band too: a run that ended on the friendof area kept it, and the book showing it hid the
+  -- tour's own fellowship from the clean-up below (the check of 11 Dec 2026 left Tour behind).
+  ns.Watch:Close(); dev("friendof off")
   ns.Dev:WatchForget()
   ns.Dev.pretendTrial = nil
   ns.Dev.pretendNames = nil
@@ -2528,7 +2659,7 @@ function TR:Finish(keep)
   if ns.Walkthrough then ns.Walkthrough:Stop() end
   ns.quiet = nil
   -- The pretend Heroes go, then you leave: alone, leaving ends the fellowship.
-  local f = cur()
+  local f = ns.Fellowship:Home()
   if not keep and f and f.name == TR.look.name then
     -- The pretend session recap and pictures go with it.
     ns.Moments:Forget(f.id)
@@ -2645,7 +2776,12 @@ function TR:Run(arg, opts)
       ns:LogError("tour", s.id or "prep", err)
     end
     if s.prep then return C_Timer.After(s.wait or 0.3, nextShot) end
-    if not wanted(s, areas, ids) then return C_Timer.After(TR.SKIP + (s.wait or 0), nextShot) end
+    if not wanted(s, areas, ids) then
+      -- (A Professions picture's set-up asks for its click, which only its own wait takes back: Open Leatherworking
+      -- stayed over every picture after it in the check of dquests and friendof of 11 Dec 2026.)
+      ns.Dev:AskProfession(nil)
+      return C_Timer.After(TR.SKIP + (s.wait or 0), nextShot)
+    end
     -- /jtf brand: the README file this picture becomes and the part of the screen it keeps.
     local b = ids and ids[s.id]
     if TR.brand then

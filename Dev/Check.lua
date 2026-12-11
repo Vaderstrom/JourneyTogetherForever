@@ -131,13 +131,26 @@ local function onlyUs(f, me)
   return true
 end
 
+-- One of the check's own fellowships: founded by this character, named as the self-test, the tour or the README's
+-- pictures name them, with nobody but you and the pretend Heroes ever in it.
+function C.Leftover(f)
+  local guid, id = UnitGUID("player"), type(f) == "table" and f.id
+  if type(guid) ~= "string" or type(id) ~= "string" or id:sub(1, #guid + 1) ~= guid .. "-" then return false end
+  local named = f.name == L.SAMPLE_NAME or f.name == ns.Tour.TOUR_LOOK.name or tostring(f.name):find("^Selftest") ~= nil
+  return named and onlyUs(f, ns.Me())
+end
+-- The tour's own left behind, its pretend Heroes still in it (a real fellowship you named Tour, alone, is not).
+function C.TourLeft(f)
+  if f.name ~= ns.Tour.TOUR_LOOK.name or not C.Leftover(f) then return false end
+  for name in pairs(f.members) do if PRETEND[tostring(name):match("^[^%-]+")] then return true end end
+  return false
+end
+
 function C:Prune()
-  local guid, me = UnitGUID("player"), ns.Me()
-  if type(guid) ~= "string" or ns.Fellowship:Real() then return 0 end
-  local names, n = { [L.SAMPLE_NAME] = true, [ns.Tour.TOUR_LOOK.name] = true }, 0
+  if ns.Fellowship:Real() then return 0 end
+  local n = 0
   for id, f in pairs(ns.db.fellowships) do
-    if type(id) == "string" and id:sub(1, #guid + 1) == guid .. "-" and type(f) == "table"
-      and (names[f.name] or tostring(f.name):find("^Selftest")) and onlyUs(f, me) then
+    if type(id) == "string" and type(f) == "table" and self.Leftover(f) then
       ns.db.fellowships[id] = nil
       if ns.db.oplog then ns.db.oplog[id] = nil end
       n = n + 1
@@ -157,8 +170,10 @@ function C:Run(text, resumed)
   if #unknown > 0 then ns:Print(L.CHECK_UNKNOWN:format(table.concat(unknown, ", ")), true) return end
   if ns.Combat:InCombat() then ns:Print(L.SELFTEST_COMBAT, true) return end
   -- A check that stopped in its clean-up left the self-test's fellowship behind (22 Nov 2026): it goes first.
+  -- So does one of the tour's that stayed (the check of 11 Dec 2026: Tour with its pretend Heroes after the check of
+  -- dquests and friendof, and every /jtf check after it said only that you are in a fellowship).
   local left = ns.Fellowship:Real()
-  if left and ns.SelfTest.Ours(left) then ns.Guard("selftest", ns.SelfTest.DropFellowship, ns.SelfTest) end
+  if left and (ns.SelfTest.Ours(left) or self.TourLeft(left)) then ns.Guard("selftest", ns.SelfTest.DropFellowship, ns.SelfTest, left) end
   if ns.Fellowship:Real() then ns:Print(L.SELFTEST_IN_FELLOWSHIP, true) return end
   local pruned = self:Prune()
   if pruned > 0 then ns:Print(L.CHECK_PRUNED:format(pruned), true) end

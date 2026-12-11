@@ -93,7 +93,7 @@ function P:Check(f)
   local unlocked = ch ~= nil and J:Unlocked(f)
   local stand = {}
   -- (On your own only the chapter and the journey: no floor or cap, U241.)
-  if ch and not f.solo then
+  if ch and not J:NoCap(f) then -- (in Own pace no cap either, U375)
     for _, name in ipairs(J:Counted(f)) do
       stand[name] = standing(f, ch, name)
       self:OverCap(f, ch, cur, name)
@@ -167,7 +167,7 @@ end
 -- "close" (the level before the cap, past the warning point), "at" (at or over the cap), or nil.
 function P:CapState(f, ch)
   ch = ch or J:Current(f)
-  if not ch or f.solo or not ns.Settings:Get("warnCap") then return nil end
+  if not ch or J:NoCap(f) or not ns.Settings:Get("warnCap") then return nil end
   local lvl = Hr:Level(f, ns.Me())
   if lvl >= ch.cap then return "at" end
   local max = UnitXPMax("player") or 0
@@ -200,6 +200,6 @@ ns:RegisterEvent("PLAYER_XP_UPDATE", function()
 end)
 ns:On("LOGIN", function()
   local function takeover() local f = F:Current(); if f then P:CheckTakeover(f) end end
-  C_Timer.After(20, takeover)
-  C_Timer.NewTicker(Hr.HEARTBEAT, takeover)
+  ns.After(20, takeover)
+  ns.NewTicker(Hr.HEARTBEAT, takeover)
 end)

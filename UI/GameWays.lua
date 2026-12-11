@@ -47,7 +47,12 @@ function GW:Menu(owner, items, title)
   local at = GW.MenuOwner(owner)
   local function gen(_, root)
     root:CreateTitle(title or L.GAME_MENU_SHORT)
-    for _, it in ipairs(items) do root:CreateButton(it[3] and ("|cffff4040%s|r"):format(it[1]) or it[1], it[2]) end
+    -- (it[4] true or false: a radio row, ticked when true; U378's My fellowships.)
+    for _, it in ipairs(items) do
+      local label = it[3] and ("|cffff4040%s|r"):format(it[1]) or it[1]
+      if it[4] ~= nil and root.CreateRadio then root:CreateRadio(label, function() return it[4] end, it[2])
+      else root:CreateButton(label, it[2]) end
+    end
   end
   local mgr = not owner:IsMouseOver() and Menu and Menu.GetManager and Menu.GetManager()
   if mgr and mgr.OpenMenu and MenuUtil.CreateRootMenuDescription and MenuVariants and MenuVariants.GetDefaultContextMenuMixin and CreateAnchor then
@@ -66,7 +71,7 @@ function GW.InviteName()
   makeDialogs()
   local d = StaticPopupDialogs and StaticPopupDialogs.JTF_INVITE_NAME
   if not d then return end
-  local f = ns.Fellowship:Current()
+  local f = ns.Fellowship:Home() -- (your own: the game's windows never act on the one you are a Friend of, U378)
   local n = f and IsInGroup() and #ns.Fellowship:GroupInvitees(f) or 0
   d.button3 = n > 0 and L.INVITE_GROUP:format(n) or nil
   StaticPopup_Show("JTF_INVITE_NAME")
@@ -117,7 +122,7 @@ end
 -- catching up).
 function GW:Popup(kind, title, text, page, more)
   -- (Not during /jtf check or the tour: their sample toasts stay toasts; the tests set GW.test.)
-  if not S:InGame("popups") or (ns.News.Dev() and not self.test) then return false end
+  if not S:InGame("banners") or (ns.News.Dev() and not self.test) then return false end
   if more.id then
     if popped()[more.id] then return true end
     for _, q in ipairs(self.queue) do if q.more.id == more.id then return true end end
@@ -153,12 +158,12 @@ function makeDialogs()
   local function invite(self)
     local box = boxOf(self)
     local name = box and strtrim(box:GetText() or "")
-    if name and name ~= "" then ns.Fellowship:Invite(name) end
+    if name and name ~= "" then ns.InScope("home", ns.Fellowship.Invite, ns.Fellowship, name) end
   end
   StaticPopupDialogs.JTF_INVITE_NAME = { text = L.GV_INVITE_NAME, button1 = L.SEND_INVITE, button2 = L.CANCEL, hasEditBox = 1,
     editBoxWidth = GW.NAME_W, editBoxInstructions = L.GV_INVITE_HINT, customAlertIcon = ns.MEDIA .. "LogoSmall",
     maxLetters = 60, timeout = 0, whileDead = 1, hideOnEscape = 1, preferredIndex = 3, OnAccept = invite,
-    OnAlt = function() ns.Fellowship:InviteGroup() end,
+    OnAlt = function() ns.InScope("home", ns.Fellowship.InviteGroup, ns.Fellowship) end,
     OnShow = function(self)
       local box = boxOf(self)
       if box then box:SetText(""); box:SetFocus() end
@@ -171,9 +176,9 @@ makeDialogs()
 -- New Gatherings and rule votes have no toast: their asks come from the fellowship's state, once each. Not your own
 -- (you answered them as you made them), not one that started already, not a vote that closed.
 function GW:CheckAsks()
-  local f = ns.Fellowship:Current()
+  local f = ns.Fellowship:Home() -- (your own: U378)
   -- (During /jtf check or the tour each ask refuses, as GW:Popup says, so nothing is marked seen.)
-  if not f or f.solo or not S:InGame("popups") then return end
+  if not f or f.solo or not S:InGame("banners") then return end
   local me, G, V = ns.Me(), ns.Gatherings, ns.Votes
   for _, g in ipairs(G:Unanswered(f)) do
     if g.by ~= me then
@@ -187,7 +192,7 @@ function GW:CheckAsks()
           actions = answers,
           still = function()
             -- (The fellowship as it is now: a snapshot replaces its table.)
-            local x = ns.Fellowship:Current()
+            local x = ns.Fellowship:Get(f.id)
             x = x and x.gatherings[id]
             return x ~= nil and x.answers[me] == nil
           end })
@@ -196,11 +201,11 @@ function GW:CheckAsks()
   for _, v in ipairs(V:Unvoted(f)) do
     if v.by ~= me then
       local id = v.id
-      self:Popup(nil, L.GV_POP_VOTE, ns.VoteText(f, v), "rules", { id = "v:" .. id, icon = ns.ICONS.rules,
+      self:Popup(nil, v.who and L.GV_POP_GOON or L.GV_POP_VOTE, V:Text(f, v), "rules", { id = "v:" .. id, icon = ns.ICONS.rules,
         actions = { { L.G_YES, function() V:Vote(id, true) end }, { L.G_NO, function() V:Vote(id, false) end } },
         still = function()
-          local now = ns.Fellowship:Current()
-          local x = now and now.votes and now.votes[id]
+          local now = ns.Fellowship:Get(f.id)
+          local x = now and V:Get(now, id)
           return x ~= nil and V:Status(now, x) == "open" and x.ballots[me] == nil
         end })
     end
@@ -212,10 +217,10 @@ end
 local function asksSoon()
   if GW.asksQueued then return end
   GW.asksQueued = true
-  C_Timer.After(1, function() GW.asksQueued = false; GW:CheckAsks() end)
+  ns.After(1, function() GW.asksQueued = false; GW:CheckAsks() end)
 end
 ns:On("FELLOWSHIP", asksSoon)
-ns:On("LOGIN", function() C_Timer.After(8, asksSoon) end)
+ns:On("LOGIN", function() ns.After(8, asksSoon) end)
 
 ---------------------------------------------------------------------------
 -- Menus and tooltips (§10.8)
@@ -260,7 +265,7 @@ end
 local function menuHook(tag)
   return function(_, root, data)
     if not S:InGame("menus") then return end
-    local f = ns.Fellowship:Current()
+    local f = ns.Fellowship:Home() -- (the game's menus: your own, U378)
     local items = GW.MenuItems(f, GW.MenuName(data), tag)
     if #items == 0 then return end
     root:CreateDivider()
@@ -280,12 +285,12 @@ function GW.TipLine(f, name)
 end
 
 local function tipHook(tip)
-  if tip ~= GameTooltip or not S:InGame("menus") or not tip.GetUnit then return end
+  if tip ~= GameTooltip or not S:InGame("tooltip") or not tip.GetUnit then return end
   local _, unit = tip:GetUnit()
   if ns.Secret(unit) or not unit then return end
   local player = UnitIsPlayer(unit)
   if ns.Secret(player) or not player then return end
-  local line = GW.TipLine(ns.Fellowship:Current(), ns.UnitFull(unit))
+  local line = GW.TipLine(ns.Fellowship:Home(), ns.UnitFull(unit))
   if line then tip:AddLine(line, 1, 0.82, 0) end
 end
 
@@ -436,14 +441,23 @@ add({
   { "sounds", "SOUNDS", "SOUNDS_HINT" },
   { "reduce", "REDUCE_EFFECTS", "REDUCE_EFFECTS_HINT" },
   { head = "SET_INGAME" },
-  { "lives", "LIVES", "LIVES_HINT", { { "LIVES_GAME", "game" }, { "LIVES_BOOK", "book" } }, set = function(v) S:SetLives(v) end },
+  -- (U377: the two choices tick every part or none; each window's tick with its parts under it, never greyed.)
+  { button = "livesGame", "LIVES_GAME", "LIVES_ALL", "LIVES_HINT", fn = function() S:SetLives("game") end },
+  { button = "livesBook", "LIVES_BOOK", "LIVES_NONE", fn = function() S:SetLives("book") end },
 })
-for _, k in ipairs(S.GAME_PLACES) do
-  add({ { "place:" .. k, "LIVES_" .. k:upper(), nil, default = true, under = "lives",
-    get = function() return S.data.gamePlaces[k] ~= false end, set = function(v) S:SetGamePlace(k, v) end } })
+for _, g in ipairs(S.GAME_GROUPS) do
+  if g.setting then
+    add({ { g.setting, "SET_QLOG", "SET_QLOG_HINT" } })
+  else
+    add({ { "place:" .. g.key, "LIVES_" .. g.key:upper(), "LIVES_" .. g.key:upper() .. "_HINT", default = false,
+      get = function() return S:GroupOn(g.key) end, set = function(v) S:SetGamePlace(g.key, v) end } })
+    for _, k in ipairs(#g.parts > 1 and g.parts or {}) do
+      add({ { "part:" .. k, "PART_" .. k:upper(), nil, default = false, under = "place:" .. g.key,
+        get = function() return S:InGame(k) end, set = function(v) S:SetGamePart(k, v) end } })
+    end
+  end
 end
 add({
-  { "questLog", "SET_QLOG", "SET_QLOG_HINT" },
   { head = "SET_FIRE" },
   { "fireOpen", "FIRE_OPEN", "FIRE_OPEN_HINT", { { "FIRE_OPEN_ASK", "ask" }, { "FIRE_OPEN_AUTO", "auto" }, { "FIRE_OPEN_OFF", "off" } } },
   { "fireFade", "FIRE_FADE", "FIRE_FADE_HINT" },
@@ -588,10 +602,10 @@ function GW:SettingsCategory()
           init = API.CreateCheckbox(c, s, d[3] and L[d[3]] or nil)
         end
         inits[key] = init
-        -- (Each place's tick greyed while it lives in the book, as on the book's page, §4.12.)
+        -- (A part's tick under its window's, never greyed: U377.)
         local parent = d.under and inits[d.under]
         if parent and type(init) == "table" and init.SetParentInitializer then
-          pcall(init.SetParentInitializer, init, parent, function() return S:InGame() end)
+          pcall(init.SetParentInitializer, init, parent, function() return true end)
         end
       end
     end
@@ -621,7 +635,7 @@ end)
 ---------------------------------------------------------------------------
 function GW:Install()
   if InCombatLockdown() or S:Get("lives") ~= "game" then return end
-  if S:InGame("esc") then self:SettingsCategory() end
+  if S:InGame("gamesettings") then self:SettingsCategory() end
   if self.installed then return end
   self.installed = true
   if Menu and Menu.ModifyMenu then

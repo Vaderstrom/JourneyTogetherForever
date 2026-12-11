@@ -522,5 +522,5 @@ end)
 -- (A short delay: a burst of state messages redraws once. ITEMS, Crafting.lua: an item's name has come or will not;
 -- the Professions window's search said the names were loading until something else redrew it, the review of 26 Nov
 -- 2026.)
-local function soon() if not GK.pending then GK.pending = true; C_Timer.After(0.3, function() GK.pending = false; GK:RefreshAll() end) end end
+local function soon() if not GK.pending then GK.pending = true; ns.After(0.3, function() GK.pending = false; GK:RefreshAll() end) end end
 for _, ev in ipairs({ "HEROES", "FELLOWSHIP", "SETTING", "CHALLENGES", "JOINED", "ITEMS" }) do ns:On(ev, soon) end

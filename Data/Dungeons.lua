@@ -153,6 +153,8 @@ ns.OPTIONAL_BOSSES = {
   ["Ezra Grimm"] = true, ["Ragglesnout"] = true, ["Urok Doomhowl"] = true, ["Kirtonos"] = true, ["Avatar of Hakkar"] = true,
   ["Grubbis"] = true, ["The Vault"] = true, ["Hurley Blackbreath"] = true, ["Princess Moira Bronzebeard"] = true,
   ["Ribbly Screwspigot"] = true, ["Plugger Spazzring"] = true,
+  -- New in WoW Forever 1.60.1 (10 Dec 2026): rare or event bosses, so not needed for a clear until known otherwise.
+  ["Mor Grayhoof"] = true, ["Theldren"] = true, ["Isalien"] = true, ["Jarien and Sothos"] = true,
   ["Guard Mol'dar"] = true, ["Stomper Kreeg"] = true, ["Guard Fengus"] = true, ["Guard Slip'kik"] = true,
   ["Captain Kromcrush"] = true, ["Cho'Rush the Observer"] = true,
   ["Lyn the Ignored"] = true, ["Mana Wraith"] = true, ["Lordaeron Captain"] = true, ["Viktor the Vile"] = true,

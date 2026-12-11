@@ -1,8 +1,10 @@
--- The Endgame (SPEC §2, M18): after the journey, the classic raids (Data/Dungeons.lua, ns.RAIDS). It opens when the
--- last chapter is complete, and only then (29 Oct 2026: everyone at level 60 no longer opens it; a fellowship of
--- level 70s on retail got the banner in its second chapter). Then the Raids page shows each raid with who is
--- attuned, boss progress and clears; raid kills count like dungeon kills (Fellowship/Clears.lua) once it is open,
--- with the same "Heroes needed for a run" (the rest of the raid can be anyone).
+-- The Endgame (SPEC §2, M18): after the journey, the classic raids (Data/Dungeons.lua, ns.RAIDS). Its big banner
+-- comes when the last chapter is complete, and only then (29 Oct 2026: everyone at level 60 no longer opens it; a
+-- fellowship of level 70s on retail got the banner in its second chapter). A raid opens for each Adventurer on their
+-- own (U373, the owner's grilling of 6 Dec 2026): once they can start its attunement, or reach its level when it has
+-- none, or their journey is complete; and on its date. Then the Raids page shows it with who is attuned, boss
+-- progress and clears; raid kills count like dungeon kills (Fellowship/Clears.lua), with the same "Heroes needed for
+-- a run" (the rest of the raid can be anyone).
 local _, ns = ...
 local L = ns.L
 local F, J = ns.Fellowship, ns.Journey
@@ -13,21 +15,61 @@ function E:Open(f)
   return f ~= nil and J:CurrentIndex(f) > #f.journey.chapters
 end
 
--- Do kills in key count for this fellowship? A dungeon of its journey, or a raid once the Endgame and the raid are
--- open (WoW Forever's raids open on 9 December 2026: ns.IsOpen).
-function E:Tracked(f, key)
+-- Is name's journey complete? (Own pace: their own last chapter, U375.)
+function E:DoneFor(f, name)
+  if J:OwnPace(f) then return J:ChapterOf(f, name) > #f.journey.chapters end
+  return self:Open(f)
+end
+
+-- The attunement that opens raid r for this fellowship's side, or nil (Zul'Gurub, Ahn'Qiraj, WoW Forever's own).
+function E:Attunement(f, r)
+  if not r[5] then return nil end
+  for _, a in ipairs(ns.QuestLists:Attunements(f)) do
+    if a.key == r[5] and a.kind == "raid" then return a end
+  end
+end
+
+-- Why raid r is not open for name yet, whatever its date: "Attunement from level 55", "Opens at level 60"; nil when
+-- it is (U373: they can start its attunement, or reach its level with none, or their journey is complete).
+function E:Why(f, r, name)
+  if self:DoneFor(f, name) then return nil end
+  local a = self:Attunement(f, r)
+  if a then return not ns.QuestLists:CanStart(f, a, name) and L.RAID_WHY_ATTUNE:format(a.level or 1) or nil end
+  return ns.QuestLists.LevelOf(f, name) < r[3] and L.RAID_WHY_LEVEL:format(r[3]) or nil
+end
+
+-- Is raid key open for name: its date has come and nothing in E:Why holds them back?
+function E:OpenFor(f, key, name)
+  local r = ns.Raid(key)
+  return r ~= nil and ns.IsOpen(key, f) and not self:Why(f, r, name)
+end
+
+-- Do kills in key count for this fellowship? A dungeon of its journey, or a raid open for name, the Adventurer whose
+-- addon reports the kill (U373); with no name, open for any of its counted Adventurers (not a Friend's or a
+-- Fallen's level: the release review of 3.2.0).
+function E:Tracked(f, key, name)
   if f.journey.place[key] then return true end
-  return ns.Raid(key) ~= nil and self:Open(f) and ns.IsOpen(key, f)
+  if name then return self:OpenFor(f, key, name) end
+  for n in pairs(f.members) do if not J:Uncounted(f, n) and self:OpenFor(f, key, n) then return true end end
+  return false
+end
+
+-- What every copy knows alike about key: a dungeon of the journey, or a raid whose day has come. A Leader's mark and
+-- a copy's kills are judged by it, never by levels and attunements a copy may hold older (the reporter's addon judged
+-- those, E:Tracked with its name; the release review of 3.2.0).
+function E:Shared(f, key)
+  return f.journey.place[key] ~= nil or (ns.Raid(key) ~= nil and ns.IsOpen(key, f))
+end
+
+-- The first raid open for name (the Raids page opens at it and comes into the sidebar with it), or nil.
+function E:FirstOpen(f, name)
+  for _, r in ipairs(ns.RAIDS) do if self:OpenFor(f, r[1], name) then return r[1] end end
 end
 
 -- Does this Hero have what the raid needs? (true when it needs no attunement.)
 function E:Attuned(f, raid, name)
-  local key = raid[5]
-  if not key then return true end
-  for _, a in ipairs(ns.QuestLists:Attunements(f)) do
-    if a.key == key then return ns.QuestLists:Progress(f, a, name).done end
-  end
-  return true
+  local a = self:Attunement(f, raid)
+  return not a or ns.QuestLists:Progress(f, a, name).done
 end
 
 -- { attuned = { names }, missing = { names } } among the counted Heroes (this character first).
@@ -88,7 +130,7 @@ function E:Check()
   if ns.char.endgameSeen[f.id] then return end
   ns.char.endgameSeen[f.id] = time()
   -- After the "journey complete" banner (a big one stays about seven seconds), not over it.
-  C_Timer.After(self.TOAST_AFTER, function() ns:Toast("journey", L.TOAST_ENDGAME, L.TOAST_ENDGAME_TEXT) end)
+  ns.After(self.TOAST_AFTER, function() ns:Toast("journey", L.TOAST_ENDGAME, L.TOAST_ENDGAME_TEXT) end)
 end
 E.TOAST_AFTER = 8
 

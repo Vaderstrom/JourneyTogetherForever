@@ -32,7 +32,7 @@ function Inbox:Gather()
   for _, item in ipairs(ns.Fellowship:MyInvites()) do
     -- Accept / Decline here too (the item was text only; seen in the tour). The role is the Join page's choice.
     local fid = item.fid
-    items[#items + 1] = { text = (item.inv.friend and L.INBOX_INVITE_FRIEND or L.INBOX_INVITE):format(ns.Short(item.inv.leader or item.inv.from), item.inv.name), important = true,
+    items[#items + 1] = { text = ns.Fellowship:InviteText(item.inv), important = true,
       actions = not onJoin and { { L.ACCEPT, function() ns.Fellowship:AcceptInvite(fid, ns.CreateState.role) end, "plain" },
         { L.DECLINE, function() ns.Fellowship:DeclineInvite(fid) end, "plain" } } or nil }
   end
@@ -44,11 +44,12 @@ function Inbox:Gather()
     for i, a in ipairs(ns.GATHER_ANSWERS) do acts[i] = { a[1], function() G:Answer(g.id, a[2]) end } end
     items[#items + 1] = { text = L.INBOX_GATHER:format(ns.Short(g.by), G.What(g), G.When(g.at)), important = true, actions = acts }
   end
-  -- Rule votes I have not voted on.
+  -- Rule votes I have not voted on, and votes to go on without someone (U376).
   for _, v in ipairs(cur and ns.Votes:Unvoted(cur) or {}) do
     local R = ns.Rules
-    items[#items + 1] = { text = L.INBOX_VOTE:format(ns.Short(v.by), R.Name(v.key), R.ValueText(v.key, v.value),
-      R.ValueText(v.key, cur.rules[v.key])), important = true, actions = {
+    local text = v.who and ns.Votes:Text(cur, v) or L.INBOX_VOTE:format(ns.Short(v.by), R.Name(v.key), R.ValueText(v.key, v.value),
+      R.ValueText(v.key, cur.rules[v.key]))
+    items[#items + 1] = { text = text, important = true, actions = {
       { L.G_YES, function() ns.Votes:Vote(v.id, true) end }, { L.G_NO, function() ns.Votes:Vote(v.id, false) end } } }
   end
   for _, a in ipairs(ns.Quests:Asks()) do

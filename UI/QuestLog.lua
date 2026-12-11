@@ -24,7 +24,8 @@ ns.QuestLogMarks = QM
 local function on() return ns.Settings:Get("questLog") ~= false end
 
 -- questID -> its tooltip line: your dungeon quests of the journey and their chain steps (the dungeon quest log's,
--- U213), and the journey's quest milestones you have not done.
+-- U213), the steps of the attunements and keys you can start and your raid quests (U374), and the journey's quest
+-- milestones you have not done.
 function QM:Map(f)
   local QL, J, M, me = ns.QuestLists, ns.Journey, ns.Milestones, ns.Me()
   local out = {}
@@ -36,6 +37,13 @@ function QM:Map(f)
       out[r.q.id] = out[r.q.id] or text
       for _, s in ipairs(r.q.steps or {}) do if s.id then out[s.id] = out[s.id] or text end end
     end
+  end
+  for _, e in ipairs(QL:AttuneNext(f, me)) do
+    for k = e.k, #e.a.steps do for _, id in ipairs(e.a.steps[k][1]) do out[id] = out[id] or L.QLOG_ATTUNE:format(e.a.name) end end
+  end
+  for _, r in ipairs(QL:RaidLog(f, me)) do
+    local d = ns.Raid(r.key)
+    out[r.q.id] = out[r.q.id] or L.QLOG_ATTUNE:format(d and d[2] or r.key)
   end
   for n, ch in ipairs(f.journey.chapters) do
     for _, m in ipairs(ch.milestones or {}) do
@@ -98,8 +106,9 @@ end
 
 -- shortcut: made again at most every CACHE seconds (the quest log redraws often while it is open); a quest done or
 -- picked up shows at the next redraw after that.
+-- (Your own fellowship's, also while the book shows one you are a Friend of: U378, SPEC §1.2.)
 function QM:Current()
-  local f = ns.Fellowship:Current()
+  local f = ns.Fellowship:Home()
   if not f or not on() then return nil end
   local now = GetTime()
   if not self.map or self.mapFid ~= f.id or now - self.at > self.CACHE then
@@ -219,7 +228,7 @@ end
 function QM:Update(sf)
   if InCombatLockdown() then return end -- (the marks come at the next redraw out of combat)
   local map, together = self:Current()
-  local f = together and ns.Fellowship:Current()
+  local f = together and ns.Fellowship:Home()
   for _, b in ipairs(self.Titles(sf or QuestScrollFrame)) do
     local id = questOf(b)
     local text = map and id and map[id]
@@ -270,7 +279,7 @@ function QM:OpenBook(page, tab, sel)
     -- The row a frame later, in a draw of its own: two draws in the menu's click ran too long for a busy game ("script
     -- ran too long", the check of 22 Nov 2026 10:08).
     if not (tab or sel) then return end
-    C_Timer.After(0, function()
+    ns.After(0, function()
       local p = W.pageFrames[page]
       if p and W.current == page then p.tab, p.sel = tab or p.tab, sel; W:Refresh() end
     end)
@@ -331,7 +340,7 @@ function QM:ShowSection(x)
   local p, last = self.QuestText()
   local s = x and p and self:Section(p)
   if not s then if self.section then self.section:Hide() end self:Reach(nil) return end
-  local f, desc = ns.Fellowship:Current(), QuestInfoDescriptionText
+  local f, desc = ns.Fellowship:Home(), QuestInfoDescriptionText
   -- (A little short of the description's width: a full line ran onto the parchment's torn right edge, #56 of the check
   -- of 26 Nov 2026.)
   local w = math.max((desc:GetWidth() or 0) - 8, 200)
@@ -381,7 +390,7 @@ function QM:ShowSection(x)
   s:Show()
   self:Reach(s)
   -- (Again a frame later, should the game size its text's scroll after its own draw.)
-  C_Timer.After(0, function() if s:IsShown() then QM:Reach(s) end end)
+  ns.After(0, function() if s:IsShown() then QM:Reach(s) end end)
 end
 
 -- The game's quest text scrolls only as far as its own texts: the section under them could not be scrolled to (the
@@ -403,10 +412,14 @@ function QM.Room(s)
   -- end (its child's height less its own), the foot has moved up by what is left to scroll. Not from where the child
   -- says it starts: WoW Forever's starts about 100 below the scroll's top, and the check of 4 Dec 2026 22:54 found the
   -- section's last line 31 under the box at the end. The range is in plain numbers (the child's height less the
-  -- scroll's) and each step moves the child at its own scale: WoW Forever draws the quest text at about 1.2 times its
-  -- scroll's, and the check of 5 Dec 2026 21:39 found the room 690 from the scroll's scale, 793 needed.
+  -- scroll's). WoW Forever draws the quest text at about 1.2 times its scroll's (the check of 5 Dec 2026 21:39), and
+  -- with what is left on the screen turned into the text's own units its last line still stayed 16 under the box at
+  -- the end (the check of 8 Dec 2026 22:13): a step there moves the text at the scroll's scale. Turned at the smaller of
+  -- the two scales, the room reaches either way; where a step moves it at the larger, the end shows a little more
+  -- parchment under the section.
   local line = math.max(sb, rt or sb)
-  return child, sc:GetHeight() + sc:GetVerticalScroll() + (line - foot) / child:GetEffectiveScale() + QM.REACH_PAD, sc
+  local step = math.min(child:GetEffectiveScale(), sc:GetEffectiveScale())
+  return child, sc:GetHeight() + sc:GetVerticalScroll() + (line - foot) / step + QM.REACH_PAD, sc
 end
 -- The scroll child made that long (the game's height kept to go back to); back to the game's own height when the section
 -- goes (s nil or hidden), unless the game has set one since. shortcut: sizes a frame of the game's (not protected, and
@@ -513,7 +526,7 @@ end
 function QM:ShowCrest()
   local b = self:Crest()
   if not b then return end
-  local f = on() and not ns.Settings:InGame("questlog") and ns.Fellowship:Current()
+  local f = on() and not ns.Settings:InGame("maptabs") and ns.Fellowship:Home()
   b:SetShown(f and true or false)
   if not f then return end
   b.crest:Set(f.color, f.emblem)
@@ -552,7 +565,7 @@ function QM:PlaceFaces()
   -- takes it back when the book closes (Unwatch fires SPOTS).
   if #who > 0 and not ns.Window:IsOpen() then ns.Spots:Watch(map, who, "worldmap")
   elseif #who == 0 then ns.Spots:Unwatch("worldmap") end
-  local f, n, z = ns.Fellowship:Current(), 0, map and MM.Zoom() or 1
+  local f, n, z = ns.Fellowship:Home(), 0, map and MM.Zoom() or 1
   for _, name in ipairs(f and who or {}) do
     local sx, sy = ns.Spots:Spot(name, map)
     local b = sx and (self.pins[n + 1] or (not InCombatLockdown() and self:Pin(c)))
@@ -600,7 +613,7 @@ local function hook()
     WorldMapFrame:HookScript("OnHide", function() QM:HideQuest() end)
     pcall(hooksecurefunc, WorldMapFrame, "OnMapChanged", function() QM:PlaceFaces() end)
     -- (Overlord may show its button in its own OnShow, after ours: placed again once every OnShow has run.)
-    WorldMapFrame:HookScript("OnShow", function() QM:ShowCrest(); C_Timer.After(0, function() QM:ShowCrest() end) end)
+    WorldMapFrame:HookScript("OnShow", function() QM:ShowCrest(); ns.After(0, function() QM:ShowCrest() end) end)
   end
   QM:ShowCrest()
 end

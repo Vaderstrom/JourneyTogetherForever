@@ -23,6 +23,7 @@ Built for **WoW Forever**. Every feature, with pictures, is on the
   or below its **cap** until the chapter is done.
 - **No bookkeeping**: levels, clears from boss kills, quests and attunements are picked up as you play.
 - When the chapter's dungeons are cleared, the next chapter opens for the whole fellowship.
+- Or play at **your own pace**: each Adventurer moves through the chapters alone, and levels hold nobody.
 
 More on the wiki: [how it works](https://github.com/Vaderstrom/JourneyTogetherForever/wiki#how-it-works).
 
@@ -30,8 +31,8 @@ More on the wiki: [how it works](https://github.com/Vaderstrom/JourneyTogetherFo
 ### Play together
 The Overview tells you what to do now. Every dungeon has a page with its story, its bosses, the run (its quests and
 the way there, stop by stop) and who in the fellowship is ready. Quests you share, with everyone's progress,
-attunements, Gatherings and raids are in the book too, and an Adventurer who falls behind catches up chapter by
-chapter.
+attunements, Gatherings and raids are in the book too. An Adventurer who falls behind catches up chapter by
+chapter, and after a week the others can vote to go on without them.
 
 ![The Dungeons page: every dungeon of the journey, chapter by chapter](.github/screenshots/dungeons.jpg)
 

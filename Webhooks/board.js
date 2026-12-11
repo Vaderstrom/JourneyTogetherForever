@@ -143,7 +143,7 @@
     let firstSmall = true;
     shown.forEach((h) => {
       const small = h.group === 'catching' || h.group === 'friend' || h.group === 'away' || h.group === 'fallen';
-      const r = heroRow(h, b.chapter, small);
+      const r = heroRow(h, b.ownPace ? null : b.chapter, small); // (Own pace: no floor or cap for the bar)
       if (small && firstSmall) { r.classList.add('first-small'); firstSmall = false; }
       add(s, r);
     });

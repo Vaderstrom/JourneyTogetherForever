@@ -153,6 +153,11 @@ function D:Intercept(target, tag, data)
   if data.fid == self.WATCH_ID and (tag == "WATCHQ" or tag == "WATCHG") then
     self:Later(0.3, function() self:WatchAnswer(target, tag) end)
   end
+  -- (The pretend fellowship that invites you as a Friend, /jtf debug friendof invite: its copy with you in it.)
+  if tag == "ACC" and data.fid == self.FRIEND_ID then
+    local f = self:FriendFellowship()
+    self:Later(0.5, function() ns.Comm:Inject(target, "SNAP", { f = f }) end)
+  end
   if target == ns.FullName(self.TEST_LEADER) and tag == "ACC" and data.fid == self.TEST_ID then
     local f = self:TestFellowship(data.role)
     self:Later(0.5, function() ns.Comm:Inject(target, "SNAP", { f = f }) end)
@@ -197,6 +202,19 @@ function D:Hero(name, what, arg)
     local value = f.rules.minHeroes > 2 and f.rules.minHeroes - 1 or 4
     ns.Comm:Inject(full, "OP", { fid = f.id, v = f.v + 1, op = { k = "vote", a = "propose", id = full .. "-minHeroes-" .. time(),
       key = "minHeroes", value = value }, t = time() })
+  elseif what == "held" then
+    -- The pretend Hero holds the chapter, below its floor with you and the others at it, and has for 8 days as this
+    -- addon saw it (U376: Go on without them). /jtf debug level off gives you your own level back.
+    local J, ch = ns.Journey, ns.Journey:Current(f)
+    if not ch then return end
+    local fl = J:FloorLevel(f, ch)
+    self:Command("level " .. fl)
+    for who in pairs(f.members) do
+      if who ~= ns.Me() and not J:Uncounted(f, who) then self:Hero(ns.Short(who), "level", who == full and math.max(1, fl - 2) or fl) end
+    end
+    ns.Votes:Held(f)
+    local h = ns.char.held
+    if h and h.at[full] then h.at[full] = time() - 8 * 86400 end
   elseif what == "vote" then
     -- The pretend Hero votes on the first open vote: /jtf debug hero <Name> vote yes|no
     local v = ns.Votes:List(f)[1]
@@ -297,7 +315,7 @@ function D:HeroMore(f, full, what, arg)
   elseif what == "kill" then
     -- Their client reports a boss kill in your group's dungeon: /jtf debug hero <Name> kill <key>
     local key = (arg or ""):lower()
-    if not ns.Endgame:Tracked(f, key) then ns:Debug(L.DEV_NO_DUNGEON:format(key, "")) return true end
+    if not ns.Endgame:Tracked(f, key, full) then ns:Debug(L.DEV_NO_DUNGEON:format(key, "")) return true end
     -- The first needed boss; a dungeon without boss data learns one by name, as from a real kill.
     local b = ns.Clears:Needed(f, key)[1] or ("n" .. L.DEV_BOSS)
     local names = { full }
@@ -660,6 +678,48 @@ function D:Watch(what)
   ns:Debug(L.DEV_WATCH:format(self.WATCH_ALT, self.watchLevel))
 end
 
+-- /jtf debug friendof [invite|off] (U378): you are also a Friend of "Altara's Band", a pretend fellowship of Altara,
+-- Brannic and Elyra, while you stay in your own (My fellowships on the book's banner). "invite": Altara invites you as
+-- a Friend instead, through the real invite and its toast. "off": you leave it and it is forgotten. Never saved.
+D.FRIEND_ID, D.FRIEND_LEADER = "dev-friend-fellowship", "Altara"
+function D:FriendFellowship()
+  local now, lead = time(), fake(self.FRIEND_LEADER)
+  local f = {
+    id = self.FRIEND_ID, v = 3, name = L.DEV_WATCH_FELLOWSHIP, faction = (UnitFactionGroup("player")), color = "2E6A8A",
+    emblem = "Her_Eagle", leader = lead, officers = {}, invites = {}, rules = ns.Rules.New(), journey = ns.BuildJourney("forever"),
+    chronicle = {}, members = { [lead] = { role = "Tank", class = "WARRIOR", level = 22, joined = now - 86400 } }, updated = now,
+  }
+  for _, h in ipairs(self.WATCH_HEROES) do f.members[fake(h[1])] = { role = h[2], class = h[3], level = 22, joined = now - 86400 } end
+  local info = ns.Fellowship:MyInfo()
+  f.members[ns.Self()] = { role = "DPS", class = info.class, level = info.level, joined = now, friend = true }
+  table.insert(f.chronicle, { text = L.CHR_FOUNDED:format(f.name, self.FRIEND_LEADER), time = now - 86400, k = "founded" })
+  return ns.Fellowship:Sanitize(f) or f
+end
+function D:FriendOf(what)
+  local F = ns.Fellowship
+  if what == "off" then
+    F:EndVisit()
+    if ns.char.friendOf == self.FRIEND_ID then ns.char.friendOf = nil end
+    ns.db.fellowships[self.FRIEND_ID] = nil
+    ns.char.invites[self.FRIEND_ID] = nil
+    F:Changed()
+    ns:Debug(L.DEV_FRIENDOF_OFF)
+    return
+  end
+  if not F:InHome() then ns:Debug(L.DEV_FRIENDOF_NONE) return end
+  if what == "invite" then
+    local lead = fake(self.FRIEND_LEADER)
+    ns.db.fellowships[self.FRIEND_ID] = nil
+    ns.Comm:Inject(lead, "INV", { fid = self.FRIEND_ID, name = L.DEV_WATCH_FELLOWSHIP, leader = lead, color = "2E6A8A",
+      emblem = "Her_Eagle", heroes = 3, friend = true, faction = (UnitFactionGroup("player")) })
+    return
+  end
+  ns.db.fellowships[self.FRIEND_ID] = self:FriendFellowship()
+  ns.char.friendOf = self.FRIEND_ID
+  F:Changed()
+  ns:Debug(L.DEV_FRIENDOF:format(L.DEV_WATCH_FELLOWSHIP))
+end
+
 -- A pretend Companion of the watched fellowship answers: "I can" (WATCHA), then the levels (WATCHS).
 function D:WatchAnswer(from, tag)
   local f = ns.db.fellowships[self.WATCH_ID]
@@ -695,14 +755,14 @@ function D:Group(name)
 end
 
 -- /jtf debug kill <dungeon or raid key> [n]: as if the needed bosses of that dungeon (all, or the first n not yet
--- killed by you) died with your group. Raids once the Endgame is open.
+-- killed by you) died with your group. Raids once open for you (U373).
 function D:Kill(key, count)
   local f = ns.Fellowship:Current()
   if not f then ns:Debug(L.DEV_NO_FELLOWSHIP) return end
-  if not ns.Endgame:Tracked(f, key) then
+  if not ns.Endgame:Tracked(f, key, ns.Me()) then
     local keys = {}
     for k in pairs(f.journey.place) do keys[#keys + 1] = k end
-    if ns.Endgame:Open(f) then for _, r in ipairs(ns.RAIDS) do keys[#keys + 1] = r[1] end end
+    for _, r in ipairs(ns.RAIDS) do if ns.Endgame:OpenFor(f, r[1], ns.Me()) then keys[#keys + 1] = r[1] end end
     table.sort(keys)
     ns:Debug(L.DEV_NO_DUNGEON:format(key, table.concat(keys, ", ")))
     return
@@ -902,6 +962,8 @@ function D:Command(msg)
   elseif cmd == "watch" then
     self:Watch(a:lower())
     return
+  elseif cmd == "friendof" then
+    self:FriendOf(a:lower())
   else
     D:Help()
     return
@@ -911,3 +973,5 @@ end
 
 -- A pretend alt left behind (/jtf debug watch, then a reload) is never kept.
 ns:On("LOGIN", function() if ns.db and ns.db.fellowships[D.WATCH_ID] then D:WatchForget() end end)
+-- (And the pretend fellowship you were a Friend of, /jtf debug friendof.)
+ns:On("LOGIN", function() if ns.db and (ns.db.fellowships[D.FRIEND_ID] or ns.char.friendOf == D.FRIEND_ID) then D:FriendOf("off") end end)

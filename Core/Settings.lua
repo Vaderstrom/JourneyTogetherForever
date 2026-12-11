@@ -37,10 +37,13 @@ S.DEFAULTS = {
   keyPage = "chapter", -- the page the key binding opens (U107)
   dungeonsShow = "all", -- the Dungeons page: every dungeon, or only those open to the fellowship ("open", U164)
   raidsShow = "open", -- Raids in the sidebar once the journey is complete, or from the start ("all", U165)
-  -- Where Journey Together lives (U277, SPEC §10.1): "book" (Its own book, the default) or "game" (Part of the game),
-  -- and under Part of the game each game place on or off (S.GAME_PLACES).
+  -- What Journey Together adds to the game's windows, part by part (U377, the owner, 7 Dec 2026: "parts, not a mode"):
+  -- gameParts, each part on or off (S.GAME_GROUPS; all off, the book alone, for a new player). lives ("game" while any
+  -- part is on) and gamePlaces (a window "on" while any of its parts is) are written with them, for an older version.
   lives = "book",
   gamePlaces = { questlog = true, social = true, professions = true, popups = true, menus = true, esc = true },
+  gameParts = { maptabs = false, flags = false, social = false, crafting = false, recipe = false, banners = false,
+    calendar = false, menus = false, tooltip = false, esc = false, gamesettings = false },
   trackerDock = false, -- under the game's quest tracker, as one more section of it (off: its own panel, the default
   -- since the owner's word of 8 Nov 2026; the setup guide offers both)
   trackerLines = { status = true, you = true, bar = true, next = true, clears = true, run = true, quests = true,
@@ -67,7 +70,7 @@ end
 
 -- Kept per character (SPEC §4.12): the book's size and full screen, the tracker under the game's quest tracker, and
 -- Where it lives with its ticks (asked once per character, §10.1). The rest is the account's.
-S.CHAR = { size = true, fullscreen = true, trackerDock = true, lives = true, gamePlaces = true }
+S.CHAR = { size = true, fullscreen = true, trackerDock = true, lives = true, gamePlaces = true, gameParts = true }
 
 -- Fills in missing settings, so saved data from older versions keeps working. At the first login after U301 the
 -- character's settings become the account's (its own copy stays, for an older version of the addon).
@@ -93,6 +96,17 @@ function S:Init(char, db)
   -- A new player starts with Book, nothing to offer; nor one who already picked it (the review of 28 Nov 2026).
   if acc.bookOffer == nil then
     if before and acc.window ~= "book" then acc.window, acc.bookOffer = "book", "due" else acc.bookOffer = "seen" end
+  end
+  -- The parts (U377): at the first login after, each part as its window's tick was, all off with Its own book; again
+  -- where an older version picked Part of the game since (this version never saves "game" with every part off).
+  local anyPart = false
+  for _, on in pairs(type(own.gameParts) == "table" and own.gameParts or {}) do anyPart = anyPart or on == true end
+  if type(own.gameParts) ~= "table" or (own.lives == "game" and not anyPart) then
+    local places, game = type(own.gamePlaces) == "table" and own.gamePlaces or {}, own.lives == "game"
+    own.gameParts = {}
+    for _, g in ipairs(self.GAME_GROUPS) do
+      for _, k in ipairs(g.parts or {}) do own.gameParts[k] = game and places[g.key] ~= false end
+    end
   end
   -- The tracker's quests line became On your quest here (U372, on by default; it was a count, off by default): on once.
   if acc.nearLine == nil then
@@ -124,31 +138,95 @@ function S:Set(key, value)
   ns:Fire("SETTING", key, value)
 end
 
--- The game places of Part of the game (SPEC §10.1), in Settings' order: the map window's tabs and the quest list's foot
--- (§10.4, "questlog"), the Social window's Fellowship tab (§10.5), the Professions window (§10.6), popups and the
--- calendar (§10.7), menus and tooltips (§10.8), the Esc menu and the game's Settings (§10.9).
-S.GAME_PLACES = { "questlog", "social", "professions", "popups", "menus", "esc" }
+-- What Journey Together adds to the game's windows (SPEC §10.1), in Settings' order, each window with its parts: the
+-- map window's tabs and the dungeons' flags on its map (§10.4); the quest log's marks, the book's too (the questLog
+-- setting: the two choices leave it as it is, U268); the Social window's Adventurers tab (§10.5); the Professions
+-- window's Crafting tab and the recipe's part (§10.6); the banners and the calendar (§10.7); the menus and the tooltip's
+-- line (§10.8); the Esc menu's button and our page in the game's Settings (§10.9).
+S.GAME_GROUPS = {
+  { key = "questlog", parts = { "maptabs", "flags" } },
+  { key = "quests", setting = "questLog" },
+  { key = "social", parts = { "social" } },
+  { key = "professions", parts = { "crafting", "recipe" } },
+  { key = "popups", parts = { "banners", "calendar" } },
+  { key = "menus", parts = { "menus", "tooltip" } },
+  { key = "esc", parts = { "esc", "gamesettings" } },
+}
+S.GAME_PLACES, S.GAME_PARTS, S.GROUP = {}, {}, {}
+for _, g in ipairs(S.GAME_GROUPS) do
+  S.GROUP[g.key] = g
+  if g.parts then
+    S.GAME_PLACES[#S.GAME_PLACES + 1] = g.key
+    for _, k in ipairs(g.parts) do S.GAME_PARTS[#S.GAME_PARTS + 1] = k end
+  end
+end
+local IS_PART = {}
+for _, k in ipairs(S.GAME_PARTS) do IS_PART[k] = true end
 
--- Part of the game, and (with a place) that place's tick on.
-function S:InGame(place)
-  if self.data.lives ~= "game" then return false end
-  return place == nil or self.data.gamePlaces[place] ~= false
+-- A part on (k a part's key); a window with any of its parts on (k a window's); with no key, any part on.
+function S:InGame(k)
+  local parts = self.data.gameParts
+  if k == nil then return self.data.lives == "game" end
+  if IS_PART[k] then return parts[k] == true end
+  for _, p in ipairs(self.GROUP[k] and self.GROUP[k].parts or {}) do if parts[p] then return true end end
+  return false
 end
 
--- The choice (asked once per character; Settings switches it): Part of the game turns every place on and docks the
--- tracker under the game's quest tracker; Its own book turns them off and leaves the tracker where it is.
+-- A window's tick: all its parts on (the quest log's: its setting).
+function S:GroupOn(key)
+  local g = self.GROUP[key]
+  if g.setting then return self.data[g.setting] ~= false end
+  for _, p in ipairs(g.parts) do if not self.data.gameParts[p] then return false end end
+  return true
+end
+
+-- "game" with every part on, "book" with none, else nil (some: neither choice is lit).
+function S:LivesPick()
+  local n = 0
+  for _, k in ipairs(self.GAME_PARTS) do if self.data.gameParts[k] then n = n + 1 end end
+  return n == #self.GAME_PARTS and "game" or (n == 0 and "book" or nil), n
+end
+
+-- The section's folded line: Book alone, All in the game's windows, or how many parts.
+function S:GameSum()
+  local pick, n = self:LivesPick()
+  if pick == "book" then return ns.L.LIVES_SUM_NONE elseif pick == "game" then return ns.L.LIVES_SUM_ALL end
+  return ns.L.LIVES_SUM_SOME:format(n, #self.GAME_PARTS)
+end
+
+-- After a change: lives and the windows' ticks as an older version reads them, and the news to redraw.
+local function changed(self)
+  -- (By the window's own parts: "menus" and "esc" are a part's key too, and InGame reads that part alone.)
+  for _, k in ipairs(self.GAME_PLACES) do
+    local on = false
+    for _, p in ipairs(self.GROUP[k].parts) do on = on or self.data.gameParts[p] == true end
+    self.data.gamePlaces[k] = on
+  end
+  self.data.lives = self:LivesPick() == "book" and "book" or "game"
+  if ns.char then ns.char.livesAsked = true end
+  ns:Fire("SETTING", "lives", self.data.lives)
+end
+
+-- The two choices (asked once per character; Settings has them too): with game UI integration ticks every part and
+-- docks the tracker under the game's quest tracker; the book alone unticks them and leaves the tracker where it is.
 function S:SetLives(v)
   local game = v == "game"
-  self.data.lives = game and "game" or "book"
-  for _, k in ipairs(self.GAME_PLACES) do self.data.gamePlaces[k] = game end
-  if ns.char then ns.char.livesAsked = true end
+  for _, k in ipairs(self.GAME_PARTS) do self.data.gameParts[k] = game end
   if game and not self.data.trackerDock then self:Set("trackerDock", true) end
-  ns:Fire("SETTING", "lives", self.data.lives)
+  changed(self)
 end
 
+function S:SetGamePart(key, on)
+  self.data.gameParts[key] = on and true or false
+  changed(self)
+end
+
+-- A window's tick: all its parts (the quest log's: its setting).
 function S:SetGamePlace(key, on)
-  self.data.gamePlaces[key] = on and true or false
-  ns:Fire("SETTING", "lives", self.data.lives)
+  local g = self.GROUP[key]
+  if g.setting then self:Set(g.setting, on and true or false) return end
+  for _, p in ipairs(g.parts) do self.data.gameParts[p] = on and true or false end
+  changed(self)
 end
 
 function S:ToastOn(kind) return self.data.toasts[kind] ~= false end

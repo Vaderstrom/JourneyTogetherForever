@@ -349,6 +349,20 @@ local function buildHeader(f)
   h.chip:SetHeight(20)
   h.chip.text = UI.Text(h.chip, 12, "chipText", "body", "CENTER")
   h.chip.text:SetPoint("CENTER")
+  -- My fellowships (U378, SPEC §1.2): a small arrow by the name once you are a Friend of another fellowship; the game's
+  -- own menu turns the book to either (W:MineItems).
+  h.mine = CreateFrame("Button", nil, h)
+  h.mine:SetSize(W.MINE_W, W.MINE_W)
+  local arrow = h.mine:CreateTexture(nil, "OVERLAY")
+  arrow:SetSize(16, 16); arrow:SetPoint("CENTER")
+  -- (A client without the chat's arrow: the spellbook's next page, which points the same way.)
+  if not arrow:SetTexture("Interface\\ChatFrame\\ChatFrameExpandArrow") then arrow:SetTexture("Interface\\Buttons\\UI-SpellbookIcon-NextPage-Up") end
+  arrow:SetRotation(-math.pi / 2)
+  local lit = h.mine:CreateTexture(nil, "HIGHLIGHT")
+  lit:SetAllPoints(); lit:SetColorTexture(1, 0.9, 0.6, 0.15)
+  h.mine:SetScript("OnClick", function(b) ns.GameWays:Menu(b, W:MineItems(), L.FRIENDOF_MENU) end)
+  UI.Tooltip(h.mine, function() return L.FRIENDOF_MENU end)
+  h.mine:Hide()
 
   -- Buttons on the right: Your characters, Inbox, Settings, Close.
   -- Close: the game's own close button (the red cross every window has), in the window's top-right corner over the
@@ -673,6 +687,32 @@ end
 -- page laid on the box itself, the letters). band.ground is its place, band.tip its notches' depth (words and buttons
 -- keep inside them). :Paint() takes the colour again (at each showing).
 W.BAND_H, W.BAND_RED, W.BAND_IN, W.BAND_DYE = 40, "A52A1E", 10, 0.6
+-- My fellowships (U378): its arrow by the banner's name, while you are a Friend of another fellowship (not while
+-- following an alt or in the walkthrough's sample). Placed after the name's text.
+W.MINE_W, W.FRIEND_LIGHT = 22, "5CC8B8"
+function W:ShowsMine()
+  local WT = ns.Watch
+  return ns.Fellowship:FriendOf() ~= nil and not (WT and WT.active and not WT.friend)
+end
+function W:PlaceMine(on)
+  local h = self.frame.header
+  h.mine:SetShown(on)
+  if not on then return end
+  h.mine:ClearAllPoints()
+  h.mine:SetPoint("LEFT", h.name, "LEFT", math.ceil(math.min(h.name:GetWidth(), h.name:GetUnboundedStringWidth())) + 4, 0)
+end
+-- The menu's two rows, the one the book shows ticked: your own (Adventurer) and the other (Friend of the fellowship).
+function W:MineItems()
+  local F, WT = ns.Fellowship, ns.Watch
+  local home, b = F:Home(), F:FriendOf()
+  if not (home and b) then return {} end
+  local visiting = WT.active and WT.friend or false
+  return {
+    { ("%s  |cff9d9d9d%s|r"):format(home.name, home.leader == ns.Me() and L.RANK_LEADER or L.FRIENDOF_ADVENTURER), function() if WT.active and WT.friend then WT:Close() end end, nil, not visiting },
+    { ("%s  |cff%s%s|r"):format(b.name, W.FRIEND_LIGHT, L.FRIENDOF_FRIEND), function() WT:OpenFriend() end, nil, visiting },
+  }
+end
+
 -- The fellowship the book shows: the one viewed (another character's, Fellowship/Watch.lua; the walkthrough's sample),
 -- else yours. The boxes' band and crest are painted as they show, outside a page's drawing, where F:Current is yours
 -- (the review of d4ffbab: an alt viewing its main's fellowship got the book's red and no crest).
@@ -1352,6 +1392,8 @@ function W:Refit(holder)
 end
 -- The page alone (its header, sidebar and art stay in the book's window).
 function W:DrawHosted()
+  -- (The game's windows show your own fellowship: U378, ns.InScope.)
+  if ns.char.friendOf and ns.scope ~= "home" then return ns.InScope("home", self.DrawHosted, self) end
   local ctx, page = Pages:Context(), self.page
   if self.current and self.current ~= page then self:LeavePage(self.current) end
   self.current = page
@@ -1545,9 +1587,11 @@ function W:RefreshHeader(ctx)
   if ctx.inFellow then h.crest:Set(ctx.color, ctx.emblem) end
   h.name:ClearAllPoints()
   if ctx.inFellow then h.name:SetPoint("LEFT", h.crest, "RIGHT", W.CrestGap(ctx), 0) else h.name:SetPoint("TOPLEFT", h, "TOPLEFT", 98 + dx, -20) end
+  local mine = W:ShowsMine()
   h.name:SetWidth(520)
   h.name:SetText(name)
-  W.FitName(h.name, 520)
+  W.FitName(h.name, mine and 520 - W.MINE_W - 6 or 520)
+  W:PlaceMine(mine)
   h.chip.text:SetText(chip)
   h.chip:SetWidth(h.chip.text:GetStringWidth() + 20)
   h.chip:Show() -- (Book hides it outside a fellowship: B:RefreshHead, after this)
@@ -1769,6 +1813,9 @@ end
 function W:IsFlat() return self.frame ~= nil and self.frame.book.flat == true end
 
 function W:Refresh()
+  -- The book shows the fellowship it is turned to, whoever asks it to draw (U378: F:Current outside any scope; your
+  -- own, or the one you are a Friend of while My fellowships picked it).
+  if ns.char.friendOf and ns.scope ~= nil and not self.hosted then return ns.InScope(nil, self.Refresh, self) end
   self.drawn = (self.drawn or 0) + 1 -- (T:Click: did a toast's page draw?)
   if self.hosted then return self:DrawHosted() end
   if not self:IsOpen() then return end
@@ -1838,14 +1885,21 @@ function W:RefreshWatchBar()
     -- Pointing at the words: how fresh, always (also where the line has no room for it), and what you may do here.
     bar.hit = CreateFrame("Frame", nil, bar)
     bar.hit:EnableMouse(true)
-    UI.Tooltip(bar.hit, function() return bar.tip and bar.tip .. "\n" .. bar.can end)
+    UI.Tooltip(bar.hit, function() return bar.tip and (bar.tip .. "\n" .. bar.can) or bar.can end)
     self.watchBar = bar
   end
   bar:SetShown(on)
   -- (Book: the cover itself turns silver-blue instead, B.Leather; the band over the header "looks like shit".)
   h.watchVeil:SetShown(on and not ns.Book:On())
   if ns.Book:On() and bar.wasOn ~= on then bar.wasOn = on; Theme:Apply() end
-  if on then
+  if on and WT.friend then
+    -- A fellowship you are a Friend of (U378, My fellowships): yours, live, so no freshness.
+    local home = ns.Fellowship:Home()
+    bar.title:SetText(L.FRIENDOF_TITLE)
+    bar.tip, bar.can = nil, L.FRIENDOF_RIBBON_TIP:format(WT:Fellowship().name, home and home.name or "")
+    bar.line:SetText("")
+    bar.back.text:SetText(L.WATCH_BACK .. " ›")
+  elseif on then
     local f = WT:Fellowship()
     bar.title:SetText(L.WATCH_TITLE:format(ns.Short(WT.as)))
     bar.tip = WT:Freshness(f)
@@ -1912,6 +1966,7 @@ end
 function W:Draw()
   local ctx = Pages:Context()
   local page = Pages:Resolve(self.page, self.startView, ctx)
+  if page ~= self.page then self.tab = nil end -- ("raids#ony" shown as another page: its tab is not for that one)
   local turned = self.current ~= page
   if self.current and turned then self:LeavePage(self.current) end
   self.current = page
@@ -1958,7 +2013,7 @@ function W:RefreshSoon(what)
   local def = what and ns.Pages:Get(self.current)
   if def and not (def.news and def.news[what]) then return end
   self.soon = true
-  C_Timer.After(self.SOON, function() self.soon = nil; self:Refresh() end)
+  ns.After(self.SOON, function() self.soon = nil; self:Refresh() end)
 end
 
 ---------------------------------------------------------------------------

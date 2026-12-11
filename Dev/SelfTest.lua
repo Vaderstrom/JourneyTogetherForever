@@ -2251,6 +2251,106 @@ step("group photo: everyone together on the whole screen", function(c)
   c:That(ns.char.photoZoom == nil, "the camera goes back as far as it was")
 end)
 
+-- U342: the Scene in the bar, Change...'s side panel and its five tabs, the frames, the new poses (what your model
+-- lacks is said), Weapons drawn, Back in a row, your pet and your last ride. Your remembered choices come back after.
+step("group photo: scenes, the side panel, frames, more poses, your pet and your ride (U342)", function(c)
+  local PH = ns.Photo
+  local kept, fields = ns.db.photo, {}
+  for k in pairs(PH.KEEP) do fields[k] = PH[k] end
+  c.undo = function()
+    if PH:IsOpen() then PH:Close() end
+    for k, v in pairs(fields) do PH[k] = v end
+    ns.db.photo = kept
+  end
+  if InCombatLockdown() or not cur() then return c:That(true, "in a fight, or no fellowship: no photo") end
+  for k, v in pairs(PH.KEEP) do PH[k] = v end
+  c:That(PH:Open({ standIns = true }), "opens")
+  local fr = PH.frame
+  -- The bar on one line, or its ticks on a second line on a narrow screen: never under Look around.
+  if inGame() then
+    c:That(fr.mountsText:GetRight() <= fr.look:GetLeft(), ("the bar's ticks end before Look around (%d wide, %d high bar)")
+      :format(UIParent:GetWidth(), fr.bar:GetHeight()))
+  end
+  local seen = {}
+  for _ = 1, #PH.SCENES do PH:StepScene(1); seen[#seen + 1] = L["PHOTO_SCENE_" .. PH:Scene():upper()] end
+  c:That(true, "the scenes here: " .. table.concat(seen, ", "))
+  for set, file in pairs(PH.SETS) do c:That(PH.setOk[set], file .. ": the painted set's picture is in Media") end
+  PH:SetScene("camp")
+  c:That(PH.light == "fire" and fr.bg:IsShown(), "Camp at night: the painted camp behind, the campfire's glow")
+  c:Has(fr.scenes.value:GetText(), L.PHOTO_SCENE_CAMP, "the bar names the scene")
+  -- Change...: the side panel, a tab for each part, its rows inside it.
+  PH:Panel(true)
+  c:That(fr.panel:IsShown() and #fr.panel.tabs == 5, "Change: the side panel with five tabs")
+  for _, tab in ipairs(PH.TABS) do
+    PH.tab = tab
+    PH:PanelRefresh()
+    local n, last = 0, nil
+    for _, r in ipairs(fr.panel.rows) do if r:IsShown() then n, last = n + 1, r end end
+    c:That(n > 0, ("%s: %d rows"):format(tab, n))
+    if inGame() and last then c:That(last:GetBottom() >= fr.panel:GetBottom() - 1, tab .. ": its rows inside the panel") end
+  end
+  -- The frames: each picked shows; the gold one only where the game has its edge.
+  for _, k in ipairs(PH.FRAMES) do
+    PH:Pick("frame", k)
+    local want = (k ~= "gold" or PH.goldOk) and k or (ns.Book:On() and "chronicle" or "none")
+    c:Eq(PH:FrameNow(), want, "frame: " .. k)
+    c:Eq(fr.mount:IsShown(), want ~= "none", "frame: " .. k .. ", the border")
+  end
+  c:That(true, PH.goldOk and "the game's gold frame is there" or "no gold dialog edge in this client: left out")
+  PH:Pick("light", "dusk")
+  c:Eq(PH:Scene(), "own", "a mix that is no scene: your own")
+  c:Has(fr.scenes.value:GetText(), L.PHOTO_SCENE_OWN, "Scene: Your own")
+  -- The poses: which your model lacks (left out of its steps).
+  local a, lacks = PH.cast[1].actor, {}
+  for _, p in ipairs(PH.POSES) do
+    if a.HasAnimation and not a:HasAnimation(p[2]) then lacks[#lacks + 1] = L[p[1]] end
+  end
+  c:That(true, a.HasAnimation and ("your model lacks: " .. (#lacks > 0 and table.concat(lacks, ", ") or "none"))
+    or "this client cannot say which poses an actor has: every pose offered")
+  PH:StepPose(13, 1)
+  c:That(true, "the first one: " .. PH:PoseName(1))
+  PH:SetWeapons(true)
+  c:That(PH.weapons and (a.GetSheathed and a:GetSheathed()) ~= true, "weapons drawn")
+  PH:SetWeapons(false)
+  -- Move people, then Back in a row.
+  local me = PH.cast[1]
+  local y0 = me.y
+  me.y = y0 + 1
+  PH.moved = true -- (as a drag does)
+  PH:Place(me)
+  PH.measured = false
+  PH:Spread()
+  c:That(me.y == y0 + 1, "spaced again (a ride, Mounts): who was moved stays where they were put")
+  PH:InARow()
+  -- (Where the row puts the first one now, not where they first stood: spaced again, the models were measured after a
+  -- pose and weapons, so the gap was another, and the check of 8 Dec 2026 failed with the row right.)
+  local row = PH.Places(#PH.cast, PH.ROW, PH.gap or PH.GAP, PH.BACK)[1]
+  c:That(me.x == row.x and me.y == row.y and me.y ~= y0 + 1 and not PH.moved, "back in a row")
+  -- Your pet and your last ride, where you have them.
+  PH:SetPets(true)
+  PH:SetMounts(true)
+  for _, x in ipairs(PH.cast) do if x.name == ns.Me() then me = x end end
+  c:That(true, me.pet and ("your pet beside you, drawn from " .. (me.petFrom == "stable" and "the Stable" or "its model"))
+    or "no pet out (a hunter's or warlock's pet shows)")
+  -- Drawn by its display, not its unit (a white bear in the check of 11 Dec 2026). Both ways told, for others' pets.
+  if UnitExists("pet") then
+    c:That(me.pet ~= nil, "your pet is in the photo")
+    local m = PH.petProbe
+    local model = m and m.GetDisplayInfo and (m:SetUnit("pet") or m:GetDisplayInfo())
+    c:That(true, ("your pet's display: the Stable's %s, its model's %s"):format(tostring((PH:PetDisplay("pet"))),
+      tostring(ns.Plain(model))))
+  end
+  c:That(true, ns.char.ride and (me.mount and "you on your last ride" or "your last ride could not be drawn")
+    or "no ride known yet: mount once")
+  c:That(not me.mount or me.actor.riding, "riding: on the mount")
+  local share = ns.Settings:Get("shareGear")
+  ns.Settings:Set("shareGear", false)
+  c:That(PH:RideToShare() == nil, "Share my gear off: your ride is not sent for the others' photos")
+  ns.Settings:Set("shareGear", share)
+  PH:SetMounts(false)
+  c:That(not me.mount and not me.actor.riding, "Mounts off: standing again")
+end)
+
 -- A pose that plays once: the chosen one stood under Salute in two checks of 30 Oct 2026, and the game takes no
 -- handler for an animation's end. The photo starts it again every PH.AGAIN seconds: over five seconds, at least once.
 local PH_WAIT = 5
@@ -2526,6 +2626,65 @@ step("attunements: each step a box joined to the next by a line; done in green, 
   pf.tabs.buttons[1]:Click()
 end)
 
+-- U374 (the owner's grilling of 6 Dec 2026): each attunement and key on the page of the raid or dungeon it is for, first
+-- on its Quests tab; a raid's page has The raid and Quests; Track pins an attunement's next step first on the tracker.
+step("attunements: on their raid's or dungeon's page, raids with a Quests tab, Track first on the tracker (U374)", function(c)
+  local f, QL, W, DP, T = cur(), ns.QuestLists, ns.Window, ns.DungeonPage, ns.Together
+  local me, was, pinned = ns.Me(), QL.viewLevel, ns.char.trackAtt
+  QL.viewLevel = 60
+  for _, a in ipairs(QL:Attunements(f)) do
+    local place = QL.PlaceOf(a)
+    if ns.Dungeon(place) then
+      local found = false
+      for _, row in ipairs(QL:AttuneRows(f, place, me)) do found = found or row.att == a end
+      c:That(found, a.name .. ": on " .. ns.Dungeon(place)[2] .. "'s page")
+    end
+  end
+  local pf
+  for _, r in ipairs(ns.RAIDS) do
+    DP:Open(r[1])
+    pf = W.pageFrames.dungeon
+    c:That(pf.tabs:IsShown(), r[2] .. ": two tabs")
+    c:Eq(pf.tabs.buttons[1].text:GetText(), L.DG_TAB_RAID, r[2] .. ": The raid")
+    pf.tabs.buttons[2]:Click()
+    c:That(pf.quests.items[1] and pf.quests.items[1]:IsShown() or pf.none:IsShown(), r[2] .. ": its quests, or that none are known")
+  end
+  local e = QL:AttuneNext(f, me)[1]
+  if not e then
+    c:That(true, "no attunement with steps left to you: nothing to track")
+  else
+    DP:Open(e.place, e.id, e.k)
+    pf = W.pageFrames.dungeon
+    c:Eq(pf.tab, "quests", e.a.name .. ": its page opens at Quests")
+    c:Eq(pf.quests.items[1].id, e.id, "its row first")
+    c:That(pf.attHead:IsShown(), "under its heading")
+    c:That(pf.card.track:IsShown(), "Track on its card")
+    ns.char.trackAtt = nil
+    pf.card.track:Click()
+    c:Eq(ns.char.trackAtt, e.a.key, "tracked")
+    local first = T:ForJourney(f)[1]
+    c:Eq(first and first.id, e.id, "its next step first on the tracker: " .. tostring(first and first.text))
+    c:Eq(pf.card.track.text:GetText(), L.ATT_STOP_TRACK, "then Stop tracking")
+    pf.card.track:Click()
+    c:Eq(ns.char.trackAtt, nil, "untracked")
+    -- Another Adventurer's quests on the page (the review of 7 Dec 2026): no Track there, the tracker is yours.
+    local other
+    for _, n in ipairs(ns.Fellowship:Members(f)) do if n ~= me then other = other or n end end
+    if other then
+      pf.who = other; W:Refresh()
+      c:That(not pf.card.track:IsShown(), "no Track on " .. ns.Short(other) .. "'s quests")
+      pf.who = nil
+    end
+  end
+  -- A page asked with a tab that shows as another page drops the tab (the review of 7 Dec 2026: a raid's toast
+  -- before Raids is in the sidebar left "ony" for the Chronicle's filter).
+  W:Open("nosuchpage#ony")
+  c:Eq(W.tab, nil, "a page#tab shown as another page: its tab dropped")
+  ns.char.trackAtt = pinned
+  QL.viewLevel = was
+  W:ShowPage("overview")
+end)
+
 
 -- The Together tab (U263, U264, the owner's grilling of 19 Nov 2026): three sections, each by zone, the zone you are in
 -- first (You are here), then your continent's (Nearby); quests and chains as short rows with the faces of who has it.
@@ -2613,6 +2772,37 @@ step("quests: the quest's page, the answer first, the map, where everyone stands
     c:That(ns.Quests:MapPlan({ id = "q:0", name = "Selftest", zone = sub, have = {} }) ~= nil,
       "a quest under " .. sub .. ", where you are: the map you are on")
   end
+end)
+
+-- U343-U345: where to pick it up under the name with Set waypoint at its right, the map half as tall and a map every
+-- time, two tabs; The quest: the quest's text and rewards as the game's quest log gives them, its selection put back.
+step("quests: the quest's page, the pick-up line, the tabs and the quest's own text (U343-U345)", function(c)
+  local W = ns.Window
+  W:ShowPage("quests")
+  local pf = W.pageFrames.quests
+  local x = pf.item
+  if not x then return c:That(pf.none:IsShown(), "no quest shown: the page says so") end
+  c:That(pf.pickLine:IsShown() and (pf.pickLine.text:GetText() or "") ~= "", "the pick-up line: " .. tostring(pf.pickLine.text:GetText()))
+  c:Eq(pf.pickLine.way:GetPoint(1), "TOPRIGHT", "Set waypoint at its right")
+  local plan = ns.Quests:MapPlan(x)
+  c:That(true, "the map: " .. (plan and (tostring(plan.map) .. "  " .. (plan.note or "")) or "none (no art in this game)"))
+  if pf.map:IsShown() then
+    c:That(pf.map.h <= (pf.map.fullH or pf.map.h) / 2 + 1, "the map half as tall")
+    c:That(not pf.map.waypoint:IsShown(), "one Set waypoint: on the pick-up line")
+    if inGame() then c:That(pf.qtabs:GetBottom() >= pf.rscroll:GetBottom(), "the tabs in sight without scrolling") end
+  end
+  c:Eq(pf.qtab, (#x.others > 0 or #(x.joiners or {}) > 0) and "together" or "quest", "the tab it opens on")
+  local was = C_QuestLog.GetSelectedQuest and C_QuestLog.GetSelectedQuest()
+  click(pf.qtabs.buttons[2])
+  c:Eq(pf.qtab, "quest", "The quest")
+  local t = ns.Quests:Text(x)
+  c:Eq(pf.objHead:IsShown(), t.summary ~= nil or #t.objectives > 0, "Objectives: " .. tostring(t.summary))
+  c:Eq(pf.storyHead:IsShown(), t.story ~= nil, "Description where the game gives it")
+  c:Eq(pf.rwHead:IsShown(), #t.choose + #t.items > 0 or t.xp ~= nil or t.money ~= nil or #t.rep > 0,
+    ("Rewards: %d to choose, %d more, xp %s, money %s, %d reputation"):format(#t.choose, #t.items, tostring(t.xp), tostring(t.money), #t.rep))
+  c:Eq(C_QuestLog.GetSelectedQuest and C_QuestLog.GetSelectedQuest() or 0, was or 0, "the game's quest log keeps its own selection")
+  click(pf.qtabs.buttons[1])
+  c:That(not pf.objHead:IsShown(), "back on Together")
 end)
 
 -- U265: each addon shares what it has handed in, so They could join you never offers a quest someone has done.
@@ -2765,9 +2955,13 @@ step("dungeon quests: the Dungeon quests tab is their log, the chapter to finish
       c:That(0.2126 * r + 0.7152 * g + 0.0722 * b <= ns.Theme.ACCENT_INK + 0.02,
         "a dungeon's heading dark enough to read on the page (1.6 to 1 in the check of 18 Nov 2026)")
     end
-    hd:Click()
-    c:Eq(ns.Window.dungeon, key, "a dungeon's heading opens its Dungeon page")
-    ns.DungeonPage:Back()
+    -- (Under For later dungeons a heading folds its quests open instead, U293: First was empty in the check of
+    -- dquests alone on 11 Dec 2026.)
+    if not hd.early then
+      hd:Click()
+      c:Eq(ns.Window.dungeon, key, "a dungeon's heading opens its Dungeon page")
+      ns.DungeonPage:Back()
+    end
   end
   pf.tabs.buttons[1]:Click()
 end)
@@ -2895,7 +3089,7 @@ step("dungeon quests: the Overview's Your dungeon quests opens the log at the bo
   end
   local hd = p.parts[1].heads.items[1]
   if not (hd and hd:IsShown()) then hd = p.parts[2].heads.items[1] end
-  if hd and hd:IsShown() then
+  if hd and hd:IsShown() and not hd.early then -- (one under For later dungeons folds instead, U293)
     local key = hd.key
     click(hd)
     c:Eq(W.current, "dungeon", "a dungeon's heading opens its Dungeon page")
@@ -3868,7 +4062,7 @@ step("dungeon page: the story, the bosses with the kills, who cleared it, the fo
   if raid then
     ns.DungeonPage:Open(raid)
     c:Has(select(2, ns.DungeonPage.Titles(ns.Pages:Context())), L.DG_RAID_SUB:match("^[^%%]+"), "a raid's page says its size and level")
-    c:That(not pf.tabs:IsShown() and pf.tab == "dungeon", "a raid: no Quests tab, it has no quest list (U310)")
+    c:That(pf.tabs:IsShown() and pf.tab == "dungeon", "a raid: The raid and Quests, at The raid (U374)")
     c:That(not pf.way:IsShown(), "a raid: no entrance in our data, no Waypoint")
   end
 end)
@@ -6191,8 +6385,9 @@ local function gameOn(c, hold, lives)
   local was = gameHeld
   gameHeld = nil
   if not was then
-    was = { lives = S:Get("lives"), dock = S:Get("trackerDock"), asked = ns.char.livesAsked, places = {} }
+    was = { lives = S:Get("lives"), dock = S:Get("trackerDock"), asked = ns.char.livesAsked, places = {}, parts = {} }
     for _, k in ipairs(S.GAME_PLACES) do was.places[k] = S.data.gamePlaces[k] end
+    for _, k in ipairs(S.GAME_PARTS) do was.parts[k] = S.data.gameParts[k] end
   end
   if hold then gameHeld = was else
     local undo = c.undo
@@ -6200,6 +6395,7 @@ local function gameOn(c, hold, lives)
       if undo then undo() end
       S.data.lives = was.lives
       for _, k in ipairs(S.GAME_PLACES) do S.data.gamePlaces[k] = was.places[k] end
+      for _, k in ipairs(S.GAME_PARTS) do S.data.gameParts[k] = was.parts[k] end
       S:Set("trackerDock", was.dock)
       ns.char.livesAsked = was.asked
       ns:Fire("SETTING", "lives", S.data.lives)
@@ -6281,7 +6477,7 @@ step("game: Where it lives: Part of the game turns every place on and docks the 
   c:That(S:Get("trackerDock"), "the tracker stays where it is")
 end)
 
-step("game: the sheet asks where it lives, over the right page; a pick closes it (U277)", function(c)
+step("game: the sheet asks where it lives, over the right page; with game UI integration every part ticked and the sheet stays for them, Done closes it (U277, U377)", function(c)
   local W, LV, S = ns.Window, ns.Lives, ns.Settings
   gameOn(c) -- (for its undo: the choice as it was afterwards)
   S:SetLives("book")
@@ -6303,8 +6499,51 @@ step("game: the sheet asks where it lives, over the right page; a pick closes it
         "the long name whole on one line")
     end
   end
+  -- U377: every part under the first option's words, to untick; with game UI integration all ticked, the sheet stays.
+  c:That(p and p.parts and p.parts.groups.esc and p.parts.parts.tooltip and true, "every part on the sheet")
   click(p.choice.buttons[1])
-  c:That(not LV:Showing() and S:InGame(), "a pick closes it: Part of the game")
+  c:That(LV:Showing() and S:LivesPick() == "game" and p.parts.parts.tooltip:GetChecked(), "with game UI integration: every part ticked, the sheet stays")
+  p.parts.parts.tooltip:Click() -- (a tick: Click turns it, as a mouse click does)
+  c:That(not S:InGame("tooltip") and S:InGame("menus") and not p.choice.buttons[1].on, "a part unticked there: neither choice lit")
+  click(p.done)
+  c:That(not LV:Showing() and S:InGame() and not S:InGame("tooltip"), "Done: the parts as ticked")
+end)
+
+-- U377 (the owner, 7 Dec 2026: "parts, not a mode"): each part of the game's windows on its own, a window's tick for
+-- all its parts, the two choices every part or none; the quest log's marks left as they are; nothing greyed.
+step("game: what Journey Together adds to the game's windows, part by part: a window's tick for its parts, the two choices all or none, nothing greyed (U377)", function(c)
+  local S, W, OW = ns.Settings, ns.Window, ns.GameWindows
+  if InCombatLockdown() then return c:That(true, "in combat: nothing is shown or hidden now") end
+  gameOn(c)
+  local qlog = S:Get("questLog")
+  c:Eq(S:LivesPick(), "game", "with game UI integration: every part")
+  c:Eq(S:GameSum(), L.LIVES_SUM_ALL, "the section's line: all")
+  S:SetGamePart("tooltip", false)
+  c:That(S:InGame("menus") and not S:InGame("tooltip") and not S:GroupOn("menus"), "one part off: the window's other part stays, its tick not full")
+  c:That(S:LivesPick() == nil and S:Get("lives") == "game", "neither choice, still in the game's windows")
+  c:Eq(S:GameSum(), L.LIVES_SUM_SOME:format(#S.GAME_PARTS - 1, #S.GAME_PARTS), "how many parts")
+  S:SetGamePlace("professions", false)
+  c:That(not S:InGame("crafting") and not S:InGame("recipe"), "a window's tick: all its parts")
+  if OW.prof then OW:ShowProfTab(); c:That(not OW.prof.tabs.buttons[1]:IsShown(), "the Crafting tab goes with it") end
+  -- The map's tabs off, its flags on: the book's crest in the map's corner instead of the tabs.
+  S:SetGamePart("maptabs", false)
+  if OW.map then OW:ShowMapTabs(); c:That(not OW.map.tabs.buttons[1]:IsShown(), "the map's tabs off") end
+  c:That(S:InGame("flags"), "its dungeon flags still on")
+  -- Settings: In the game open first, the ticks as set, none faded.
+  W:Open("settings")
+  local pf = W.pageFrames.settings
+  c:That(pf and pf.parts and pf.parts.parts.menus:GetChecked() and not pf.parts.parts.tooltip:GetChecked(), "Settings: each part's tick as set")
+  local faded = 0
+  for _, b in pairs(pf.parts.groups) do if (b:GetEffectiveAlpha() or 1) < 0.99 then faded = faded + 1 end end
+  c:Eq(faded, 0, "no tick faded")
+  S:SetLives("book")
+  c:That(S:LivesPick() == "book" and not S:InGame() and S:GameSum() == L.LIVES_SUM_NONE, "the book alone: every part off")
+  c:Eq(S:Get("questLog"), qlog, "the quest log's marks left as they were")
+  S:SetGamePart("tooltip", true)
+  c:That(S:InGame() and S:InGame("tooltip") and not S:InGame("menus"), "one part alone, with nothing else: it works")
+  c:That(S.data.gamePlaces.menus == true, "an older version sees Menus and tooltips on with the tooltip's line alone")
+  if ns.Book and S:Get("window") == "book" then c:That(ns.Book:Joined(), "the book still folds into the tracker with one part alone") end
+  W:Close()
 end)
 
 local function gameWindows() return WorldMapFrame and ToggleQuestLog and not InCombatLockdown() end
@@ -6856,7 +7095,7 @@ end)
 -- The review of 24 Nov 2026 (SPEC §10.6): made too small for the page, the Professions window shows its rows (it
 -- opened the book); grown again, the page. Its size changed for real, so the game's own resize runs our hooks.
 -- U362 (the owner's picks of 28 Nov 2026: "List left, card right", "The game's look always").
-step("game: the Professions window's Crafting tab as its Recipes tab: the list, the picked row's card, at any size (U362)", function(c)
+step("game: the Professions window's Crafting tab as its Recipes tab: the list, the picked row's card, at any size (U362); always a way back", function(c)
   local OW, W = ns.GameWindows, ns.Window
   local prof = ns.Tour.CraftProf()
   if not prof or InCombatLockdown() then
@@ -6915,6 +7154,29 @@ step("game: the Professions window's Crafting tab as its Recipes tab: the list, 
     first.onClick()
     c:That(#(p.card.list.specs or {}) > 1, "a row picked: its card (" .. tostring(first.text) .. ")")
   end
+  -- The owner, 7 Dec 2026 ("you cannot go back"): a way back from our tab, whichever tabs the window shows. (Never a
+  -- click on the game's own: its tab functions write its fields.)
+  local shown, home = {}, w.tabs.byKey.recipes
+  for _, t in ipairs(OW.HostTabs(w.host)) do if t:IsShown() then shown[#shown + 1] = t end end
+  if #shown == 0 then
+    c:That(home:IsVisible(), "none of its own tabs: our Recipes tab before Crafting")
+    click(home)
+    c:That(not p:IsShown(), "Recipes takes the window back")
+    OW:ChooseProfessions()
+  else
+    local hooked, clickable = 0, 0
+    for _, t in ipairs(shown) do
+      if w.hooked[t] then hooked = hooked + 1 end
+      if not t.IsEnabled or t:IsEnabled() then clickable = clickable + 1 end
+    end
+    c:That(not home:IsShown(), ("its own tabs (%d): no Recipes tab of ours"):format(#shown))
+    c:Eq(hooked, #shown, "a click on each of its tabs takes the window back")
+    c:Eq(clickable, #shown, "each of them clickable while our page is up")
+  end
+  local ts = rawget(w.host, "TabSystem")
+  report().gamePaths.profTabs = #shown
+  report().gamePaths.profRedraw = (type(ts) == "table" and w.hooked[ts]) and "hooked" or "none"
+  c:That(true, ("its own tabs shown: %d; its tab system's redraw: %s"):format(#shown, report().gamePaths.profRedraw))
   p:ClearAllPoints(); p:SetPoint("TOPLEFT", w.host, "TOPLEFT", 3, -24); p:SetSize(500, 300)
   if inGame() then for _ = 1, 3 do c:Yield() end end
   c:That(not W.hosted and not W:IsOpen() and p.view.list.sf:IsShown(), "small: the same panes, the book not opened")
@@ -7220,7 +7482,7 @@ step("game: the game's Settings are the book's Settings page one to one, its but
   local GW, S, W = ns.GameWays, ns.Settings, ns.Window
   local keys = {}
   for _, d in ipairs(GW.SETTINGS) do if d[1] and not d.button then keys[d[1]] = true end end
-  for _, k in ipairs({ "lives", "theme", "sounds", "reduce", "chat", "warnCap", "warnPct", "picture", "minimap",
+  for _, k in ipairs({ "place:questlog", "part:tooltip", "theme", "sounds", "reduce", "chat", "warnCap", "warnPct", "picture", "minimap",
     "keyPage", "tracker", "trackerDock", "trackerHover", "trackerPeek", "trackerHideCombat", "trackerHideInstance", "questLog",
     "dungeonsShow", "raidsShow", "storyFrom", "sharePlay", "shareGear" }) do c:That(keys[k], "the game's Settings: " .. k) end
   c:That(not keys.fullscreen, "no Full screen setting: the header's button")
@@ -7328,6 +7590,112 @@ step("rule votes", function(c)
 end)
 
 shot("rules and votes")
+
+-- U376: Corwin has held the chapter for 8 days; Start a vote on the Rules page, two Yes, he is away until his next
+-- login, then back below the floor he catches up.
+-- The fellowship as it is, with votes of its own: a change tried on it leaves the real votes alone (Votes:Apply prunes).
+local function voteProbe(f) return setmetatable({ votes = {}, goon = {} }, { __index = f }) end
+
+step("go on without them: a vote after a week held, away by vote, back catching up", function(c)
+  local f, V, J = cur(), ns.Votes, ns.Journey
+  local corwin = full("Corwin")
+  local ch = J:Current(f)
+  if not ch or J:FloorLevel(f, ch) < 3 or not f.members[corwin] then return c:That(true, "no floor to fall below here, or no Corwin") end
+  local was = ns.Hero:Level(f, corwin)
+  dev("hero Corwin held")
+  local holds = false
+  for _, name in ipairs(V:Holders(f)) do holds = holds or name == corwin end
+  c:That(holds, "Corwin, below the floor, holds the chapter")
+  local can = V:CanGoOn(f)[1]
+  c:Eq(can and can.name, corwin, "after 8 days anyone may start the vote")
+  ns.Window:ShowPage("overview")
+  c:Has(ns.Window.pageFrames.overview.focus.why:GetText(), L.GOON_FOCUS:format("Corwin", can and can.days or 8), "Focus now: its one line")
+  ns.Window:ShowPage("rules")
+  local pf = ns.Window.pageFrames.rules
+  c:That(pf.goHead:IsShown() and pf.goRows.items[1] and pf.goRows.items[1]:IsShown(), "the Rules page: Go on without them, Start a vote")
+  if pf.goRows.items[1] then pf.goRows.items[1].btn:Click() end
+  c:That(V:OpenFor(f, nil, corwin) ~= nil, "the vote is open")
+  c:Eq(pf.vRows.items[1].text:GetText(), L.GOON_ASKS:format(ns.Short(ns.Me()), "Corwin", "Corwin"), "worded kindly")
+  dev("hero Elyra vote yes"); dev("hero Brannic vote yes")
+  c:Eq(f.members[corwin].away, "vote", "passed: Corwin is away")
+  c:That(not V:Apply(voteProbe(f), { k = "vote", a = "propose", id = "selftest-self", who = ns.Me() }, ns.Me(), time()),
+    "never a vote on yourself, from any addon")
+  c:Eq(ns.Hero:Status(f, corwin), L.STATUS_AWAY_VOTE, "his status says why")
+  -- His addon brings him back at his next login and, below the floor, he catches up.
+  ns.Comm:Inject(corwin, "OP", { fid = f.id, v = f.v + 1, op = { k = "vote", a = "back", c = true }, t = time() })
+  c:That(not f.members[corwin].away and f.members[corwin].catching, "back, catching up")
+  -- As before, for the steps after.
+  f.members[corwin].catching = nil
+  dev("level off"); dev(("hero Corwin level %d"):format(was))
+end)
+
+-- U375: Own pace waits for every counted Adventurer's addon; then each is in their own chapter, levels hold nobody, and
+-- back in a shared style everyone goes to the chapter of whoever is furthest behind. All put back after.
+step("own pace: waits for every addon, each in their own chapter, back to the furthest behind", function(c)
+  local f, J, R, W = cur(), ns.Journey, ns.Rules, ns.Window
+  if f.solo or f.leader ~= ns.Me() then return c:That(true, "not the Leader of a fellowship") end
+  local was, keep = {}, { reached = f.reached, reopenV = f.reopenV, ownDone = f.ownDone, from = {}, op = {} }
+  for k, v in pairs(f.rules) do was[k] = v end
+  for name, m in pairs(f.members) do keep.from[name] = m.from end
+  -- The pretend Adventurers' addons start older: none says it knows Own pace.
+  for _, name in ipairs(J:Counted(f)) do
+    local h = ns.Hero:Get(f, name)
+    if h and name ~= ns.Me() then keep.op[name], h.op = h.op or false, nil end
+  end
+  c.undo = function()
+    if f.rules.ownPace then ns.Fellowship:SetRules(was) end
+    f.reached, f.reopenV, f.ownDone = keep.reached, keep.reopenV, keep.ownDone
+    for name, m in pairs(f.members) do m.from = keep.from[name] end
+    for name, op in pairs(keep.op) do local h = ns.Hero:Get(f, name); if h then h.op = op or nil end end
+    W:Refresh()
+  end
+  local blockers = J:OwnPaceBlockers(f)
+  c:That(#blockers > 0, "an older addon holds Own pace back")
+  W:ShowPage("rulesadmin")
+  local pf = W.pageFrames.rulesadmin
+  local own
+  for _, b in ipairs(pf.style.buttons) do if b.value == "own" then own = b end end
+  c:That(own and not own:IsEnabled(), "Own pace greyed")
+  c:Has(pf.styleText:GetText(), L.OWN_BLOCKED:format(ns.Quests.NameList(blockers)), "naming who must update")
+  -- They update: each one's state now says it knows Own pace.
+  for name in pairs(keep.op) do
+    local s = ns.Dev:StateOf(f, name)
+    s.op = true
+    ns.Comm:Inject(name, "STATE", { fid = f.id, v = f.v, s = s })
+  end
+  c:Eq(#J:OwnPaceBlockers(f), 0, "every addon knows it")
+  W:Refresh()
+  c:That(own:IsEnabled(), "Own pace can be picked")
+  local at = J:CurrentIndex(f)
+  click(own); click(pf.propose); click(W.confirm.ok)
+  c:That(f.rules.ownPace and R.StyleOf(f.rules) == "own", "published: Own pace")
+  for name, m in pairs(f.members) do
+    c:That(m.from and m.from >= at, ns.Short(name) .. " starts in the fellowship's chapter or the one of their level")
+  end
+  c:Eq(#J:Below(f, J:CurrentIndex(f)), 0, "levels hold nobody")
+  -- No floor or cap on a card, in Focus, or for a Friend's way back (the release review of 3.2.0).
+  for _, name in ipairs(J:Counted(f)) do c:Eq(ns.Hero:Standing(f, name), nil, ns.Short(name) .. ": no floor or cap on the card") end
+  local focus = ns.Together:Focus(f)
+  c:That(not (focus and focus.floor), "Focus: no floor")
+  c:Eq(#ns.Votes:Holders(f), 0, "nobody to go on without")
+  local other
+  for _, name in ipairs(J:Counted(f)) do if name ~= ns.Me() then other = other or name end end
+  c:That(not other or not ns.Votes:Apply(voteProbe(f), { k = "vote", a = "propose", id = "selftest-own", who = other }, ns.Me(), time()),
+    "no vote to go on in Own pace, from any addon")
+  ns.Clears:CheckChapter(f)
+  c:That(f.lastChapter == nil and type(f.ownDone) == "table", "History: each one's chapters, no shared one")
+  c:Has(W.frame.header.chip.text:GetText(), L.CHIP_OWN:format(J:CurrentIndex(f), #f.journey.chapters), "the chip: Your chapter")
+  W:ShowPage("chapter")
+  local cp = W.pageFrames.chapter
+  c:That(cp.ownLead:IsShown() and cp.ownRows.items[1] and cp.ownRows.items[1]:IsShown(), "Where we stand: who is in which chapter")
+  W:ShowPage("rules")
+  c:Has(W.pageFrames.rules.articles[1].text:GetText(), L.BOOK_OWN_PACE, "the rulebook says it")
+  -- Back to a shared style: the chapter of whoever is furthest behind.
+  local low
+  for _, name in ipairs(J:Counted(f)) do low = math.min(low or math.huge, J:ChapterOf(f, name)) end
+  ns.Fellowship:SetRules(was)
+  c:Eq(J:Reached(f), low, "back: everyone in the chapter of the furthest behind")
+end)
 
 step("needs attention", function(c)
   dev("hero Corwin level 13")
@@ -7567,6 +7935,7 @@ end)
 step("invite: an invitation as a toast with Accept and Decline, staying until answered (U109)", function(c)
   local T, S, hit = ns.Toasts, ns.Settings, nil
   if S:Get("reduce") or not S:ToastOn("invite") then return c:That(true, "the toast is turned off here") end
+  freeBanner() -- (a big moment or an ask an earlier step left up made it wait: all three failed, the check of 8 Dec 2026)
   T:Push("invite", L.T_INVITE, L.INBOX_INVITE:format("Lea", "Band"), nil,
     { icon = ns.ICONS.toast_invite, actions = { { L.ACCEPT, function() hit = true end }, { L.DECLINE, function() end } } })
   local f = T.frame
@@ -10356,7 +10725,11 @@ step("the game's quest log: a crest on shared titles, the Journey Together secti
         -- (On the screen, as QM.Room measures: WoW Forever draws the quest text at its own scale, about 1.2 times the
         -- box's; in their own units the check of 4 Dec 2026 00:25 failed with the section's foot 91 above the box.)
         local fs, bs = foot * footLine:GetEffectiveScale(), top * rw:GetEffectiveScale()
-        c:That(fs >= bs, ("scrolled to its end, above the rewards box (on the screen: its last line's foot %d, box top %d)"):format(fs, bs))
+        -- (With the scroll's numbers, so a miss tells how the game steps it: the check of 8 Dec 2026.)
+        local ch = sf and sf:GetScrollChild()
+        c:That(fs >= bs, ("scrolled to its end, above the rewards box (on the screen: its last line's foot %d, box top %d; range %d, text %d, scroll %d, scales %.2f and %.2f)")
+          :format(fs, bs, sf and sf.GetVerticalScrollRange and sf:GetVerticalScrollRange() or -1, ch and ch:GetHeight() or -1,
+            sf and sf:GetHeight() or -1, ch and ch:GetEffectiveScale() or 0, sf and sf:GetEffectiveScale() or 0))
       end
       if scrolled then sf:SetVerticalScroll(scrolled) end
       -- (It can be scrolled to: the owner, 27 Nov 2026, "I cannot scroll down".)
@@ -10611,13 +10984,14 @@ step("the tracker: Ctrl and drag moves it; dropped while docked, it is its own p
     line:SetScript("OnClick", onClick)
   end
   local docked = TK:Docked()
+  -- (Where it was let go: dropped while docked it becomes its own panel and may grow, the check of 10 Dec 2026.)
+  local top, bottom, left, right = fr:GetTop(), fr:GetBottom(), fr:GetLeft(), fr:GetRight()
   TK.moving = true
   TK:StopMove()
   local p = ns.char.trackerPos
   c:That(p ~= nil and p.x ~= nil and p.y ~= nil, "dropped: its place is kept")
   -- (By the corner nearest the screen's edges, so it grows away from them: #230 of the check of 28 Nov 2026 12:03; the
   -- right side in the screen's right half since the check of 30 Nov 2026.)
-  local top, bottom, left, right = fr:GetTop(), fr:GetBottom(), fr:GetLeft(), fr:GetRight()
   if p and top and bottom and left and right then
     local low, east = (top + bottom) / 2 < UIParent:GetHeight() / 2, (left + right) / 2 > UIParent:GetWidth() / 2
     c:Eq(p.point, (low and "BOTTOM" or "TOP") .. (east and "RIGHT" or "LEFT"),
@@ -10857,17 +11231,70 @@ step("the Endgame: Settings, Raids page: Show all puts Raids in the sidebar befo
   local P, S, W = ns.Pages, ns.Settings, ns.Window
   local was = S:Get("raidsShow")
   S:Set("raidsShow", "open")
-  c:Eq(P:InNav("raids", P:Context()), ns.Endgame:Open(cur()), "Only open ones: Raids once the journey is complete")
+  local E = ns.Endgame
+  c:Eq(P:InNav("raids", P:Context()), E:Open(cur()) or E:FirstOpen(cur(), ns.Me()) ~= nil,
+    "Only open ones: Raids once the journey is complete or a raid is open for you (U373)")
   S:Set("raidsShow", "all")
   c:That(P:InNav("raids", P:Context()), "Show all: Raids in the sidebar")
   W:ShowPage("raids")
   c:Eq(W.current, "raids", "the Raids page opens")
-  if not ns.Endgame:Open(cur()) then
-    c:Has(W.pageFrames.raids.help:GetText() or "", L.RAIDS_HELP_EARLY:match("^[^;]+"), "it says when the raids open")
-    local card = W.pageFrames.raids.cards:Get(1)
-    c:That(card and not card.group:IsShown(), "no Find group before the journey is complete")
+  if not E:DoneFor(cur(), ns.Me()) then
+    c:Has(W.pageFrames.raids.help:GetText() or "", L.RAIDS_HELP_EARLY:match("^[^.]+"), "it says when the raids open")
   end
   S:Set("raidsShow", was)
+  W:ShowPage("overview")
+end)
+
+-- U373 (the owner's grilling of 6 Dec 2026): a raid opens for you on your own, once you can start its attunement, or
+-- at its level with none, or at your journey's end; and on its date. The card greyed with why until then.
+step("the Endgame: a raid opens for you with its attunement or at its level (U373)", function(c)
+  local f, E, QL, S, W = cur(), ns.Endgame, ns.QuestLists, ns.Settings, ns.Window
+  local me, was, show = ns.Me(), QL.viewLevel, S:Get("raidsShow")
+  if E:DoneFor(f, me) then return c:That(true, "your journey is done: every raid is open for you on its day") end
+  for _, r in ipairs(ns.RAIDS) do
+    local a = E:Attunement(f, r)
+    local from = a and a.level or r[3]
+    QL.viewLevel = from - 1
+    if a and QL:CanStart(f, a, me) then c:Eq(E:Why(f, r, me), nil, r[2] .. ": started, open for you at any level")
+    else c:Eq(E:Why(f, r, me), (a and L.RAID_WHY_ATTUNE or L.RAID_WHY_LEVEL):format(from), r[2] .. ": below level " .. from) end
+    QL.viewLevel = from
+    c:Eq(E:Why(f, r, me), nil, r[2] .. ": at level " .. from .. ", open for you")
+    c:Eq(E:OpenFor(f, r[1], me), ns.IsOpen(r[1], f), r[2] .. ": then its date decides")
+    c:Eq(E:Tracked(f, r[1], me), ns.IsOpen(r[1], f), r[2] .. ": your kills there count from then")
+    if a then
+      local inNav = ns.Pages:InNav("raids", ns.Pages:Context())
+      c:Eq(QL.AttunePage(a), inNav and "raids#" .. r[1] or "quests",
+        r[2] .. ": its attunement's toast opens the Raids page at it, or Quests while Raids is not in the sidebar")
+    end
+  end
+  -- The page at level 1: each card greyed with why, or in colour where you have started an attunement.
+  QL.viewLevel = 1
+  S:Set("raidsShow", "all")
+  W:ShowPage("raids")
+  local pf = W.pageFrames.raids
+  local closedSeen, order = false, true
+  for _, k in ipairs(pf.cards.items) do
+    if k:IsShown() then
+      local open = E:OpenFor(f, k.key, me)
+      -- (Open for you first, not under the fold below greyed ones: the check of 8 Dec 2026, shot 167.)
+      if open and closedSeen then order = false end
+      closedSeen = closedSeen or not open
+      c:Eq(k.pic.tex:IsDesaturated(), not open, k.name:GetText() .. ": greyed while not open for you")
+      c:Eq(k.group:IsShown(), open, k.name:GetText() .. ": Find group only when open for you")
+      local why = E:Why(f, ns.Raid(k.key), me)
+      if why then c:Eq(k.state:GetText(), why, k.name:GetText() .. ": why on its ribbon") end
+    end
+  end
+  c:That(order, "the raids open for you first in the list")
+  local _, sub = ns.Pages:Get("raids").title(ns.Pages:Context())
+  c:That(sub == L.RAIDS_OPEN_NONE or sub:find(L.RAIDS_OPEN_N:match("^%%d(.*)$"), 1, true), "the subtitle: " .. tostring(sub))
+  -- A toast's "raids#key" opens the page at that raid.
+  local last = ns.RAIDS[#ns.RAIDS][1]
+  W:Open("raids#" .. last)
+  c:Eq(pf.raid, last, "opened at " .. last)
+  QL.viewLevel = was
+  S:Set("raidsShow", show)
+  pf.raid = nil
   W:ShowPage("overview")
 end)
 
@@ -11400,6 +11827,146 @@ step("watch: news arrives, Back returns to your own", function(c)
   c:That(ns.db.fellowships[D.WATCH_ID] == nil and ns.db.characters[full(D.WATCH_ALT)] == nil, "the pretend alt is gone")
 end)
 
+-- A Friend of another fellowship (U378, SPEC §1.2): the pretend "Altara's Band" of Altara, Brannic and Elyra invites
+-- you as a Friend through the real invite (/jtf debug friendof invite); you stay in Selftest. (Several players in
+-- both fellowships: tests/test_friendof.lua.)
+step("friendof: invited as a Friend while in your own fellowship", function(c)
+  local D, F, T = ns.Dev, ns.Fellowship, ns.Toasts
+  local push, text = T.Push, nil
+  c.undo = function() T.Push = push end
+  T.Push = function(self, kind, title, words, ...) if kind == "invite" then text = words end; return push(self, kind, title, words, ...) end
+  dev("friendof invite")
+  T.Push = push
+  local inv = ns.char.invites[D.FRIEND_ID]
+  c:That(inv and inv.friend, "the invite is a Friend's")
+  c:Eq(#F:MyInvites(), 1, "listed while you are in a fellowship (a Friend's invite only)")
+  c:Eq(text, L.FRIENDOF_INVITE:format(ns.Short(full(D.FRIEND_LEADER)), L.DEV_WATCH_FELLOWSHIP, cur() and cur().name or "?"),
+    "its banner says you stay in your own")
+  local row
+  for _, it in ipairs(ns.Inbox:Gather()) do if it.text and it.text:find(L.DEV_WATCH_FELLOWSHIP, 1, true) then row = it end end
+  c:Eq(row and row.text, text, "the Inbox says it too (the review of U378)")
+  F:AcceptInvite(D.FRIEND_ID, "DPS")
+end, 2)
+
+step("friendof: a Friend of Altara's Band, your own stays yours", function(c)
+  local D, F, W = ns.Dev, ns.Fellowship, ns.Window
+  c:Eq(ns.char.friendOf, D.FRIEND_ID, "a Friend of Altara's Band")
+  c:Eq(cur() and cur().name, "Selftest", "Selftest stays your own, and the book shows it")
+  local b = F:FriendOf()
+  c:That(b and b.members[ns.Me()] and b.members[ns.Me()].friend, "in its copy as a Friend of the fellowship")
+  if W:IsOpen() then W:Refresh() else W:Open("heroes") end
+  c:That(W.frame.header.mine:IsShown(), "the My fellowships arrow by the banner's name")
+  local items = W:MineItems()
+  c:Eq(#items, 2, "My fellowships: your own and Altara's Band")
+  c:That(items[1] and items[1][4] == true, "your own ticked")
+  -- (Your rank in your own: the check of 10 Dec 2026, shot 276, said Adventurer for its Leader.)
+  local rank = cur().leader == ns.Me() and L.RANK_LEADER or L.FRIENDOF_ADVENTURER
+  c:Has(items[1] and items[1][1], rank, "your own with your rank there")
+  ns.Hero:SendState()
+  local mine = ns.Hero:Get(cur(), ns.Me())
+  c:Eq(mine and mine.fo, L.DEV_WATCH_FELLOWSHIP, "your card in Selftest: Also a Friend of Altara's Band")
+  local theirs = b and ns.Hero:Get(b, ns.Me())
+  c:Eq(theirs and theirs.fr, "Selftest", "your card in Altara's Band: from Selftest")
+end)
+
+step("friendof: My fellowships turns the book; the rest stays on your own", function(c)
+  local D, F, W, WT = ns.Dev, ns.Fellowship, ns.Window, ns.Watch
+  c.undo = function() WT:Close() end
+  W:MineItems()[2][2]()
+  W:ShowPage("heroes")
+  c:That(WT.active and WT.friend, "the book shows Altara's Band")
+  c:Eq(F:Current() and F:Current().id, D.FRIEND_ID, "its pages and buttons act on it")
+  c:Eq(ns.InScope("home", function() return F:Current().name end), "Selftest", "events, the tracker and the game's windows: your own")
+  WT.rendering = true
+  local ctx = ns.Pages:Context()
+  WT.rendering = false
+  c:That(ctx.visiting and not ctx.watching and ctx.isFriend, "everything a Friend can do there, drawn as you")
+  c:Eq(W.watchBar and W.watchBar.title:GetText(), L.FRIENDOF_TITLE, "the ribbon: A Friend of the fellowship")
+  c:Has(W.watchBar.hit.tipText(), "Selftest", "its tooltip: the rest stays on Selftest")
+  local card
+  for _, x in ipairs(W.pageFrames.heroes.cards.items or {}) do if x:IsShown() and x.who == ns.Me() then card = x end end
+  c:Has(card and card.line:GetText(), L.FRIENDOF_FROM:format("", "Selftest"), "your card there: from Selftest")
+  -- Never Play on as an Adventurer there while Selftest is yours (SPEC §1.2; the review of U378).
+  c:Eq(F:FriendBlock(F:Current(), false), "elsewhere", "no Play on as an Adventurer there")
+  -- Nor its Leader (the Leader counts): never its next Leader (the check of 10 Dec 2026).
+  c:That(F:Successor(F:Current()) ~= ns.Me(), "never Altara's Band's next Leader")
+  local pf = W.pageFrames.heroes
+  pf.sel = ns.Me(); W:Refresh()
+  c:That(not pf.friendButton:IsShown(), "no Play on as an Adventurer button on your card there")
+  c:Eq(pf.friendText:GetText(), L.FRIENDOF_STAY:format("Selftest"), "it says why")
+  -- The game's quest log stays on Selftest (the review of U378).
+  local QM = ns.QuestLogMarks
+  QM.map, QM.mapFid = nil, nil
+  QM:Current()
+  c:That(QM.mapFid == nil or QM.mapFid == F:Home().id, "the game's quest log: Selftest's")
+  pf.sel = nil
+  -- A Gathering planned from its book is Altara's Band's.
+  ns.Gatherings:Schedule(nil, "Selftest friend run", time() + 3600)
+  local function has(f) for _, g in pairs(f and f.gatherings or {}) do if g.text == "Selftest friend run" then return true end end end
+  c:That(has(F:Get(D.FRIEND_ID)) and not has(F:Home()), "a Gathering planned there is Altara's Band's, not Selftest's")
+  WT:Close()
+  c:Eq(F:Current() and F:Current().name, "Selftest", "Back to your own")
+end)
+
+-- What stays on your own while you are a Friend of Altara's Band, and what of it reaches you (the release review of
+-- 3.2.0).
+step("friendof: your deeds and Since last time stay on your own; its news reaches you", function(c)
+  local D, F, FS, T, G = ns.Dev, ns.Fellowship, ns.Firsts, ns.Toasts, ns.Gatherings
+  local b, home = F:FriendOf(), F:Home()
+  if not (b and home) then return c:That(false, "a Friend of Altara's Band") end
+  local altara = full(D.FRIEND_LEADER)
+  -- (The pretend fellowship has no cards: Altara gets one for this step.)
+  b.heroes = b.heroes or {}
+  local made = not b.heroes[altara]
+  if made then b.heroes[altara] = { level = 22, heard = time() } end
+  local h = b.heroes[altara]
+  local off, push, id = h.offline, T.Push, "selftest-friend-soon"
+  c.undo = function()
+    T.Push = push
+    h.offline = off
+    if made then b.heroes[altara] = nil end
+    b.gatherings[id] = nil
+    if type(ns.char.gReminded) == "table" then ns.char.gReminded[id] = nil end
+    ns.Watch:Close()
+  end
+  c:Eq(ns.char.since and ns.char.since.fid, home.id, "Since last time: your own fellowship's")
+  c:Eq(ns.InScope("friend", FS.Mine, FS), FS:Mine(), "your deeds, from Altara's Band's scope too")
+  c:Eq(ns.InScope("friend", FS.State, FS), nil, "none sent to Altara's Band")
+  c:That(F:Elsewhere(b, ns.Me()), "a fellowship of your own besides it: never its Leader")
+  h.offline = nil
+  ns:Fire("OFFLINE", altara)
+  c:Eq(h.offline, true, "a whisper to Altara failed: offline in Altara's Band")
+  h.offline = off
+  if made then b.heroes[altara] = nil end
+  -- Its Gathering in five minutes, you coming: the banner names it and opens its book.
+  b.gatherings = b.gatherings or {}
+  b.gatherings[id] = { id = id, by = altara, text = "Selftest soon", at = time() + 300, answers = { [ns.Me()] = "yes" }, t = time() }
+  local got
+  T.Push = function(self, kind, title, text, page, more)
+    if kind == "gathering" then got = { page = page, kicker = more and more.kicker } end
+    return push(self, kind, title, text, page, more)
+  end
+  G:Tick()
+  T.Push = push
+  c:Eq(got and got.kicker, L.DEV_WATCH_FELLOWSHIP, "its banner names Altara's Band")
+  if got and type(got.page) == "function" then got.page() end
+  c:That(ns.Watch.active and ns.Watch.friend and ns.Window.page == "gatherings", "its click opens Altara's Band's Gatherings")
+  ns.Watch:Close()
+end)
+
+step("friendof: leaving it from its book", function(c)
+  local D, F, WT = ns.Dev, ns.Fellowship, ns.Watch
+  c.undo = function() dev("friendof off") end
+  WT:OpenFriend()
+  c:Eq(F:LeaveQuestion(F:Current()), L.LEAVE_CONFIRM:format(L.DEV_WATCH_FELLOWSHIP), "Leave asks about Altara's Band")
+  F:Leave()
+  c:Eq(ns.char.friendOf, nil, "no longer a Friend of it")
+  c:That(not WT.active, "the book back on your own")
+  c:Eq(cur() and cur().name, "Selftest", "Selftest stays yours")
+  dev("friendof off")
+  c:That(not F:Get(D.FRIEND_ID), "the pretend fellowship is gone")
+end)
+
 -- Show me around (UI/Walkthrough.lua): every step of the three tours on the sample fellowship; the game's glow art.
 step("walkthrough: the glow art this client has", function(c)
   local UI = ns.UI
@@ -11610,14 +12177,23 @@ step("settings and themes", function(c)
     if t and t.IsTruncated and t:IsTruncated() then cut[#cut + 1] = t:GetText() or "?" end
   end
   c:Eq(table.concat(cut, ", "), "", "each box's choice whole")
-  -- In the game → Where it lives: Setup's two buttons, the places' ticks under them (a 150-wide box cut the long name,
-  -- after the check of 22 Nov 2026 17:52). The left page's folds put back as they were.
+  -- In the game → Where it lives: its two buttons, every part's tick under them (U377). The left page's folds put back
+  -- as they were.
   local keptLeft = {}
   for _, id in ipairs({ "book", "ingame", "help" }) do keptLeft[id] = ns.char.setFold and ns.char.setFold[id] end
   pf:Fold("ingame", true)
-  local under = true
-  for _, f in pairs(pf.places) do if inGame() and f:GetTop() > pf.lives:GetBottom() + 1 then under = false end end
-  c:That(pf.lives:IsShown() and #pf.lives.buttons == 2 and under, "Where it lives: two buttons, the places' ticks under them")
+  local under, n = true, 0
+  for _, f in pairs(pf.parts.parts) do
+    n = n + 1
+    if inGame() and f:GetTop() > pf.lives:GetBottom() + 1 then under = false end
+  end
+  c:That(pf.lives:IsShown() and #pf.lives.buttons == 2 and under, "Where it lives: two buttons, the parts' ticks under them")
+  -- One grid, the Esc menu's parts under its long name too (the check of 8 Dec 2026, shots 29, 179 and 232).
+  local function px(k) return select(4, pf.parts.parts[k]:GetPoint(1)) end
+  c:That(px("esc") == px("maptabs") and px("crafting") == px("maptabs") and px("gamesettings") == px("flags")
+    and px("recipe") == px("flags"), ("the parts in the same two columns (%d %d, %d %d)"):format(px("maptabs"), px("esc"),
+      px("flags"), px("gamesettings")))
+  c:Eq(n, #ns.Settings.GAME_PARTS - 1, "a tick for each part of a window with two (the Social window's one is its own tick)")
   -- Help and commands: one to a line (the check of 29 Nov 2026: two to a line ran together).
   c:Eq(#pf.commands, #ns.COMMANDS, "the commands one to a line")
   for _, id in ipairs({ "book", "ingame", "help" }) do ns.char.setFold[id] = keptLeft[id] end
@@ -12409,8 +12985,9 @@ end)
 
 step("book window: the picture banner is the toasts' dark slip in both windows; the group photo pasted into the Chronicle (U340)", function(c)
   local S, P, PH = ns.Settings, ns.Picture, ns.Photo
-  local was = S:Get("window")
-  local function back() P:Hide(); if PH:IsOpen() then PH:Close() end; S:Set("window", was) end
+  local was, frameKind = S:Get("window"), PH.frameKind
+  local function back() P:Hide(); if PH:IsOpen() then PH:Close() end; S:Set("window", was); PH.frameKind = frameKind end
+  PH.frameKind = false -- (the window's own frame, whatever the photo last had: U342)
   c.undo = back
   for _, window in ipairs({ "frame", "book" }) do
     S:Set("window", window)
@@ -13204,6 +13781,7 @@ function ST:CleanUp(keep)
       self.savedLives = nil
       if not was then return end
       for _, k in ipairs(S.GAME_PLACES) do S.data.gamePlaces[k] = was.places[k] end
+      for _, k in ipairs(S.GAME_PARTS) do S.data.gameParts[k] = (was.parts or {})[k] end
       S.data.lives = was.lives
       ns:Fire("SETTING", "lives", S.data.lives)
     end,
@@ -13213,9 +13791,10 @@ function ST:CleanUp(keep)
 end
 
 -- The pretend Heroes go, then you leave: alone, leaving ends the fellowship. (Your own: not an alt's you watch.)
-function ST:DropFellowship()
-  local f = ns.Fellowship:Real()
-  if not (f and ST.Ours(f)) then return end
+-- (f: a fellowship of the check's own the caller found, Check:Run; else the self-test's.)
+function ST:DropFellowship(f)
+  f = f or ns.Fellowship:Real()
+  if not (f and (ST.Ours(f) or ns.Check.TourLeft(f))) or f ~= ns.Fellowship:Real() then return end
   -- The session recaps and pictures of the run go with it.
   ns.Moments:Forget(f.id)
   local sessions = ns.Session:List()
@@ -13301,8 +13880,9 @@ function ST:Run(arg, opts)
   local keep = arg == "keep"
   self.running = true
   local S = ns.Settings
-  self.savedLives = { lives = S:Get("lives"), places = {} }
+  self.savedLives = { lives = S:Get("lives"), places = {}, parts = {} }
   for _, k in ipairs(S.GAME_PLACES) do self.savedLives.places[k] = S.data.gamePlaces[k] end
+  for _, k in ipairs(S.GAME_PARTS) do self.savedLives.parts[k] = S.data.gameParts[k] end
   self.onDone = opts and opts.onDone
   local only = opts and opts.only
   -- Not seen, so founding shows the setup guide (checked in "found"); as it was afterwards.

@@ -43,13 +43,17 @@ end
 -- The ponytail audit of 6 Nov 2026: every addon message of every addon in a raid made both, twice.)
 local XARGS = select(2, xpcall(function(a) return a end, function() end, true)) == true
 -- fn(...), its error logged under kind and shown by the game; outside the game (no error handler) raised.
+-- (In your own fellowship: events and listeners never act on the one you are a Friend of, ns.InScope.)
 function ns.Guard(kind, fn, ...)
   local ok, e
+  local was = ns.scope
+  ns.scope = "home"
   if XARGS then ok, e = xpcall(fn, trace, ...)
   else
     local n, args = select("#", ...), { ... }
     ok, e = xpcall(function() fn(unpack(args, 1, n)) end, trace)
   end
+  ns.scope = was
   if not ok then
     ns:LogError(kind, e.msg, e.stack)
     if geterrorhandler then geterrorhandler()(e.msg) else error(e.msg, 0) end

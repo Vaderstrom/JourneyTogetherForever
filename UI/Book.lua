@@ -67,8 +67,9 @@ B.SWING, B.SWING_QUICK, B.FLY, B.FLY_QUICK, B.LEAF = 0.32, 0.14, 0.38, 0.2, 0.22
 B.FRAME_CLOSE = { -36, -6 }
 
 function B:On() return ns.Settings:Get("window") == "book" end
--- The book and the tracker are one book (U341): Book, and not Part of the game (its windows open and close in place).
-function B:Joined() return self:On() and ns.Settings:Get("lives") ~= "game" end
+-- The book and the tracker are one book (U341): Book, and not Part of the game (its windows open and close in place):
+-- not every part in the game's windows (U377: one part alone, the tooltip's line, keeps the book joined).
+function B:Joined() return self:On() and ns.Settings:LivesPick() ~= "game" end
 -- No moves: Reduce effects, and while /jtf check runs (its pictures), unless a step plays them (B.play).
 function B:Still() return ns.Settings:Get("reduce") or (ns.Check ~= nil and ns.Check.running and not self.play) end
 
@@ -814,11 +815,13 @@ function B:RefreshHead(ctx)
   h.chip.text:SetText(inF and chip or "")
   h.chip:SetWidth(h.chip.text:GetStringWidth() + 20)
   h.chip:SetShown(inF and true or false)
-  local room = free - lead - (inF and h.chip:GetWidth() + 16 or 0)
+  local mine = inF and ns.Window:ShowsMine() -- (My fellowships' arrow after the name, U378)
+  local room = free - lead - (inF and h.chip:GetWidth() + 16 or 0) - (mine and ns.Window.MINE_W + 4 or 0)
   h.name:SetText(inF and name or "")
   ns.Window.FitName(h.name, room)
   h.name:SetWidth(math.max(1, math.min(room, h.name:GetUnboundedStringWidth() + 2)))
-  h.chip:ClearAllPoints(); h.chip:SetPoint("LEFT", h.name, "RIGHT", 16, 0)
+  ns.Window:PlaceMine(mine and true or false)
+  h.chip:ClearAllPoints(); h.chip:SetPoint("LEFT", mine and h.mine or h.name, "RIGHT", mine and 12 or 16, 0)
   self:PlaceWatchBar()
   for _, t in ipairs(self.gut) do t:SetShown(not book.flat) end
   for _, t in ipairs(self.stains) do t:Show() end

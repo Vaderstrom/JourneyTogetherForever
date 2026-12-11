@@ -28,24 +28,14 @@ end
 ---------------------------------------------------------------------------
 -- The votes (both pages of the rulebook use the same rows)
 ---------------------------------------------------------------------------
-local function voteText(f, v)
-  -- Decided votes compare with the value the rule had when it was proposed.
-  -- (A passed vote said "3 (now 4)" after the rule had become 3; seen in the check, 28 Oct 2026.)
-  local st = V:Status(f, v)
-  local text = st == "passed" and L.V_PROPOSED_PASSED or ((st == "open" or st == "passing") and L.V_PROPOSES or L.V_PROPOSED)
-  local was = (v.result == "passed" and v.old ~= nil) and v.old or f.rules[v.key]
-  return text:format(ns.Short(v.by), R.Name(v.key), R.ValueText(v.key, v.value), R.ValueText(v.key, was))
-end
-
 local function statusText(f, v)
   local st = V:Status(f, v)
   local yes, no, need = V:Counts(f, v)
-  if st == "passed" or st == "passing" then return L.V_ST_PASSED, "3E7A3A" end
-  if st == "done" then return L.V_ST_DONE, "ink2" end
+  if st == "passed" or st == "passing" then return v.who and L.GOON_ST_PASSED or L.V_ST_PASSED, "3E7A3A" end
+  if st == "done" then return v.who and L.GOON_ST_DONE:format(ns.Short(v.who)) or L.V_ST_DONE, "ink2" end
   if st == "failed" then return UI.Warn(L.V_ST_FAILED:format(yes, no)), "B0321E" end -- (after its mark, Q2)
   return L.V_ST_OPEN:format(yes, no, need, ns.TimeLeft(v.ends - time())), "ink2"
 end
-ns.VoteText, ns.VoteStatus = voteText, statusText -- (the Fellowship tab's Rules, UI/GameViews.lua)
 
 local function voteRows(parent, width)
   return UI.Pool(function()
@@ -63,7 +53,7 @@ end
 -- One vote on the stack: who proposes what, how it stands, and Yes / No while it is open (not when following).
 local function placeVote(r, f, v, s, canVote)
   r.v = v
-  r.text:SetText(voteText(f, v))
+  r.text:SetText(V:Text(f, v))
   local top = r.text:GetStringHeight() + 2
   local text, color = statusText(f, v)
   r.status:SetText(text)
@@ -281,6 +271,21 @@ local function buildBook(pf)
   pf.vRows = voteRows(Rc, width)
   pf.vNone = UI.SketchLine(Rc, width, "EmptyVotes")
   pf.vNone:SetText(L.OPEN_VOTES_NONE)
+  -- Go on without them (U376): who has held the chapter for a week, each with Start a vote.
+  pf.goHead = UI.SectionHeader(Rc, width)
+  pf.goHead:SetText(L.GOON_HEAD)
+  pf.goRows = UI.Pool(function()
+    local r = CreateFrame("Frame", nil, Rc)
+    r:SetWidth(width)
+    r.text = UI.WrapText(r, 13, "ink", width - 8, "book")
+    r.text:SetPoint("TOPLEFT", 4, 0)
+    r.btn = UI.TextButton(r, L.GOON_START, function()
+      local f = F:Current()
+      if f and r.who and not V:OpenFor(f, nil, r.who) then V:GoOn(r.who) end
+      W:Refresh()
+    end, "primary", 12)
+    return r
+  end)
   pf.pHead = UI.SectionHeader(Rc, width)
   pf.pHead:SetText(L.PROPOSE_HEAD)
   pf.ruleLabel = UI.Text(Rc, 13, "ink2")
@@ -307,7 +312,7 @@ local function buildBook(pf)
   pf.friendText:SetText(L.PROPOSE_FRIEND)
   pf.dHead = UI.SectionHeader(Rc, width)
   pf.dHead:SetText(L.DECIDED_VOTES)
-  pf.voteParts = { pf.openHead, pf.vNone, pf.pHead, pf.ruleLabel, pf.rule, pf.valueLabel, pf.value, pf.propose, pf.now,
+  pf.voteParts = { pf.openHead, pf.vNone, pf.goHead, pf.pHead, pf.ruleLabel, pf.rule, pf.valueLabel, pf.value, pf.propose, pf.now,
     pf.pNote, pf.friendText, pf.dHead }
   -- On your own: the challenges, each with Turn off.
   pf.offRows = chalOffRows(Rc, width)
@@ -395,6 +400,7 @@ local function refreshBook(pf, ctx)
     t:Place(pf.cHead, pf.cHead:GetHeight(), 8)
     for _, w in ipairs(pf.voteParts) do w:Hide() end
     pf.vRows:HideFrom(1)
+    pf.goRows:HideFrom(1)
     placeChalOff(pf.offRows, f, t, ctx)
     pf.rscroll:SetContentHeight(t.y + 8)
     pf.art:Fit(t.y)
@@ -424,6 +430,26 @@ local function refreshBook(pf, ctx)
   pf.vNone:SetShown(#open == 0)
   if #open == 0 then t:Place(pf.vNone, pf.vNone.h, 6) end
   t:Skip(10)
+  local goOn = not follow and not ctx.isFriend and not ctx.watching and V:CanGoOn(f) or {}
+  pf.goHead:SetShown(#goOn > 0)
+  local ng = 0
+  if #goOn > 0 then
+    t:Place(pf.goHead, 29, 6)
+    local roman = ns.Journey.Roman(ns.Journey:CurrentIndex(f))
+    for _, g in ipairs(goOn) do
+      local r = pf.goRows:Get(ng + 1)
+      if not r then break end
+      ng = ng + 1
+      r.who = g.name
+      r.text:SetText(L.GOON_HELD:format(ns.Short(g.name), roman, g.days))
+      local h = r.text:GetStringHeight() + 4
+      r.btn:ClearAllPoints(); r.btn:SetPoint("TOPLEFT", 4, -h)
+      r:SetHeight(h + 26)
+      t:Place(r, h + 26, 8)
+    end
+    t:Skip(6)
+  end
+  pf.goRows:HideFrom(ng + 1)
 
   -- Adventurers propose; the Leader edits the rules on the left page (Edit the rules), so their Propose a change goes
   -- (it was an empty heading, the brand pictures of 10 Nov 2026); a Friend is told why they cannot. A follower has no
@@ -461,10 +487,13 @@ local function refreshBook(pf, ctx)
     pf.now:SetText(L.PROPOSE_NOW:format(R.ValueText(key, now)))
     t:Place(pf.now, 16, 4)
     local busy = V:OpenFor(f, key) ~= nil
-    pf.propose:SetEnabled(not busy and pf.pval ~= nil)
-    if busy then
+    -- Own pace waits for every counted Adventurer's addon to know it (U375), and says who must update.
+    local blockers = key == "ownPace" and pf.pval == true and ns.Journey:OwnPaceBlockers(f) or {}
+    pf.propose:SetEnabled(not busy and pf.pval ~= nil and #blockers == 0)
+    if busy or #blockers > 0 then
       pf.pNote:Show()
-      pf.pNote:SetText(UI.Warn(L.PROPOSE_OPEN)) -- (red words on the paper after their mark: Q2 of the check of 29 Nov 2026)
+      -- (red words on the paper after their mark: Q2 of the check of 29 Nov 2026)
+      pf.pNote:SetText(busy and UI.Warn(L.PROPOSE_OPEN) or L.OWN_BLOCKED:format(ns.Quests.NameList(blockers)))
       t:Place(pf.pNote, pf.pNote:GetStringHeight(), 4)
     end
   elseif head then
@@ -678,7 +707,14 @@ local function refreshAdmin(pf, ctx)
   pf.style:Refresh()
   s:Place(pf.style, 28, 6)
   local style = R.StyleOf(rules)
-  pf.styleText:SetText(style == "custom" and L.STYLE_CUSTOM_TEXT or L["STYLE_" .. style:upper() .. "_TEXT"])
+  -- Own pace greyed until every counted Adventurer's addon knows it, naming who must update (U375).
+  local blockers = f.rules.ownPace and {} or ns.Journey:OwnPaceBlockers(f)
+  for _, b in ipairs(pf.style.buttons) do
+    if b.value == "own" then b:SetEnabled(#blockers == 0); b:Paint() end
+  end
+  local text = style == "custom" and L.STYLE_CUSTOM_TEXT or L["STYLE_" .. style:upper() .. "_TEXT"]
+  if #blockers > 0 then text = text .. "\n\n" .. L.OWN_BLOCKED:format(ns.Quests.NameList(blockers)) end
+  pf.styleText:SetText(text)
   s:Place(pf.styleText, pf.styleText:GetStringHeight(), 12)
   pf.formTop = s.y
   pf.form:Refresh()

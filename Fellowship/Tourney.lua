@@ -172,7 +172,7 @@ function Tn:SignUp(yes) return F:Do({ k = "tourney", a = "sign", on = yes and tr
 -- and the play style's allowance, as the book's Over the cap) when lvl is above it, else nil.
 function Tn:OverCap(f, lvl)
   local J = ns.Journey
-  local ch = f.rules.tCap and J:Current(f)
+  local ch = f.rules.tCap and not J:NoCap(f) and J:Current(f) -- (Own pace has no cap, U375)
   local most = ch and J:CapLevel(f, ch)
   if most and lvl > most then return most end
 end
@@ -303,7 +303,7 @@ ns:RegisterEvent("CHAT_MSG_SYSTEM", function(_, msg)
   if w then Tn:OnDuel(w, l) end
 end)
 
-ns:On("LOGIN", function() C_Timer.NewTicker(Tn.TICK, function() Tn:Tick() end) end)
+ns:On("LOGIN", function() ns.NewTicker(Tn.TICK, function() Tn:Tick() end) end)
 
 -- Start tournament (the page's button): the leader, when the rule is "by the leader".
 function Tn:CanStart(f, me)

@@ -294,7 +294,7 @@ function WK:Start(rank, since)
   self.card.back:SetLabel(L.WALK_BACK)
   self.card.skip:SetLabel(L.WALK_SKIP)
   local Wt = ns.Watch
-  Wt.demo, Wt.as, Wt.fid, Wt.active = ns.Sample:Build(rank), ns.Self(), nil, true
+  Wt.demo, Wt.as, Wt.fid, Wt.active, Wt.friend = ns.Sample:Build(rank), ns.Self(), nil, true, nil
   W():HidePanels()
   W():Open("overview")
   W():WhenBuilt(function() WK:Go(1) end)
@@ -362,7 +362,7 @@ function WK:Go(i)
   place()
   -- Places again once the frames have their final positions; a part not framed yet is tried again then (the tracker
   -- on the screen was not framed in the check of 26 Nov 2026, #106).
-  C_Timer.After(0, function()
+  ns.After(0, function()
     if not WK.on or WK.steps[WK.i] ~= step then return end
     if not WK.glow:IsShown() and frame(step) then shade(WK.glow) end
     place()
@@ -457,5 +457,5 @@ end
 
 ns:On("FELLOWSHIP", function()
   if WK.on or not W() or not W():IsOpen() then return end
-  C_Timer.After(0.5, function() WK:CheckPromotion() end)
+  ns.After(0.5, function() WK:CheckPromotion() end)
 end)

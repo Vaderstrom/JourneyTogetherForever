@@ -14,7 +14,7 @@ local PORTRAIT = 40 -- the 3D head (or class crest) on a card
 -- Five slim cards fit the list in a window (suggestion 2 of the check of 29 Nov 2026 19:18, shot 244: name, class and
 -- level on one line, the bar under them; since the check of 30 Nov 2026 nothing under the bar); the Social window's
 -- narrow card keeps its three lines (NARROW_H). More than fit: "N more below".
-local CARD_H, NARROW_H = 50, 72
+local CARD_H, NARROW_H, ALSO_H = 50, 72, 20
 local MARK = 18 -- the Fallen's and the Ring-bearer's marks on the portrait's corner
 local CARD_GAP, LIST_FOOT = 4, 32
 local MEM_CREST_Y = 30 -- the memorial's crest under the stage's top
@@ -63,11 +63,13 @@ local function memberMenu(who, confirm)
   if not isFallen(f, who) then list[1] = { L.SHOW_GEAR, function() ns.ShowGear(who) end } end
   if who == f.leader then return list end
   if f.leader == me then
-    list[#list + 1] = { f.members[who].away == "forced" and L.CLEAR_AWAY or L.MARK_AWAY,
-      function() F:SetAway(who, f.members[who].away ~= "forced") end }
+    -- (Away by a go-on vote too: the Leader may clear it, U376.)
+    local set = f.members[who].away == "forced" or f.members[who].away == "vote"
+    list[#list + 1] = { set and L.CLEAR_AWAY or L.MARK_AWAY, function() F:SetAway(who, not set) end }
     -- A Friend of the fellowship and back (the owner, 10 Nov 2026); back only at or below the chapter's cap. Not for
     -- one of the Fallen (the rules refuse it).
-    if P.Can(f, me, "friend", who) then
+    -- (Not one who is a Friend here while in a fellowship of their own, U378.)
+    if P.Can(f, me, "friend", who) and not (F:IsFriend(f, who) and F:Elsewhere(f, who)) then
       local friend = F:IsFriend(f, who)
       list[#list + 1] = { friend and L.MAKE_ADVENTURER or L.MAKE_FRIEND, function()
         if friend then
@@ -83,9 +85,12 @@ local function memberMenu(who, confirm)
         end
       end }
     end
-    list[#list + 1] = { L.MAKE_LEADER, function()
-      confirm(L.MAKE_LEADER_CONFIRM:format(ns.Short(who)), L.MAKE_LEADER, function() F:MakeLeader(who) end)
-    end }
+    -- (Not one who is a Friend here while in a fellowship of their own: the Leader counts, U378.)
+    if not (F:IsFriend(f, who) and F:Elsewhere(f, who)) then
+      list[#list + 1] = { L.MAKE_LEADER, function()
+        confirm(L.MAKE_LEADER_CONFIRM:format(ns.Short(who)), L.MAKE_LEADER, function() F:MakeLeader(who) end)
+      end }
+    end
   end
   if P.Can(f, me, "remove", who) then
     list[#list + 1] = { L.REMOVE, function()
@@ -198,6 +203,10 @@ function ns.AdventurerCard(parent, opts)
   c.xp:SetPoint("TOPLEFT", X, narrow and -56 or -29)
   c.standing = UI.Text(c, 11, nil, "body", "RIGHT")
   c.friendPlate = UI.Plate(c.standing, Hr.FRIEND) -- (a Friend of the fellowship: teal, light words)
+  -- Also a Friend of another fellowship (U378, SPEC §1.2): a line under the card, on its teal plate; the card grows.
+  c.also = UI.Text(c, 11, "white", "body")
+  c.also:SetPoint("TOPLEFT", X + 4, -(narrow and NARROW_H or CARD_H) + 1)
+  c.alsoPlate = UI.Plate(c.also, Hr.FRIEND)
   if narrow then
     -- Name, level and ⋯; the role, rank and where they stand under them; the XP; nothing on the right of the XP.
     c.name:SetPoint("TOPLEFT", X, -8)
@@ -313,7 +322,12 @@ function ns.AdventurerCard(parent, opts)
     if st then self.standing:SetTextColor(Theme:RGBA(friend and "white" or color)) end
     self.friendPlate:SetShown(friend)
     -- The class (narrow: the rank, which only the Leader's card names; the class is on the crest).
-    self.line:SetText(narrow and (name == f.leader and L.RANK_LEADER or "") or lead or "")
+    -- (A Friend from another fellowship of theirs: "Warrior · from Tour", U378.)
+    local from = m.friend and h and h.fr
+    self.line:SetText(narrow and (name == f.leader and L.RANK_LEADER or "") or (from and L.FRIENDOF_FROM:format(lead or "", from)) or lead or "")
+    local also = not fallen and not m.friend and h and h.fo or nil
+    self.also:SetText(also and L.FRIENDOF_ALSO:format(also) or "")
+    self.also:SetShown(also ~= nil); self.alsoPlate:SetShown(also ~= nil)
     local drawn = false
     if not narrow then
       if fallen then ns.Models:Clear(self.portrait) else drawn = ns.Models:Place(name, "portrait", self.portrait) end
@@ -388,8 +402,9 @@ function ns.AdventurerCard(parent, opts)
       end
     end
     UI.Dim(self, fallen and 1 or (kind == "away" and 0.6 or (kind == "offline" and 0.8 or 1)))
-    self:SetWidth(w)
-    return narrow and NARROW_H or CARD_H
+    local height = (narrow and NARROW_H or CARD_H) + (self.also:IsShown() and ALSO_H or 0)
+    self:SetSize(w, height)
+    return height
   end
   return c
 end
@@ -1299,7 +1314,7 @@ local function refreshInspect(pf, ctx, width)
   -- What the line on the left does not say (as Hr:Status): the Leader set them away, or where they stand in the
   -- chapter. (A Friend's rank says Friend; the Fallen have their journey.)
   local away, stand, standColor, warn = ns.Journey:Away(f, name), nil, nil, nil
-  if away == "forced" then stand, standColor = L.STATUS_AWAY_FORCED, "ink2"
+  if away == "forced" or away == "vote" then stand, standColor = away == "vote" and L.STATUS_AWAY_VOTE or L.STATUS_AWAY_FORCED, "ink2"
   elseif not fallen and not away and not m.friend then stand, standColor, warn = Hr:Standing(f, name) end
   if stand == L.STATUS_DONE then stand = nil end -- (the journey done: the header says it, and a lone "Done" said nothing)
   pf.iStand:SetShown(stand ~= nil)
@@ -1385,7 +1400,7 @@ local function refreshInspect(pf, ctx, width)
     if not friend and not fallen then
       pf.awayDiv:ClearAllPoints(); pf.awayDiv:SetPoint("TOPLEFT", R, "TOPLEFT", 0, -s.y); pf.awayDiv:SetPoint("TOPRIGHT", R, "TOPRIGHT", 0, -s.y)
       s:Skip(20)
-      pf.awayText:SetText(m.away == "forced" and L.AWAY_FORCED_TEXT or (m.away and L.AWAY_SELF_TEXT or L.AWAY_HINT))
+      pf.awayText:SetText((m.away == "forced" and L.AWAY_FORCED_TEXT) or (m.away == "vote" and L.AWAY_VOTE_TEXT) or (m.away and L.AWAY_SELF_TEXT or L.AWAY_HINT))
       pf.awayButton:SetLabel(m.away and L.IM_BACK or L.IM_AWAY)
       local ay = s.y
       s:Place(pf.awayText, math.max(24, pf.awayText:GetStringHeight()), 14)
@@ -1397,6 +1412,7 @@ local function refreshInspect(pf, ctx, width)
       local why = F:FriendBlock(f, not friend)
       local text = friend and L.FRIEND_ON_TEXT or L.FRIEND_HINT
       if why == "leader" then text = L.FRIEND_NOT_LEADER
+      elseif why == "elsewhere" then text = L.FRIENDOF_STAY:format(F:Home() and F:Home().name or "?")
       elseif why == "cap" then
         local cur = ns.Journey:Current(f)
         text = L.FRIEND_ON_TEXT .. " " .. L.FRIEND_OVER_CAP:format(ns.Journey:CapLevel(f, cur), Hr:Level(f, name))
@@ -1406,7 +1422,7 @@ local function refreshInspect(pf, ctx, width)
       pf.friendButton:SetEnabled(why == nil)
       pf.friendButton:SetAlpha(why == nil and 1 or 0.5)
       -- U47: the Leader keeps the sentence, without a greyed button.
-      pf.friendButton:SetShown(why ~= "leader")
+      pf.friendButton:SetShown(why ~= "leader" and why ~= "elsewhere")
       local fy = s.y
       s:Place(pf.friendHead, 20, 6)
       pf.friendButton:ClearAllPoints(); pf.friendButton:SetPoint("TOPRIGHT", R, "TOPRIGHT", 0, -(fy - 4))

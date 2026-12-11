@@ -159,7 +159,7 @@ end
 function R:Soon()
   if self.soon then return end
   self.soon = true
-  C_Timer.After(self.WAIT, function() R.soon = nil; R:Check() end)
+  ns.After(self.WAIT, function() R.soon = nil; R:Check() end)
 end
 
 function R:Open(key) if ns.DungeonPage then ns.DungeonPage:Open(key) end end
@@ -251,7 +251,7 @@ ns:On("HEROES", function() R:Soon() end)
 ns:On("SETTING", function(key)
   if key == "toasts" and F:Current() then ns.Hero:Soon("remind", 3, function() ns.Hero:SendState() end) end
 end)
-ns:On("LOGIN", function() C_Timer.After(8, function() R:Check() end) end)
+ns:On("LOGIN", function() ns.After(8, function() R:Check() end) end)
 
 ---------------------------------------------------------------------------
 -- Share reminder (U178, the owner, 10 Nov 2026: "a toast reminder to share those quests when you enter the dungeon
@@ -336,7 +336,7 @@ function R:ShareCheck()
       ns:Toast("dshare", L.T_SHARE, text, nil, { dungeon = keys[1], actions = {
         { L.SHARE_QUEST, function()
           ns.Quests:Push(s.id)
-          C_Timer.After(3, function() R:ShareCheck() end) -- (the next quest, once this share is answered)
+          ns.After(3, function() R:ShareCheck() end) -- (the next quest, once this share is answered)
         end }, { L.NOT_NOW, function() end } } })
       return
     end
@@ -347,5 +347,5 @@ end
 ns:RegisterEvent("PLAYER_ENTERING_WORLD", function()
   R.told = nil
   R:ShareStop()
-  if dungeonHere() then R.ticker = C_Timer.NewTicker(R.SHARE_EVERY, function() R:ShareCheck() end) end
+  if dungeonHere() then R.ticker = ns.NewTicker(R.SHARE_EVERY, function() R:ShareCheck() end) end
 end)

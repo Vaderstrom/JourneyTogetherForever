@@ -96,17 +96,20 @@ function UI.RulesForm(left, right, width, o)
     end })
   end
 
-  -- Left page
+  -- Left page. In Own pace (U375) the floor, cap and clear rules are hidden: each Adventurer owes their own clears, and
+  -- the cap is a guide only (the Rules page's play style turns it on and off).
+  local shared = function() return not get("ownPace") end
   head("left", L.H_LEVELING)
-  row("left", L.R_FLOOR, L.R_FLOOR_HINT, choice(left, nums({ 0, 1, 2, 3 }), "floorTol"))
-  row("left", L.R_CAP, L.R_CAP_HINT, choice(left, nums({ 0, 1, 2, 3 }), "capTol"))
-  row("left", L.R_CAPFIRST, L.R_CAPFIRST_HINT, onOff(left, "capFirst"))
-  row("left", L.R_RUNXP, L.R_RUNXP_HINT, onOff(left, "runXp"))
-  row("left", L.R_RUNXPMAX, L.R_RUNXPMAX_HINT, choice(left, nums({ 1, 2, 3, 4, 5 }), "runXpMax"), function() return get("runXp") end)
+  line("left", function() return L.OWN_FORM_NOTE end, function() return get("ownPace") end)
+  row("left", L.R_FLOOR, L.R_FLOOR_HINT, choice(left, nums({ 0, 1, 2, 3 }), "floorTol"), shared)
+  row("left", L.R_CAP, L.R_CAP_HINT, choice(left, nums({ 0, 1, 2, 3 }), "capTol"), shared)
+  row("left", L.R_CAPFIRST, L.R_CAPFIRST_HINT, onOff(left, "capFirst"), shared)
+  row("left", L.R_RUNXP, L.R_RUNXP_HINT, onOff(left, "runXp"), shared)
+  row("left", L.R_RUNXPMAX, L.R_RUNXPMAX_HINT, choice(left, nums({ 1, 2, 3, 4, 5 }), "runXpMax"), function() return get("runXp") and shared() end)
   head("left", L.H_RUNS)
   row("left", L.R_MINHEROES, L.R_MINHEROES_HINT, choice(left, nums({ 2, 3, 4, 5 }), "minHeroes"))
-  block("left", L.R_CLEAR, L.R_CLEAR_HINT, choice(left, { { L.R_CLEAR_ONE, "one" }, { L.R_CLEAR_N, "n" }, { L.R_CLEAR_ALL, "all" } }, "clearMode"))
-  row("left", L.R_CLEARN, L.R_CLEARN_HINT, choice(left, nums({ 2, 3, 4, 5 }), "clearN"), function() return get("clearMode") == "n" end)
+  block("left", L.R_CLEAR, L.R_CLEAR_HINT, choice(left, { { L.R_CLEAR_ONE, "one" }, { L.R_CLEAR_N, "n" }, { L.R_CLEAR_ALL, "all" } }, "clearMode"), shared)
+  row("left", L.R_CLEARN, L.R_CLEARN_HINT, choice(left, nums({ 2, 3, 4, 5 }), "clearN"), function() return get("clearMode") == "n" and shared() end)
 
   -- Right page
   -- (What Stewards may do was here; there are no Stewards since the two ranks of 27 Oct 2026.)

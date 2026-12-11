@@ -103,10 +103,22 @@ function M:Progress(f, m)
   return { done = #counted > 0 and have >= #counted, have = have, of = #counted }
 end
 
--- The Required milestones of chapter n that are not done yet.
-function M:OpenRequired(f, n)
+-- Done, as the To do shows it: yours alone in Own pace (U375), else the fellowship's.
+function M:Done(f, m)
+  if m.kind ~= "tick" and ns.Journey:OwnPace(f) then return self:HeroDone(f, m, ns.Me()) end
+  return self:Progress(f, m).done
+end
+
+-- The Required milestones of chapter n that are not done yet. name: done by them alone (Own pace, U375: Required
+-- milestones count for each Adventurer alone; you, when not given); ticks stay the fellowship's.
+function M:OpenRequired(f, n, name)
+  name = name or (ns.Journey:OwnPace(f) and ns.Me()) or nil
   local out = {}
-  for _, m in ipairs(self:List(f, n)) do if m.req and not self:Progress(f, m).done then out[#out + 1] = m end end
+  for _, m in ipairs(self:List(f, n)) do
+    if m.req and not (name and m.kind ~= "tick" and self:HeroDone(f, m, name) or ((not name or m.kind == "tick") and self:Progress(f, m).done)) then
+      out[#out + 1] = m
+    end
+  end
   return out
 end
 
@@ -115,6 +127,8 @@ function M:ProgressText(f, m)
   local p = self:Progress(f, m)
   if p.camp then return p.camp end
   if m.kind == "tick" then return p.done and L.MS_TICKED_BY:format(ns.Short(p.by or "?")) or L.MS_NOT_TICKED end
+  -- (Own pace: yours alone, and how many have done it, U375.)
+  if ns.Journey:OwnPace(f) then return (self:HeroDone(f, m, ns.Me()) and L.MS_OWN_DONE or L.MS_OWN_NOT):format(p.have, p.of) end
   return L.MS_HEROES:format(p.have, p.of)
 end
 

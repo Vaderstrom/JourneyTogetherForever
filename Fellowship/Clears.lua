@@ -262,8 +262,31 @@ function C:Entries(f, filter)
   return list
 end
 
--- A chapter unlocks when it becomes the current chapter.
+-- A chapter unlocks when it becomes the current chapter. In Own pace (U375) each Adventurer's chapters instead:
+-- "Brannic finished Chapter II", the same id on every copy that notices it (Clears:Merge keeps one), never one before
+-- where they started. f.ownDone keeps each one's last chapter so noticed, as f.lastChapter does for the fellowship:
+-- a line History's cut has dropped is not written again.
 function C:CheckChapter(f)
+  if J:OwnPace(f) then
+    local have = {}
+    for _, e in ipairs(f.history) do if e.type == "own" then have[e.id] = true end end
+    f.ownDone = type(f.ownDone) == "table" and f.ownDone or {}
+    for name, m in pairs(f.members) do
+      if not J:Uncounted(f, name) then
+        local upTo = J:ChapterOf(f, name) - 1
+        for n = math.max(1, tonumber(m.from) or 1, (tonumber(f.ownDone[name]) or 0) + 1), upTo do
+          local id = "own:" .. name .. ":" .. n
+          if not have[id] and f.journey.chapters[n] then
+            self:Log(f, { type = "own", icon = "chapter", id = id, who = name, ch = n,
+              text = L.H_OWN_DONE:format(ns.Short(name), ns.Journey.Roman(n)) })
+          end
+        end
+        if upTo > (tonumber(f.ownDone[name]) or 0) then f.ownDone[name] = upTo end
+      end
+    end
+    f.lastChapter = nil -- (switched back to a shared style: no lines for the chapters it goes to then)
+    return
+  end
   local cur = J:CurrentIndex(f)
   local last = tonumber(f.lastChapter)
   if last and cur > last then
@@ -295,7 +318,7 @@ end
 -- After Journey Admin changes the needed bosses: Heroes who now have them all get the clear.
 function C:Reevaluate(f)
   for key, heroes in pairs(f.kills) do
-    if ns.Endgame:Tracked(f, key) then
+    if ns.Endgame:Shared(f, key) then
       for name, toks in pairs(heroes) do
         local last = 0
         for _, t in pairs(toks) do last = math.max(last, t) end
@@ -372,7 +395,7 @@ end
 -- A copy from another Hero replaces ours: keep the kills and runs we heard of that the copy does not have yet.
 function C:Merge(into, from)
   for key, heroes in pairs(from.kills or {}) do
-    if ns.Endgame:Tracked(into, key) then
+    if ns.Endgame:Shared(into, key) then
       local undone = into.undone[key] or {}
       for name, toks in pairs(heroes) do
         if into.members[name] then
@@ -396,7 +419,7 @@ function C:Merge(into, from)
     if e.type ~= "run" and e.id and not ids[e.id] then self:Log(into, e) end
   end
   for _, e in ipairs(from.history or {}) do
-    if e.type == "run" and ns.Endgame:Tracked(into, e.key) then
+    if e.type == "run" and ns.Endgame:Shared(into, e.key) then
       local found
       for _, h in ipairs(into.history) do
         if h.type == "run" and h.key == e.key and e.time < (h.last or h.time) + self.SAME_RUN and (e.last or e.time) > h.time - self.SAME_RUN then found = h; break end
@@ -566,7 +589,7 @@ function C:BossDown(encounterID, encounterName)
   for _, base in ipairs(self:KeysHere(instID, iname)) do
     ns.MarkOpen(base) -- a boss died there: it is open, whatever the date said
     for _, key in ipairs(self:Placements(f, base)) do
-      if ns.Endgame:Tracked(f, key) then
+      if ns.Endgame:Tracked(f, key, ns.Me()) then -- (a raid: open for you, U373)
         local b = self:Match(key, encounterID, encounterName)
         if b then self:Kill(f, key, b) end
       end
@@ -645,7 +668,7 @@ Comm:On("RUN", function(sender, d)
   if type(d) ~= "table" or type(d.names) ~= "table" or type(d.key) ~= "string" or type(d.b) ~= "string" then return end
   local f = F:Get(d.fid)
   local t = tonumber(d.t)
-  if not f or f.disbanded or not t or not f.members[sender] or not ns.Endgame:Tracked(f, d.key) then return end
+  if not f or f.disbanded or not t or not f.members[sender] or not ns.Endgame:Tracked(f, d.key, sender) then return end
   -- The sender reports its own group, so it must be in it; names outside the fellowship are dropped.
   local names, inGroup = {}, false
   for _, n in ipairs(d.names) do
@@ -657,7 +680,7 @@ Comm:On("RUN", function(sender, d)
   if not inGroup then return end
   if d.b:sub(1, 1) == "n" then C:Learn(d.key, d.b:sub(2)) end
   local _, _, done = C:Record(f, d.key, t, names, d.b)
-  if done and f == F:Current() then C:ClearedToast(f, d.key, names) end
+  if done and f == F:Home() then C:ClearedToast(f, d.key, names) end -- (not one you are a Friend of, U378)
   F:Changed()
 end)
 

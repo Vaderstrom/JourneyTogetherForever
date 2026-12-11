@@ -12,10 +12,14 @@
 -- more for every row (asked for 10 and more, 30 Oct 2026). Over the world the game's camera goes to first person, so
 -- the world is the backdrop; Look around gives the mouse back to the game to walk and turn and find the place, the
 -- group staying in front (30 Oct 2026). The camera's distance comes back when the photo closes.
+-- U342 (the owner's picks of 29 Nov 2026, its look-only version approved 6 Dec 2026): a Scene in the bar sets the
+-- backdrop and its light at once; Change... opens a side panel with a tab for each part (backdrop, light, frame,
+-- poses, props). More poses, Weapons drawn, Move people, the group's class pets and each one's last ride. The choices
+-- are remembered on every character (ns.db.photo), the poses back at Stand.
 local _, ns = ...
 local L = ns.L
 local UI, Theme, Combat = ns.UI, ns.Theme, ns.Combat
-local F = ns.Fellowship
+local F, Comm = ns.Fellowship, ns.Comm
 
 local PH = {
   actors = {},      -- [name] = actor, kept for the session once its model loaded
@@ -48,10 +52,44 @@ PH.POSES = {
   { "PHOTO_POSE_SALUTE", 113, true }, { "PHOTO_POSE_FLEX", 82, true }, { "PHOTO_POSE_ROAR", 74, true },
   { "PHOTO_POSE_WAVE", 67, true }, { "PHOTO_POSE_BOW", 66, true }, { "PHOTO_POSE_LAUGH", 70, true },
   { "PHOTO_POSE_POINT", 84, true }, { "PHOTO_POSE_DANCE", 69 }, { "PHOTO_POSE_KNEEL", 75 }, { "PHOTO_POSE_SIT", 97 },
+  -- U342: more of the game's emotes (EmoteApplaud 80 to EmoteBeg 79 play once; EmoteEat 61 goes on; Sleep 100, the
+  -- loop, as Sit's 97). One a model lacks is left out where the game can say (HasAnimation).
+  { "PHOTO_POSE_APPLAUD", 80, true }, { "PHOTO_POSE_TALK", 60, true }, { "PHOTO_POSE_SHOUT", 81, true },
+  { "PHOTO_POSE_SHY", 83, true }, { "PHOTO_POSE_CRY", 77, true }, { "PHOTO_POSE_RUDE", 73, true },
+  { "PHOTO_POSE_CHICKEN", 78, true }, { "PHOTO_POSE_BEG", 79, true }, { "PHOTO_POSE_KISS", 76, true },
+  { "PHOTO_POSE_EAT", 61 }, { "PHOTO_POSE_SLEEP", 100 },
 }
 PH.AGAIN = 4 -- seconds from one start of a pose that plays once to the next
--- Backdrops: the world itself (the interface hidden), a dark studio, the chapter's picture, the dungeon's.
-PH.BACKDROPS = { "world", "studio", "chapter", "dungeon" }
+-- Backdrops (U342): the world itself (the interface hidden), the place's loading screen (a dungeon's: outside one we
+-- know none), the chapter's picture, three studio colours and our four painted sets (Media\Photo*.tga, made in the
+-- Gemini app; one whose picture is missing is left out).
+PH.BACKDROPS = { "world", "dungeon", "chapter", "light", "studio", "colours", "tavern", "camp", "road", "throne" }
+PH.SETS = { tavern = "PhotoTavern", camp = "PhotoCamp", road = "PhotoRoad", throne = "PhotoThrone" }
+-- Light to match, the scene's one light: { ambient, diffuse, direction }. "world" follows the realm's hour.
+PH.LIGHTS = {
+  day = { { 0.6, 0.57, 0.55 }, { 0.95, 0.9, 0.82 }, { -0.7, 0.3, -0.65 } },
+  dusk = { { 0.42, 0.34, 0.36 }, { 1, 0.62, 0.38 }, { -0.9, 0.45, -0.2 } },
+  night = { { 0.2, 0.24, 0.38 }, { 0.42, 0.52, 0.85 }, { -0.6, 0.3, -0.7 } },
+  fire = { { 0.24, 0.16, 0.12 }, { 1, 0.58, 0.24 }, { -0.95, 0.15, 0.1 } },
+}
+PH.LIGHT_KEYS = { "day", "dusk", "night", "fire", "world" }
+-- Frames: none, the Chronicle page (U340's border), the game's gold frame, the book's leather. Not picked: the
+-- window's own (the Chronicle page in Book, none in Frame).
+PH.FRAMES = { "none", "chronicle", "gold", "leather" }
+PH.GOLD_EDGE = "Interface\\DialogFrame\\UI-DialogBox-Gold-Border"
+-- Scenes (the bar): a backdrop with its light, the frame the window's own. "own" is the side panel's last mix.
+PH.SCENES = { "world", "studio", "chapter", "dungeon", "tavern", "camp", "road", "throne" }
+PH.SCENE_LIGHT = { world = "world", studio = "day", chapter = "day", dungeon = "day", tavern = "fire", camp = "fire",
+  road = "day", throne = "day" }
+PH.TABS = { "backdrop", "light", "frame", "poses", "props" }
+PH.PANEL_W, PH.ROW_H, PH.PANEL_POSES = 340, 26, 12
+-- A pet stands this far behind its owner (yards), and this part of a place to the right: in front, a bear hid the next
+-- Adventurer and their name (the check of 11 Dec 2026).
+PH.PET = { -0.6, 0.5 }
+-- What is remembered on every character (ns.db.photo), with its first value. frameKind false: the window's own.
+PH.KEEP = { backdrop = "world", light = "world", frameKind = false, own = false, weapons = false, pets = true,
+  mounts = false, showNames = true, showCaption = true }
+PH.rides = {} -- [name] = the mount ID each one last rode (false: none), as they answered this session
 
 ---------------------------------------------------------------------------
 -- Where everyone stands
@@ -120,6 +158,7 @@ end
 -- The pose an actor holds. A model loads after SetModelByUnit returns and then takes the unit's own stance: you
 -- crouched as on your mount in the twelve-person photo (seen in the check, 30 Oct 2026). It is set again once loaded.
 local function hold(a, pose)
+  if a.riding then a.anim, a.once = nil, nil; return end -- (on a mount: the ride's own pose, AttachToMount)
   a.anim, a.once, a.since = pose[2], pose[3], GetTime()
   a:SetAnimation(pose[2])
 end
@@ -142,7 +181,7 @@ function PH:Again(now)
       a.since = now
       self.restarts = (self.restarts or 0) + 1
       a:SetAnimation(0)
-      C_Timer.After(0, function() if a.once then a:SetAnimation(a.anim) end end)
+      ns.After(0, function() if a.once then a:SetAnimation(a.anim) end end)
     end
   end
 end
@@ -158,9 +197,9 @@ function PH:Load(name)
     a = newActor(self.frame.scene)
     self.actors[name] = a
   end
-  -- sheathed weapons look calmer in a photo; the game says false when the unit cannot be drawn.
+  -- sheathed unless Weapons drawn (U342); the game says false when the unit cannot be drawn.
   a.drawn = nil
-  if a:SetModelByUnit(unit, true) ~= false then a.loaded = true end
+  if a:SetModelByUnit(unit, not PH.weapons) ~= false then a.loaded = true end
   return a.loaded and a or nil
 end
 
@@ -174,7 +213,7 @@ function PH:StandIn(name)
     self.actors[key] = a
   end
   a.drawn = nil
-  if a:SetModelByUnit("player", true) ~= false then a.loaded = true end
+  if a:SetModelByUnit("player", not PH.weapons) ~= false then a.loaded = true end
   return a.loaded and a or nil
 end
 
@@ -231,7 +270,7 @@ end
 function PH:Build()
   if self.frame then return self.frame end
   if Combat:InCombat() then return nil end
-  self.backdrop, self.showNames, self.showCaption = "world", true, true
+  self:Restore()
   -- No parent: it stays when the interface (UIParent) hides; the interface's scale, so sizes match the book's.
   local f = CreateFrame("Frame", nil, nil)
   f:SetFrameStrata("FULLSCREEN_DIALOG")
@@ -291,23 +330,40 @@ function PH:Build()
   f.mount = CreateFrame("Frame", nil, f)
   f.mount:SetAllPoints()
   f.mount:SetFrameLevel(s:GetFrameLevel() + 3)
-  f.mount.sides = {}
+  -- U342: the same border in the book's leather (dark as the book's own) or dark round the game's gold frame.
+  f.mount.sides, f.mount.leather, f.mount.dark = {}, {}, {}
   for i = 1, 4 do
     local t = UI.PagePaper(f.mount, "BACKGROUND", 0)
     t.base = { t:GetTexCoord() }
     f.mount.sides[i] = t
+    local l = f.mount:CreateTexture(nil, "BACKGROUND", nil, 0)
+    if l:SetTexture(ns.MEDIA .. "BookFront") == false then Theme:Fill(l, "frame") else ns.Book.Leather(l) end
+    l.base = { 0, 0, 0, 1, 1, 0, 1, 1 }
+    f.mount.leather[i] = l
+    local d = f.mount:CreateTexture(nil, "BACKGROUND", nil, 0)
+    d:SetColorTexture(0.045, 0.035, 0.025, 1)
+    f.mount.dark[i] = d
   end
-  local sd = f.mount.sides
-  sd[1]:SetPoint("TOPLEFT"); sd[1]:SetPoint("BOTTOMRIGHT", s, "TOPRIGHT", PH.MOUNT, 0)
-  sd[2]:SetPoint("TOPLEFT", s, "BOTTOMLEFT", -PH.MOUNT, 0); sd[2]:SetPoint("BOTTOMRIGHT")
-  sd[3]:SetPoint("TOPLEFT", s, "TOPLEFT", -PH.MOUNT, 0); sd[3]:SetPoint("BOTTOMRIGHT", s, "BOTTOMLEFT")
-  sd[4]:SetPoint("TOPLEFT", s, "TOPRIGHT"); sd[4]:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", PH.MOUNT, 0)
+  for _, sd in ipairs({ f.mount.sides, f.mount.leather, f.mount.dark }) do
+    sd[1]:SetPoint("TOPLEFT"); sd[1]:SetPoint("BOTTOMRIGHT", s, "TOPRIGHT", PH.MOUNT, 0)
+    sd[2]:SetPoint("TOPLEFT", s, "BOTTOMLEFT", -PH.MOUNT, 0); sd[2]:SetPoint("BOTTOMRIGHT")
+    sd[3]:SetPoint("TOPLEFT", s, "TOPLEFT", -PH.MOUNT, 0); sd[3]:SetPoint("BOTTOMRIGHT", s, "BOTTOMLEFT")
+    sd[4]:SetPoint("TOPLEFT", s, "TOPRIGHT"); sd[4]:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", PH.MOUNT, 0)
+  end
+  -- The game's gold dialog edge round the photo; left out of the choices where the client lacks the picture.
+  f.mount.gold = CreateFrame("Frame", nil, f.mount, "BackdropTemplate")
+  f.mount.gold:SetPoint("TOPLEFT", s, "TOPLEFT", -10, 10); f.mount.gold:SetPoint("BOTTOMRIGHT", s, "BOTTOMRIGHT", 10, -10)
+  f.mount.gold:SetBackdrop({ edgeFile = PH.GOLD_EDGE, edgeSize = 32 })
+  local probe = f.mount:CreateTexture()
+  self.goldOk = probe:SetTexture(PH.GOLD_EDGE) ~= false
+  probe:Hide()
   f.mount.corners = {}
   for i, c in ipairs({ { "TOPLEFT", 0, 1, 0, 1 }, { "TOPRIGHT", 1, 0, 0, 1 }, { "BOTTOMLEFT", 0, 1, 1, 0 }, { "BOTTOMRIGHT", 1, 0, 1, 0 } }) do
     local t = f.mount:CreateTexture(nil, "ARTWORK")
     t:SetSize(PH.CORNER, PH.CORNER)
     t:SetPoint(c[1], s, c[1], c[1]:find("LEFT") and -4 or 4, c[1]:find("TOP") and 4 or -4)
-    t:SetShown(t:SetTexture(ns.MEDIA .. "BookPhotoCorner") ~= false)
+    t.ok = t:SetTexture(ns.MEDIA .. "BookPhotoCorner") ~= false
+    t:SetShown(t.ok)
     t:SetTexCoord(c[2], c[3], c[4], c[5])
     f.mount.corners[i] = t
   end
@@ -340,19 +396,27 @@ function PH:Build()
   f.bar = bar
   f.pose = stepper(bar, 220, function() PH:StepPose(-1) end, function() PH:StepPose(1) end, function() return PH:PoseText() end)
   f.pose:SetPoint("LEFT", 24, 0)
-  f.backdrop = stepper(bar, 190, function() PH:StepBackdrop(-1) end, function() PH:StepBackdrop(1) end,
-    function() return L.PHOTO_BACKDROP:format(L["PHOTO_BG_" .. PH.backdrop:upper()]) end)
-  f.backdrop:SetPoint("LEFT", f.pose, "RIGHT", 24, 0)
-  f.names = UI.Checkbox(bar, function() return PH.showNames end, function(v) PH.showNames = v; PH:Labels() end)
-  f.names:SetPoint("LEFT", f.backdrop, "RIGHT", 24, 0)
+  f.scenes = stepper(bar, 180, function() PH:StepScene(-1) end, function() PH:StepScene(1) end,
+    function() return L.PHOTO_SCENE:format(L["PHOTO_SCENE_" .. PH:Scene():upper()]) end)
+  f.scenes:SetPoint("LEFT", f.pose, "RIGHT", 24, 0)
+  f.change = UI.TextButton(bar, L.PHOTO_CHANGE, function() PH:Panel(not PH.frame.panel:IsShown()) end, "plain", 13)
+  f.change:SetPoint("LEFT", f.scenes, "RIGHT", 8, 0)
+  f.names = UI.Checkbox(bar, function() return PH.showNames end, function(v) PH.showNames = v; PH:Labels(); PH:Save() end)
+  f.names:SetPoint("LEFT", f.change, "RIGHT", 20, 0)
   f.namesText = UI.Text(bar, 13, "goldText")
   f.namesText:SetPoint("LEFT", f.names, "RIGHT", 2, 0)
   f.namesText:SetText(L.PHOTO_NAMES)
-  f.cap = UI.Checkbox(bar, function() return PH.showCaption end, function(v) PH.showCaption = v; f.caption:SetShown(v) end)
+  f.cap = UI.Checkbox(bar, function() return PH.showCaption end,
+    function(v) PH.showCaption = v; f.caption:SetShown(v); PH:Save() end)
   f.cap:SetPoint("LEFT", f.namesText, "RIGHT", 16, 0)
   f.capText = UI.Text(bar, 13, "goldText")
   f.capText:SetPoint("LEFT", f.cap, "RIGHT", 2, 0)
   f.capText:SetText(L.PHOTO_CAPTION)
+  f.mountsBox = UI.Checkbox(bar, function() return PH.mounts end, function(v) PH:SetMounts(v) end)
+  f.mountsBox:SetPoint("LEFT", f.capText, "RIGHT", 16, 0)
+  f.mountsText = UI.Text(bar, 13, "goldText")
+  f.mountsText:SetPoint("LEFT", f.mountsBox, "RIGHT", 2, 0)
+  f.mountsText:SetText(L.PHOTO_MOUNTS)
   f.close = UI.TextButton(bar, L.PHOTO_CLOSE, function() PH:Close() end, "plain", 13)
   f.close:SetPoint("RIGHT", -24, 0)
   f.take = UI.TextButton(bar, L.PHOTO_TAKE, function() PH:Take() end, "primary", 14)
@@ -378,6 +442,7 @@ function PH:Build()
   f.saved:SetPoint("TOP", s, "TOP", 0, -40)
   shadow(f.saved)
   f.saved:Hide()
+  self:BuildPanel(f)
 
   self.frame = f
   -- (After the caption's own painters: in the mount it stays in ink when the theme repaints.)
@@ -385,38 +450,57 @@ function PH:Build()
   return f
 end
 
--- Window: Book's mount (U340), or the whole screen with the caption top left (Frame). The scene, and so the framing,
--- the clicks and the names, is the picture inside the border.
-function PH:Mount(book)
+-- The frame round the photo (PH.FRAMES; true is the Chronicle page, Window: Book's mount of U340), or none: the whole
+-- screen with the caption top left. The scene, and so the framing, the clicks and the names, is the picture inside
+-- the border.
+function PH:Mount(kind)
+  if kind == true then kind = "chronicle" elseif not kind then kind = "none" end
   local fr = self.frame
   local s, m = fr.scene, fr.mount
-  self.mounted = book and true or false
+  local on = kind ~= "none"
+  self.mounted = kind
   s:ClearAllPoints()
-  if book then
+  if on then
     s:SetPoint("TOPLEFT", fr, "TOPLEFT", self.MOUNT, -self.MOUNT)
     s:SetPoint("BOTTOMRIGHT", fr, "BOTTOMRIGHT", -self.MOUNT, self.MOUNT_FOOT)
   else s:SetAllPoints() end
-  m:SetShown(book)
-  fr.fadeTop:SetShown(not book); fr.fadeBottom:SetShown(not book)
+  m:SetShown(on)
+  for i = 1, 4 do
+    m.sides[i]:SetShown(kind == "chronicle"); m.leather[i]:SetShown(kind == "leather"); m.dark[i]:SetShown(kind == "gold")
+  end
+  for _, c in ipairs(m.corners) do c:SetShown(kind == "chronicle" and c.ok) end
+  m.gold:SetShown(kind == "gold")
+  fr.fadeTop:SetShown(not on); fr.fadeBottom:SetShown(not on)
   fr.caption:ClearAllPoints()
-  if book then fr.caption:SetPoint("TOPLEFT", s, "BOTTOMLEFT", 0, -14) else fr.caption:SetPoint("TOPLEFT", 40, -36) end
-  -- Each side shows its own part of one sheet of paper (the screen's).
+  if on then fr.caption:SetPoint("TOPLEFT", s, "BOTTOMLEFT", 0, -14) else fr.caption:SetPoint("TOPLEFT", 40, -36) end
+  -- Each side shows its own part of one sheet (the screen's): the paper, or the leather.
   local w, h = UIParent:GetWidth(), UIParent:GetHeight()
-  if book and w and h and w > 0 and h > 0 then
+  if on and w and h and w > 0 and h > 0 then
     local mx, my, foot = self.MOUNT / w, self.MOUNT / h, 1 - self.MOUNT_FOOT / h
-    for i, part in ipairs({ { 0, 1, 0, my }, { 0, 1, foot, 1 }, { 0, mx, my, foot }, { 1 - mx, 1, my, foot } }) do
-      local t = m.sides[i]
-      local l, top, _, bottom, r = unpack(t.base)
-      if l and r then
-        t:SetTexCoord(l + (r - l) * part[1], l + (r - l) * part[2], top + (bottom - top) * part[3], top + (bottom - top) * part[4])
+    for _, set in ipairs({ m.sides, m.leather }) do
+      for i, part in ipairs({ { 0, 1, 0, my }, { 0, 1, foot, 1 }, { 0, mx, my, foot }, { 1 - mx, 1, my, foot } }) do
+        local t = set[i]
+        local l, top, _, bottom, r = unpack(t.base)
+        if l and r then
+          t:SetTexCoord(l + (r - l) * part[1], l + (r - l) * part[2], top + (bottom - top) * part[3], top + (bottom - top) * part[4])
+        end
       end
     end
   end
   self:PaintCaption()
 end
 
+-- The frame shown: the one picked, else the window's own.
+function PH:FrameNow()
+  local k = self.frameKind
+  for _, x in ipairs(self.FRAMES) do
+    if x == k and (k ~= "gold" or self.goldOk) then return k end
+  end
+  return ns.Book:On() and "chronicle" or "none"
+end
+
 function PH:PaintCaption()
-  local fr, book = self.frame, self.mounted
+  local fr, book = self.frame, self.mounted == "chronicle"
   if not fr then return end
   fr.title:SetTextColor(Theme:RGBA(book and "ink" or "goldText"))
   fr.sub:SetTextColor(Theme:RGBA(book and "ink2" or "chipText"))
@@ -450,9 +534,9 @@ function PH:Cast(f, standIns, extra)
   end)
   local cast, missing = {}, {}
   for _, name in ipairs(names) do
-    local a = self:Load(name)
-    if not a and standIns then a = self:StandIn(name) end
-    if a then cast[#cast + 1] = { name = name, actor = a } else missing[#missing + 1] = name end
+    local a, stand = self:Load(name), nil
+    if not a and standIns then a = self:StandIn(name); stand = a ~= nil or nil end
+    if a then cast[#cast + 1] = { name = name, actor = a, standIn = stand } else missing[#missing + 1] = name end
   end
   return cast, missing
 end
@@ -464,7 +548,10 @@ function PH:Open(opts)
   if not f or not self:Build() then return false end
   local fr = self.frame
   fr:SetScale(UIParent:GetEffectiveScale()) -- the interface's scale may have changed
-  for _, a in pairs(self.actors) do a:Hide() end
+  for _, a in pairs(self.actors) do
+    if a.riding then self:Unride(a) end
+    a:Hide()
+  end
   local cast, missing = self:Cast(f, opts.standIns, opts.extra)
   self.cast, self.missing, self.chosen, self.key = cast, missing, nil, self:DungeonHere()
   self.gap, self.height, self.measured = self.GAP, self.HEIGHT, false
@@ -504,33 +591,39 @@ function PH:Open(opts)
   local where = d and d[2] or (ch and L.PHOTO_CHAPTER:format(ns.Journey.Roman(ch.n), ch.name) or L.BN_JOURNEY_DONE)
   fr.sub:SetText(L.PHOTO_SUB:format(where, date(L.MO_DAY)))
   fr.caption:SetShown(self.showCaption)
-  self:Mount(ns.Book:On())
+  self.moving, self.moved = false, false
+  self:Hint()
+  fr.panel:Hide()
+  self:Mount(self:FrameNow())
   -- The camera: a first guess, everyone in, the middle of the front row at chest height; PH:Fit measures and
   -- corrects it once the scene is on the screen.
   self.dist, self.tx, self.ty, self.tz = PH.Distance(#cast, self.ROW, self.GAP), 0, 0, 1.05
-  if self.backdrop == "dungeon" and not self.key then self.backdrop = "world" end
   self:Camera()
   self.zoom = nil
+  self:SetLight(self.light)
   self:SetBackdrop(self.backdrop)
+  self:Props()
+  if self.mounts then self:AskRides() end
   self:Look(false)
-  fr.pose:Refresh(); fr.names:Refresh(); fr.cap:Refresh()
+  self:Refresh()
   -- The interface goes; the photo stays (it has no parent). The book comes back with the interface.
   self.book = ns.Window:IsOpen()
   if UIParent:IsShown() then self.hidUI = true; UIParent:Hide() end
   self:WorldNames(false)
   fr:Show()
+  self:BarFit()
   -- The scene is drawn from the next frame on: measure and frame the group then, twice, then the names.
-  C_Timer.After(0, function()
+  ns.After(0, function()
     PH:Fit()
-    C_Timer.After(0, function() PH:Fit(); PH:Labels(); PH:Hold() end)
+    ns.After(0, function() PH:Fit(); PH:Labels(); PH:Hold() end)
   end)
   -- A model that loads late is measured a moment later; the group is spaced and framed again then.
-  C_Timer.After(0.4, function()
+  ns.After(0.4, function()
     if PH:IsOpen() and not PH.measured then PH:Fit(); PH:Fit(); PH:Labels() end
     if PH:IsOpen() then PH:Hold() end
   end)
   if self.again then self.again:Cancel() end
-  self.again = C_Timer.NewTicker(0.25, function() PH:Again(GetTime()) end)
+  self.again = ns.NewTicker(0.25, function() PH:Again(GetTime()) end)
   return true
 end
 
@@ -543,6 +636,7 @@ function PH:IsOpen() return self.frame ~= nil and self.frame:IsShown() end
 
 function PH:Close()
   if not self.frame then return end
+  self.moving = false
   self:Look(false)
   self.frame:Hide()
   self.drag = nil
@@ -633,7 +727,7 @@ end
 function PH:Measure()
   local wide, tall
   for _, c in ipairs(self.cast) do
-    local a = c.actor
+    local a = c.mount or c.actor
     if not a.GetActiveBoundingBox then return nil end
     local ok, x1, y1, z1, x2, y2, z2 = pcall(a.GetActiveBoundingBox, a)
     -- (Two vectors in some clients, six numbers in others.)
@@ -643,7 +737,7 @@ function PH:Measure()
     if not ok or type(z2) ~= "number" or type(z1) ~= "number" or z2 - z1 <= 0 then return nil end
     -- Across the row, whichever way the model is drawn: its width or its depth, the larger.
     wide = math.max(wide or 0, math.abs(y2 - y1), math.abs(x2 - x1))
-    tall = math.max(tall or 0, z2 - z1)
+    tall = math.max(tall or 0, (z2 - z1) * (c.mount and 1.5 or 1)) -- (on a mount: the rider sits above it)
   end
   return wide, tall
 end
@@ -656,11 +750,54 @@ function PH:Spread()
   self.measured = true
   self.gap = ns.Clamp(wide + self.ROOM, self.GAP, 3)
   self.height = ns.Clamp(tall, 1, 4)
-  local places = PH.Places(#self.cast, self.ROW, self.gap, self.BACK)
+  -- (Moved by hand, U342: they stay where they were put, on their ride or off it.)
+  local places = not self.moved and PH.Places(#self.cast, self.ROW, self.gap, self.BACK)
   for i, c in ipairs(self.cast) do
-    c.x, c.y = places[i].x, places[i].y
-    c.actor:SetPosition(c.x, c.y, 0)
+    if places then c.x, c.y = places[i].x, places[i].y end
+    self:Place(c)
   end
+end
+
+-- A member where they stand (their mount, when riding), their pet beside them.
+function PH:Place(c)
+  local a = c.mount or c.actor
+  a:SetPosition(c.x, c.y, 0)
+  if c.pet then c.pet:SetPosition(c.x + self.PET[1], c.y + self.PET[2] * (self.gap or self.GAP), 0) end
+end
+
+-- The bar on one line; on a narrow screen (its ticks would run under Look around: about 1300 wide) the steppers at
+-- the top and the ticks on a second line under them.
+function PH:BarFit()
+  local f = self.frame
+  f.bar:SetHeight(60)
+  f.pose:ClearAllPoints(); f.pose:SetPoint("LEFT", 24, 0)
+  f.names:ClearAllPoints(); f.names:SetPoint("LEFT", f.change, "RIGHT", 20, 0)
+  local r, l = f.mountsText:GetRight(), f.look:GetLeft()
+  if r and l and r + 16 > l then
+    f.bar:SetHeight(96)
+    f.pose:ClearAllPoints(); f.pose:SetPoint("TOPLEFT", 24, -12)
+    f.names:ClearAllPoints(); f.names:SetPoint("TOPLEFT", f.pose, "BOTTOMLEFT", 0, -10)
+  end
+end
+
+-- Back in a row: everyone where the photo first put them, facing the camera.
+function PH:InARow()
+  local places = PH.Places(#self.cast, self.ROW, self.gap or self.GAP, self.BACK)
+  for i, c in ipairs(self.cast) do
+    c.x, c.y, c.yaw = places[i].x, places[i].y, 0
+    local a = c.mount or c.actor
+    a:SetYaw(0)
+    self:Place(c)
+  end
+  self.moved = false
+  self:Labels()
+end
+
+-- Framed again a frame later (a new frame or mounts change the picture's size or the group's); respace: spaced
+-- again by the models too.
+function PH:Refit(respace)
+  if respace then self.measured = false end
+  ns.After(0, function() if PH:IsOpen() then PH:Fit(); PH:Fit(); PH:Labels() end end)
 end
 
 -- Frames the group from what the scene draws (Project3DPointTo2D): the guessed distance showed only legs, about
@@ -706,8 +843,39 @@ function PH:Zoom(delta)
   self:Labels()
 end
 
+-- The studio's colours, bottom then top: dark, light, and the fellowship's own (as its crest).
+local function studio(kind, f)
+  if kind == "light" then return { 0.62, 0.6, 0.56, 1 }, { 0.92, 0.9, 0.86, 1 } end
+  if kind == "colours" then
+    local r, g, b = ns.Hex((f and f.color) or ns.BANNERS[1][2])
+    return { r * 0.25, g * 0.25, b * 0.25, 1 }, { r * 0.75, g * 0.75, b * 0.75, 1 }
+  end
+  return { 0.02, 0.015, 0.01, 1 }, { 0.16, 0.12, 0.08, 1 }
+end
+
+-- The backdrops shown now: the dungeon's only in one, a painted set only with its picture.
+function PH:Backdrops()
+  local list = {}
+  self.setOk = self.setOk or {}
+  for _, k in ipairs(self.BACKDROPS) do
+    local set = self.SETS[k]
+    if set and self.setOk[k] == nil and self.frame then
+      local t = self.frame.over:CreateTexture()
+      self.setOk[k] = t:SetTexture(ns.MEDIA .. set) ~= false
+      t:Hide()
+    end
+    if (k ~= "dungeon" or self.key) and (not set or self.setOk[k]) then list[#list + 1] = k end
+  end
+  return list
+end
+
 function PH:SetBackdrop(kind)
   local fr, f = self.frame, F:Current()
+  -- A backdrop not here now (the dungeon outside one, a painted set without its picture): the world. Here, not only at
+  -- Open: your own mix keeps its backdrop from another photo (the audit of 11 Dec 2026).
+  local here = false
+  for _, k in ipairs(self:Backdrops()) do if k == kind then here = true end end
+  if not here then kind = "world" end
   self.backdrop = kind
   -- The interface's size: the same as the photo's (same scale and place), and known before the photo is first shown.
   local w, h = UIParent:GetWidth(), UIParent:GetHeight()
@@ -716,9 +884,12 @@ function PH:SetBackdrop(kind)
   fr.bg:SetShown(kind ~= "world")
   fr.veil:SetShown(kind == "chapter" or kind == "dungeon")
   fr.bg:SetTexCoord(0, 1, 0, 1)
-  if kind == "studio" then
+  if kind == "studio" or kind == "light" or kind == "colours" then
     fr.bg:SetColorTexture(1, 1, 1, 1)
-    fr.bg:SetGradient("VERTICAL", CreateColor(0.02, 0.015, 0.01, 1), CreateColor(0.16, 0.12, 0.08, 1))
+    UI.SetGradient(fr.bg, "VERTICAL", studio(kind, f))
+  elseif self.SETS[kind] then
+    fr.bg:SetGradient("VERTICAL", CreateColor(1, 1, 1, 1), CreateColor(1, 1, 1, 1))
+    if fr.bg:SetTexture(ns.MEDIA .. self.SETS[kind]) ~= false then UI.Cover(fr.bg, 2, w, h, 0.5) end
   elseif kind == "chapter" and f then
     fr.bg:SetGradient("VERTICAL", CreateColor(1, 1, 1, 1), CreateColor(1, 1, 1, 1))
     ns.Pages:SetChapterArt(fr.bg, ns.Pages:ArtOf(f, ns.Journey:CurrentIndex(f)) or 1, w, h, 0.5)
@@ -726,36 +897,498 @@ function PH:SetBackdrop(kind)
     fr.bg:SetGradient("VERTICAL", CreateColor(1, 1, 1, 1), CreateColor(1, 1, 1, 1))
     ns.SetDungeonArt(fr.bg, self.key, w, h)
   end
-  fr.backdrop:Refresh()
+  self:Refresh()
 end
 
-function PH:StepBackdrop(dir)
-  local list = {}
-  for _, k in ipairs(self.BACKDROPS) do if k ~= "dungeon" or self.key then list[#list + 1] = k end end
-  local at = 1
-  for i, k in ipairs(list) do if k == self.backdrop then at = i end end
-  self:SetBackdrop(list[(at - 1 + dir) % #list + 1])
+-- The light the scene has now: the one picked, or as the world is (day inside a dungeon; dusk and night by the
+-- realm's hour, as the game's sky).
+function PH:LightNow()
+  if self.light ~= "world" then return self.LIGHTS[self.light] and self.light or "day" end
+  if IsInInstance() then return "day" end
+  local hour = GetGameTime and GetGameTime() or 12
+  if hour >= 7 and hour < 18 then return "day" end
+  if (hour >= 18 and hour < 21) or (hour >= 5 and hour < 7) then return "dusk" end
+  return "night"
+end
+
+function PH:SetLight(k)
+  self.light = (self.LIGHTS[k] or k == "world") and k or "day"
+  local l, s = self.LIGHTS[self:LightNow()], self.frame.scene
+  s:SetLightAmbientColor(unpack(l[1]))
+  s:SetLightDiffuseColor(unpack(l[2]))
+  s:SetLightDirection(unpack(l[3]))
+end
+
+-- The scene now: the one whose backdrop and light these are with the window's own frame, else "own".
+function PH:Scene()
+  if not self.frameKind then
+    for _, k in ipairs(self.SCENES) do
+      if self.backdrop == k and self.light == self.SCENE_LIGHT[k] then return k end
+    end
+  end
+  return "own"
+end
+
+function PH:SetScene(k)
+  local o = k == "own" and self.own
+  if o then
+    self.frameKind = o.frameKind or false
+    self:SetLight(o.light)
+    self:SetBackdrop(o.backdrop)
+  else
+    self.frameKind = false
+    self:SetLight(self.SCENE_LIGHT[k])
+    self:SetBackdrop(k)
+  end
+  self:Mount(self:FrameNow())
+  self:Refit()
+  self:Save()
+  self:Refresh()
+end
+
+-- The bar's Scene: the scenes there are here, then your own mix once you made one.
+function PH:StepScene(dir)
+  local list, have = {}, {}
+  for _, k in ipairs(self:Backdrops()) do have[k] = true end
+  for _, k in ipairs(self.SCENES) do if have[k] then list[#list + 1] = k end end
+  if self.own then list[#list + 1] = "own" end
+  local cur, at = self:Scene(), nil
+  for i, k in ipairs(list) do if k == cur then at = i end end
+  at = at or (dir > 0 and 0 or #list + 1)
+  self:SetScene(list[(at - 1 + dir) % #list + 1])
+end
+
+-- A pick in the side panel. A mix that is no scene is kept as your own.
+function PH:Pick(what, v)
+  if what == "backdrop" then self:SetBackdrop(v)
+  elseif what == "light" then self:SetLight(v)
+  else
+    self.frameKind = v ~= (ns.Book:On() and "chronicle" or "none") and v or false
+    self:Mount(self:FrameNow())
+    self:Refit()
+  end
+  if self:Scene() == "own" then self.own = { backdrop = self.backdrop, light = self.light, frameKind = self.frameKind } end
+  self:Save()
+  self:Refresh()
+end
+
+function PH:Restore()
+  local t = ns.db and ns.db.photo or {}
+  for k, v in pairs(self.KEEP) do
+    if t[k] == nil then self[k] = v else self[k] = t[k] end
+  end
+end
+
+function PH:Save()
+  if not ns.db then return end
+  local t = {}
+  for k in pairs(self.KEEP) do t[k] = self[k] end
+  ns.db.photo = t
+end
+
+-- The bar and the side panel, as they stand.
+function PH:Refresh()
+  local fr = self.frame
+  if not fr then return end
+  fr.pose:Refresh(); fr.scenes:Refresh(); fr.names:Refresh(); fr.cap:Refresh(); fr.mountsBox:Refresh()
+  self:PanelRefresh()
+end
+
+function PH:Hint()
+  self.frame.hint:SetText(self.moving and L.PHOTO_HINT_MOVE or L.PHOTO_HINT)
+end
+
+-- Whether a's model has animation id; where the game cannot say, it has.
+local function has(a, id)
+  if not (a and a.HasAnimation) then return true end
+  return a:HasAnimation(id) and true or false
+end
+
+-- The next pose from cur that ok allows (what a model lacks is left out); none allowed: the next one, as before.
+local function nextPose(cur, dir, ok)
+  local n, at = #PH.POSES, cur
+  for _ = 1, n do
+    at = (at - 1 + dir) % n + 1
+    if ok(PH.POSES[at][2]) then return at end
+  end
+  return (cur - 1 + dir) % n + 1
 end
 
 -- The pose of the one chosen, or everyone's (nobody chosen).
 function PH:PoseText()
   local c = self.chosen and self.cast[self.chosen]
-  local pose = self.POSES[(c and c.pose) or self.allPose or 1]
-  return L.PHOTO_POSE:format(c and ns.Short(c.name) or L.PHOTO_EVERYONE, L[pose[1]])
+  return L.PHOTO_POSE:format(c and ns.Short(c.name) or L.PHOTO_EVERYONE, self:PoseName(self.chosen or 0))
 end
 
-function PH:StepPose(dir)
-  local n = #self.POSES
-  local c = self.chosen and self.cast[self.chosen]
+-- The name of who's pose (0: everyone's).
+function PH:PoseName(who)
+  local c = who and who > 0 and self.cast[who]
+  return L[self.POSES[(c and c.pose) or self.allPose or 1][1]]
+end
+
+-- who: the index of someone in the photo, 0 for everyone; nil: the one chosen, or everyone.
+function PH:StepPose(dir, who)
+  who = who or self.chosen or 0
+  local c = who > 0 and self.cast[who]
   if c then
-    c.pose = (c.pose - 1 + dir) % n + 1
+    c.pose = nextPose(c.pose, dir, function(id) return has(c.actor, id) end)
     hold(c.actor, self.POSES[c.pose])
   else
-    self.allPose = ((self.allPose or 1) - 1 + dir) % n + 1
+    self.allPose = nextPose(self.allPose or 1, dir, function(id)
+      for _, x in ipairs(self.cast) do if has(x.actor, id) then return true end end
+      return false
+    end)
     for _, x in ipairs(self.cast) do x.pose = self.allPose end
     self:Hold()
   end
-  self.frame.pose:Refresh()
+  self:Refresh()
+end
+
+function PH:SetWeapons(on)
+  self.weapons = on and true or false
+  for _, c in ipairs(self.cast or {}) do
+    if c.actor.SetSheathed then c.actor:SetSheathed(not self.weapons) end
+  end
+  self:Save()
+  self:Refresh()
+end
+
+function PH:SetPets(on)
+  self.pets = on and true or false
+  if self:IsOpen() then self:Props() end
+  self:Save()
+  self:Refresh()
+end
+
+function PH:SetMounts(on)
+  self.mounts = on and true or false
+  if self:IsOpen() then
+    if self.mounts then self:AskRides() end
+    self:Props()
+    self:Refit(true)
+  end
+  self:Save()
+  self:Refresh()
+end
+
+---------------------------------------------------------------------------
+-- Props: the class pets and the mounts (U342)
+---------------------------------------------------------------------------
+-- The pet unit of a member's unit: yours, and those in your party or raid (hunters' and warlocks' pets).
+function PH.PetUnit(unit)
+  if unit == "player" then return "pet" end
+  local kind, n = (unit or ""):match("^(%a+)(%d+)$")
+  if kind == "party" or kind == "raid" then return kind .. "pet" .. n end
+  return nil
+end
+
+-- A pet's creature display. Drawn by its unit, a hunter's bear came out white, with no fur or eyes (the check of 11 Dec
+-- 2026), so a pet is drawn by its display, as the game's Stable draws it: yours from the Stable's active pets (by its
+-- name), any other from a hidden model of the unit. Neither: no pet, never a white one. Also says which way it came.
+function PH:PetDisplay(unit)
+  local S = C_StableInfo
+  if unit == "pet" and S and S.GetActivePetList then
+    local name = UnitName("pet")
+    for _, p in ipairs(not ns.Secret(name) and S.GetActivePetList() or {}) do
+      local id = p.displayID
+      if p.name == name and type(id) == "number" and id > 0 then return id, "stable" end
+    end
+  end
+  local m = self.petProbe
+  if not m then
+    if Combat:InCombat() then return nil end
+    m = CreateFrame("PlayerModel", nil, self.frame)
+    m:SetSize(1, 1); m:SetAlpha(0)
+    self.petProbe = m
+  end
+  if not (m.SetUnit and m.GetDisplayInfo) then return nil end
+  m:SetUnit(unit)
+  local id = m:GetDisplayInfo()
+  if not ns.Secret(id) and type(id) == "number" and id > 0 then return id, "model" end
+  return nil
+end
+
+-- Each one's pet and ride, as ticked. A stand-in has neither.
+function PH:Props()
+  for _, c in ipairs(self.cast or {}) do
+    local key = "pet:" .. c.name
+    local pet = self.actors[key]
+    local unit = not c.standIn and PH.PetUnit(ns.Models:DrawableUnit(c.name))
+    c.pet, c.petFrom = nil, nil
+    local display, from
+    if self.pets and unit and UnitExists(unit) then display, from = self:PetDisplay(unit) end
+    if display then
+      if not pet and not Combat:InCombat() then pet = newActor(self.frame.scene); self.actors[key] = pet end
+      if pet and pet:SetModelByCreatureDisplayID(display) ~= false then
+        c.pet, c.petFrom = pet, from
+        pet:SetYaw(0); pet:Show()
+      end
+    end
+    if pet and not c.pet then pet:Hide() end
+    self:Ride(c)
+    self:Place(c)
+  end
+end
+
+-- Off the mount: standing again at full size, in their pose.
+function PH:Unride(a)
+  if a.DetachFromMount then a:DetachFromMount() end
+  if a.SetRequestedScale then a:SetRequestedScale(1) end
+  a.riding = nil
+end
+
+-- A rider on their last ride (yours from the mount journal, the others' as they answered), as the game's mount
+-- journal seats you: the mount by its creature display, the rider scaled to it and attached with the mount's own
+-- animation and spell visual. A mount that is a form (no rider) is left out.
+function PH:Ride(c)
+  local MJ = C_MountJournal
+  local id = self.mounts and (c.name == ns.Me() and ns.char and ns.char.ride or self.rides[c.name])
+  local display, selfMount, anim, kit, noRider
+  if id and MJ and MJ.GetMountInfoExtraByID then
+    local _
+    display, _, _, selfMount, _, _, anim, kit, noRider = MJ.GetMountInfoExtraByID(id)
+  end
+  local a, key = c.actor, "mount:" .. c.name
+  local m = self.actors[key]
+  if type(display) == "number" and display > 0 and not selfMount and not noRider then
+    if not m and not Combat:InCombat() then m = newActor(self.frame.scene); self.actors[key] = m end
+    if m and m:SetModelByCreatureDisplayID(display) ~= false then
+      m:SetYaw(c.yaw or 0)
+      m:SetAnimation(0)
+      m:Show()
+      local k = m.CalculateMountScale and m:CalculateMountScale(a)
+      if type(k) == "number" and k > 0 and a.SetRequestedScale then a:SetRequestedScale(1 / k) end
+      a.riding = true
+      m:AttachToMount(a, anim, kit)
+      c.mount = m
+      return
+    end
+  end
+  if m then m:Hide() end
+  if c.mount or a.riding then
+    c.mount = nil
+    self:Unride(a)
+    a:SetYaw(c.yaw or 0)
+    hold(a, self.POSES[c.pose or 1])
+  end
+end
+
+-- Your last ride: the mount the journal says is active, kept on this character when you mount.
+function PH:MyRide()
+  local MJ = C_MountJournal
+  if not (ns.char and IsMounted and IsMounted() and MJ and MJ.GetMountIDs) then return end
+  for _, id in ipairs(MJ.GetMountIDs() or {}) do
+    local _, _, _, active = MJ.GetMountInfoByID(id)
+    if active then ns.char.ride = id; return end
+  end
+end
+
+-- The others' rides, asked when a photo opens with Mounts ticked: everyone in it who is drawn as themselves. Not
+-- inside a dungeon (addon messages wait there): the rides they gave earlier this session stand.
+function PH:AskRides()
+  local f = F:Current()
+  if not f or Comm:Held() then return end
+  local to = {}
+  for _, c in ipairs(self.cast or {}) do
+    if c.name ~= ns.Me() and not c.standIn then to[#to + 1] = c.name end
+  end
+  if #to > 0 then Comm:SendAll(to, "RIDEQ", { fid = f.id }, true, true) end
+end
+
+-- Your last ride for the others' photos: only while Share my gear is on (a mount is part of your look; the owner's
+-- pick, 7 Dec 2026). Off, you stand in their photos.
+function PH:RideToShare() return ns.Hero:SharingGear() and ns.char and ns.char.ride or nil end
+
+Comm:On("RIDEQ", function(sender, d)
+  local f = type(d) == "table" and F:Get(d.fid)
+  if not f or f ~= F:Current() or not f.members[sender] or Comm:Held() then return end
+  Comm:Send(sender, "RIDE", { fid = f.id, m = PH:RideToShare() }, true, true)
+end)
+
+Comm:On("RIDE", function(sender, d)
+  local f = type(d) == "table" and F:Get(d.fid)
+  if not f or f ~= F:Current() or not f.members[sender] then return end
+  local id = tonumber(d.m)
+  PH.rides[sender] = id and id > 0 and id < 1e7 and math.floor(id) or false -- (a mount's id, never a huge number)
+  if not (PH:IsOpen() and PH.mounts) then return end
+  for _, c in ipairs(PH.cast) do
+    if c.name == sender then PH:Ride(c); PH:Place(c); PH:Refit(true) end
+  end
+end)
+
+---------------------------------------------------------------------------
+-- The side panel (Change...)
+---------------------------------------------------------------------------
+local BAR = "Interface\\Buttons\\WHITE8X8"
+
+local function tabButton(parent, text, onClick)
+  local b = CreateFrame("Button", nil, parent, "BackdropTemplate")
+  b:SetBackdrop({ bgFile = BAR, edgeFile = BAR, edgeSize = 1 })
+  b.text = UI.Text(b, 13, "chipText", "body", "CENTER")
+  b.text:SetPoint("CENTER")
+  b.text:SetText(text)
+  b:SetSize(math.max(40, b.text:GetStringWidth() + 16), 24)
+  b:SetScript("OnClick", onClick)
+  function b:SetOn(on)
+    self:SetBackdropColor(on and 0.2 or 0.125, on and 0.14 or 0.09, on and 0.06 or 0.055, 1)
+    self:SetBackdropBorderColor(on and 0.54 or 0.29, on and 0.42 or 0.22, on and 0.2 or 0.125, 1)
+    Theme:TextColor(self.text, on and "goldText" or "chipText")
+  end
+  return b
+end
+
+-- The panel on the right, above the bar: its title, a tab for each part, the rows of the tab shown.
+function PH:BuildPanel(f)
+  local p = CreateFrame("Frame", nil, f.chrome, "BackdropTemplate")
+  p:SetWidth(self.PANEL_W)
+  p:SetPoint("TOPRIGHT", -24, -40)
+  p:SetPoint("BOTTOMRIGHT", f.bar, "TOPRIGHT", -24, 44)
+  p:SetBackdrop({ bgFile = BAR, edgeFile = BAR, edgeSize = 2 })
+  p:SetBackdropColor(0.055, 0.04, 0.027, 0.94)
+  p:SetBackdropBorderColor(0.37, 0.27, 0.15, 1)
+  p:EnableMouse(true) -- (a click on it does not choose anyone behind it)
+  p.title = UI.Text(p, 19, "goldText", "title")
+  p.title:SetPoint("TOPLEFT", 14, -12)
+  p.title:SetText(L.PHOTO_PANEL)
+  p.tabs = {}
+  local x = 10
+  for i, key in ipairs(self.TABS) do
+    local b = tabButton(p, L["PHOTO_TAB_" .. key:upper()], function() PH.tab = key; PH:PanelRefresh() end)
+    b:SetPoint("TOPLEFT", x, -44)
+    b.key = key
+    x = x + b:GetWidth() + 2
+    p.tabs[i] = b
+  end
+  p.line = p:CreateTexture(nil, "ARTWORK")
+  p.line:SetHeight(1)
+  p.line:SetPoint("TOPLEFT", 8, -68); p.line:SetPoint("TOPRIGHT", -8, -68)
+  p.line:SetColorTexture(0.42, 0.32, 0.2, 1)
+  p.rows = {}
+  p:Hide()
+  f.panel = p
+  self.tab = "backdrop"
+end
+
+function PH:Panel(on)
+  self.frame.panel:SetShown(on and true or false)
+  self:PanelRefresh()
+end
+
+-- A row of the panel (pooled): a pick or a tick (a check when on), a heading, a note, a button, or a pose stepper.
+local function panelRow(p, i)
+  if p.rows[i] then return p.rows[i] end
+  local r = CreateFrame("Button", nil, p)
+  r:SetSize(PH.PANEL_W - 28, PH.ROW_H)
+  r.check = UI.Check(r, 14)
+  r.check:SetPoint("LEFT", 2, 0)
+  r.text = UI.Text(r, 13, "chipText")
+  r.sub = UI.Text(r, 12, "chipText")
+  r.sub:SetPoint("LEFT", r.text, "RIGHT", 8, 0)
+  r.sub:SetAlpha(0.7)
+  local hl = r:CreateTexture(nil, "HIGHLIGHT")
+  hl:SetAllPoints(); hl:SetColorTexture(1, 0.85, 0.45, 0.08)
+  r.pose = stepper(r, 110, function() PH:StepPose(-1, r.who) end, function() PH:StepPose(1, r.who) end,
+    function() return PH:PoseName(r.who) end)
+  r.pose:SetPoint("RIGHT")
+  r.button = UI.TextButton(r, "", function() if r.fn then r.fn() end end, "plain", 13)
+  r.button:SetPoint("LEFT")
+  r:SetScript("OnClick", function() if r.fn then ns.Sound("choose"); r.fn() end end)
+  p.rows[i] = r
+  return r
+end
+
+-- The rows of a tab: { text, sub, on, fn } a pick or a tick, { head }, { note }, { button, fn }, { text, who } a pose.
+function PH:PanelItems(tab)
+  local out = {}
+  local function add(t) out[#out + 1] = t end
+  if tab == "backdrop" then
+    local studioHead, setsHead
+    for _, k in ipairs(self:Backdrops()) do
+      if (k == "light" or k == "studio" or k == "colours") and not studioHead then
+        studioHead = true; add({ head = L.PHOTO_HEAD_STUDIO })
+      end
+      if self.SETS[k] and not setsHead then setsHead = true; add({ head = L.PHOTO_HEAD_SETS }) end
+      add({ text = L["PHOTO_BG_" .. k:upper()], sub = k == "world" and L.PHOTO_BG_WORLD_SUB or nil,
+        on = self.backdrop == k, fn = function() PH:Pick("backdrop", k) end })
+    end
+  elseif tab == "light" then
+    for _, k in ipairs(self.LIGHT_KEYS) do
+      add({ text = L["PHOTO_LIGHT_" .. k:upper()], on = self.light == k, fn = function() PH:Pick("light", k) end })
+    end
+  elseif tab == "frame" then
+    local now = self:FrameNow()
+    for _, k in ipairs(self.FRAMES) do
+      if k ~= "gold" or self.goldOk then
+        add({ text = L["PHOTO_FRAME_" .. k:upper()], on = now == k, fn = function() PH:Pick("frame", k) end })
+      end
+    end
+  elseif tab == "poses" then
+    add({ text = L.PHOTO_EVERYONE, who = 0 })
+    local room = self.poseRoom or self.PANEL_POSES
+    for i, c in ipairs(self.cast or {}) do
+      if i <= room then add({ text = ns.Short(c.name), who = i }) end
+    end
+    local more = #(self.cast or {}) - room
+    if more > 0 then add({ note = L.PHOTO_MORE:format(more) }) end
+    add({ head = L.PHOTO_FOR_PHOTO })
+    add({ text = L.PHOTO_WEAPONS, on = self.weapons, fn = function() PH:SetWeapons(not PH.weapons) end })
+    add({ text = L.PHOTO_MOVE, on = self.moving, fn = function() PH.moving = not PH.moving; PH:Hint(); PH:PanelRefresh() end })
+    add({ button = L.PHOTO_ROW, fn = function() PH:InARow() end })
+    add({ note = L.PHOTO_POSES_NOTE })
+  else
+    add({ head = L.PHOTO_HEAD_PETS })
+    add({ text = L.PHOTO_PETS, sub = L.PHOTO_PETS_SUB, on = self.pets, fn = function() PH:SetPets(not PH.pets) end })
+    add({ text = L.PHOTO_MOUNTS, sub = L.PHOTO_MOUNTS_SUB, on = self.mounts, fn = function() PH:SetMounts(not PH.mounts) end })
+  end
+  return out
+end
+
+function PH:PanelRefresh()
+  local p = self.frame and self.frame.panel
+  if not (p and p:IsShown()) then return end
+  for _, b in ipairs(p.tabs) do b:SetOn(b.key == self.tab) end
+  self.poseRoom = nil
+  local last = self:PanelRows(p)
+  -- (A short screen: the Poses tab's rows for each one give way until it fits, with "And N more" for the rest; 40
+  -- for that line when it is new.)
+  local over = last and (p:GetBottom() or 0) - (last:GetBottom() or 0)
+  if self.tab == "poses" and over and over > 0 then
+    self.poseRoom = math.max(0, math.min(#(self.cast or {}), self.PANEL_POSES) - math.ceil((over + 40) / self.ROW_H))
+    self:PanelRows(p)
+  end
+end
+
+-- Lays out the open tab's rows; returns the last one.
+function PH:PanelRows(p)
+  local items, y, w = self:PanelItems(self.tab), -78, self.PANEL_W - 28
+  local last
+  for i, it in ipairs(items) do
+    local r = panelRow(p, i)
+    local kind = (it.head and "head") or (it.note and "note") or (it.who and "pose") or (it.button and "button") or "pick"
+    r.fn, r.who, r.kind = it.fn, it.who, kind
+    r.check:SetShown(kind == "pick" and it.on == true)
+    r.pose:SetShown(kind == "pose")
+    r.button:SetShown(kind == "button")
+    r.text:SetShown(kind ~= "button")
+    r:EnableMouse(kind == "pick")
+    r.text:ClearAllPoints()
+    r.text:SetWordWrap(kind == "note")
+    r.text:SetWidth(kind == "note" and w or 0)
+    if kind == "note" then r.text:SetPoint("TOPLEFT", 0, -4)
+    elseif kind == "head" then r.text:SetPoint("BOTTOMLEFT", 0, 5)
+    else r.text:SetPoint("LEFT", kind == "pick" and 22 or 0, 0) end
+    Theme:TextColor(r.text, (kind == "head" or (kind == "pick" and it.on)) and "goldText" or "chipText")
+    r.text:SetText(it.head or it.note or it.text or "")
+    r.sub:SetText(it.sub or "")
+    if kind == "button" then r.button:SetLabel(it.button) end
+    if kind == "pose" then r.pose:Refresh() end
+    local h = (kind == "note" and (r.text:GetStringHeight() or 13) + 10) or (kind == "head" and 30) or
+      (kind == "button" and 34) or self.ROW_H
+    r:ClearAllPoints(); r:SetPoint("TOPLEFT", 14, y); r:SetHeight(h); r:Show()
+    y, last = y - h, r
+  end
+  for i = #items + 1, #p.rows do p.rows[i]:Hide() end
+  return last
 end
 
 -- Chooses the one at index i (nil: nobody); their name turns gold.
@@ -835,9 +1468,18 @@ function PH:Dragging()
   if dx == 0 and dy == 0 then return end
   d.x, d.y = x, y
   local c = self.chosen and self.cast[self.chosen]
-  if d.button == "LeftButton" and c then
+  if d.button == "LeftButton" and c and self.moving then
+    -- Move people (U342): across the screen is across the row (+y to the right), up the screen further back.
+    local k = self.dist / 900
+    c.y = ns.Clamp(c.y + dx * k, -12, 12)
+    c.x = ns.Clamp(c.x - dy * k * 2, -8, 3)
+    self.moved = true
+    self:Place(c)
+    self:Labels()
+  elseif d.button == "LeftButton" and c then
     c.yaw = (c.yaw or 0) + dx / 90
-    c.actor:SetYaw(c.yaw)
+    local a = c.mount or c.actor
+    a:SetYaw(c.yaw)
   elseif d.button == "RightButton" then
     local k = self.dist / 900
     self.ty, self.tz = self.ty - dx * k, self.tz - dy * k
@@ -859,9 +1501,9 @@ function PH:Take()
   if not self:IsOpen() then return false end
   self:Chrome(false)
   fr.saved:Hide()
-  C_Timer.After(0.1, function()
+  ns.After(0.1, function()
     if Screenshot then Screenshot() end
-    C_Timer.After(0.4, function()
+    ns.After(0.4, function()
       if PH:IsOpen() then PH:Chrome(true); fr.saved:Show() end
     end)
   end)
@@ -876,9 +1518,11 @@ end
 ns:On("LOGIN", function()
   PH:WorldNames(true) -- after a reload with the photo open
   PH:GameCamera(false)
+  PH:MyRide()
   Combat:AfterCombat(function() PH:Build() end)
-  C_Timer.NewTicker(PH.TICK, function() PH:Tick() end)
+  ns.NewTicker(PH.TICK, function() PH:Tick() end)
 end)
 ns:RegisterEvent("GROUP_ROSTER_UPDATE", function() PH:Tick() end)
+ns:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED", function() PH:MyRide() end)
 -- A fight: back to the interface (this event comes before the lockdown).
 ns:RegisterEvent("PLAYER_REGEN_DISABLED", function() if PH:IsOpen() then PH:Close() end end)

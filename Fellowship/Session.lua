@@ -180,5 +180,5 @@ end
 
 ns:On("LOGIN", function()
   S:Resume()
-  C_Timer.NewTicker(S.TICK, function() S:Tick() end)
+  ns.NewTicker(S.TICK, function() S:Tick() end)
 end)

@@ -66,7 +66,22 @@ table.sort(ns.ATTUNEMENTS, function(a, b)
   return a.name < b.name
 end)
 
+-- Raid quests (U374, the owner's grilling of 6 Dec 2026): those that start in a raid or lead to it, written by hand
+-- until the quest source the dungeons' quests are built from has raids. Only IDs WoW Forever's quest table has
+-- (tools/update-game-data.ps1 checks them with the rest), never from Classic sources: so far Onyxia's Lair's two
+-- quests that start from its head (both in Forever's table on 7 Dec 2026). The same shape as Data/DungeonQuests.lua,
+-- so a raid's page lists them as a dungeon's: RAID_QUESTS[key] = { { id, name, side } }, RAID_STARTS[id] = a start.
+ns.RAID_QUESTS = {
+  ony = { { 7495, "Victory for the Alliance", "A" }, { 7490, "Victory for the Horde", "H" } },
+}
+ns.RAID_STARTS = {
+  [7495] = { item = "Head of Onyxia", inside = true, lvl = 60, hand = "Highlord Bolvar Fordragon, Stormwind City" },
+  [7490] = { item = "Head of Onyxia", inside = true, lvl = 60, hand = "Thrall, Orgrimmar" },
+}
+for key, list in pairs(ns.RAID_QUESTS) do ns.DUNGEON_QUESTS[key] = list end
+for id, st in pairs(ns.RAID_STARTS) do ns.QUEST_STARTS[id] = st end
+
 -- The dungeons' quests and where they start: Data/DungeonQuests.lua (the one source for dungeon quests, the owner,
--- 9 Nov 2026). Both lists are WoW Forever's:
+-- 9 Nov 2026), and the raids' above. Both lists are WoW Forever's:
 -- ns.KeepThisGame (Data/Dungeons.lua) keeps them in Forever only.
 ns.ALL_ATTUNEMENTS, ns.ALL_DUNGEON_QUESTS = ns.ATTUNEMENTS, ns.DUNGEON_QUESTS
