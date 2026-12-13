@@ -288,10 +288,21 @@ end
 
 -- When this Hero was last heard from (or joined, if never). Me: now (not the character a watched fellowship is drawn
 -- as: it said "Seen just now" for a character last played hours ago; seen in the tour).
-function Hr:LastSeen(f, name)
+-- For what came with their live state ("Gear as of ...").
+function Hr:LastHeard(f, name)
   if name == ns.Me() and not (ns.Watch and ns.Watch:AsOther()) then return time() end
   local h = self:Get(f, name)
   return (h and h.heard) or (f.members[name] and f.members[name].joined) or time()
+end
+
+-- Seen: last heard, or their newest change if later, by whoever passed it on (f.seenAt, Sync:Note). The owner's report
+-- of 13 Dec 2026: a Leader who had made changes a week before was taken over as "not logged in for 14 days".
+function Hr:LastSeen(f, name)
+  local heard = self:LastHeard(f, name)
+  local op = type(f.seenAt) == "table" and tonumber(f.seenAt[name])
+  if not op then return heard end
+  -- (Server time, onto this PC's clock.)
+  return math.max(heard, op + time() - (GetServerTime and GetServerTime() or time()))
 end
 
 -- Level: from the shared state, else from the member list.

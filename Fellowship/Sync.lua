@@ -63,10 +63,20 @@ function S:Note(f, a, n, by, op, t, r)
     ns.db.opn[a] = n
   end
   f.seen[a] = math.max(f.seen[a] or 0, n)
+  self:SeenAt(f, a, op, t)
   local l = oplog(f.id)
   l[#l + 1] = { a = a, n = n, by = by, op = op, t = t, r = r }
   while #l > self.LOG_MAX do table.remove(l, 1) end
   return n
+end
+
+-- When a made their newest change, by the game's server time (its own time from an addon without it): seen, for the
+-- takeover and away by the rule (Hero:LastSeen). In the copy, so it travels with it.
+function S:SeenAt(f, a, op, t)
+  local st = tonumber(type(op) == "table" and op.st) or tonumber(t)
+  if not st then return end
+  f.seenAt = f.seenAt or {}
+  f.seenAt[a] = math.max(f.seenAt[a] or 0, st)
 end
 
 -- The changes this addon has that the copy has not seen, oldest first.
@@ -86,6 +96,7 @@ function S:Replay(f, list)
       if F:Apply(f, e.op, e.by or e.a, e.t, e.r) then
         f.v = f.v + 1
         f.seen[e.a] = e.n
+        self:SeenAt(f, e.a, e.op, e.t)
         self:SendOp(f, ns.Others(f), e.op, e.t, e.a, e.n, e.by or e.a, e.r)
       elseif e.a == me then
         lost = true
@@ -675,6 +686,8 @@ function S:KeepLocal(snap, mine)
   if not mine then return end
   -- Run reports are not versioned: keep the ones we heard of (Fellowship/Clears.lua).
   ns.Clears:Merge(snap, mine)
+  -- (Seen is not lowered by a copy that knew of fewer changes, or from an older addon that does not keep it.)
+  for a, st in pairs(mine.seenAt or {}) do S:SeenAt(snap, a, nil, st) end
   -- The furthest chapter reached is not lowered by a copy that knew fewer levels, only by a newer reopen (J:Reopen).
   if (snap.reopenV or 0) <= (mine.reopenV or 0) then
     snap.reached = math.max(snap.reached or 1, mine.reached or 1)

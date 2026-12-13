@@ -122,7 +122,7 @@ end
 -- the Chronicle has them too.
 F.LOG_GROUP = {
   founded = "members", invited = "members", joined = "members", left = "members", removed = "members", swap = "members",
-  leads = "members", swapleader = "members", takeover = "members",
+  leads = "members", swapleader = "members", takeover = "members", reclaim = "members",
   rules = "rules", journey = "rules", renamed = "rules", vote = "rules", votepassed = "rules",
   gather = "events", gathercancel = "events", tstart = "events", champion = "events", tcancel = "events",
   marked = "journey", undid = "journey", reopened = "journey", ticked = "journey", unticked = "journey",
@@ -131,7 +131,7 @@ F.LOG_GROUP = {
 -- the page's own).
 F.LOG_ICON = {
   founded = "toast_chapter", invited = "inbox", joined = "heroes", swap = "heroes", left = "bn_away", removed = "bn_away",
-  leads = "manage", swapleader = "manage", takeover = "manage",
+  leads = "manage", swapleader = "manage", takeover = "manage", reclaim = "manage",
   rules = "rules", journey = "admin", renamed = "rules", vote = "rules", votepassed = "rules",
   gather = "gatherings", gathercancel = "gatherings", tstart = "tourney", champion = "tourney", tcancel = "tourney",
   marked = "hist_mark", undid = "hist_undo", reopened = "hist_undo", ticked = "hist_mark", unticked = "hist_undo",
@@ -183,7 +183,7 @@ end
 -- Has another Adventurer been heard since t (the Leader's login)?
 function F:HeardSince(f, t)
   for _, name in ipairs(self:Members(f)) do
-    if name ~= ns.Me() and ns.Hero:LastSeen(f, name) >= t then return true end
+    if name ~= ns.Me() and ns.Hero:LastHeard(f, name) >= t then return true end
   end
   return false
 end
@@ -331,6 +331,12 @@ function F:Sanitize(f)
     for a, n in pairs(f.seen) do if type(a) == "string" and tonumber(n) then seen[a] = tonumber(n) end end
   end
   f.seen = seen
+  -- When each character made its newest change, by server time (Sync:SeenAt).
+  local seenAt = {}
+  if type(f.seenAt) == "table" then
+    for a, st in pairs(f.seenAt) do if type(a) == "string" and tonumber(st) then seenAt[a] = tonumber(st) end end
+  end
+  f.seenAt = seenAt
   -- Who led until when, and how often the leader changed (Fellowship:Apply, Sync:Beats).
   local led = {}
   if type(f.led) == "table" then
@@ -379,7 +385,7 @@ function F:Create(o)
     members = { [me] = { role = F.ROLES[o.role] and o.role or "DPS", joined = now, class = info.class, level = info.level, guild = info.guild, gm = info.gm } },
     -- (o.journey: one shaped while creating it, "Your own journey"; otherwise the preset's.)
     invites = {}, inviteFrom = {}, inviteFriend = {}, rules = R.Clean(o.rules), journey = (o.journey and ns.Journey.Clean(o.journey)) or ns.BuildJourney(o.preset),
-    chronicle = {}, heroes = {}, runs = {}, kills = {}, undone = {}, history = {}, ticks = {}, seen = {}, updated = now,
+    chronicle = {}, heroes = {}, runs = {}, kills = {}, undone = {}, history = {}, ticks = {}, seen = {}, seenAt = {}, updated = now,
     challenges = ns.Challenges.Clean(o.challenges),
     -- The level each Adventurer came in with is no news: never "over the cap" (Progress:OverCap; the check of 29 Nov
     -- 2026, 19:18: a fellowship founded at level 25 blamed its founder at once).
@@ -521,6 +527,15 @@ function F:ApplyChange(f, op, by, t)
     newLeader(f, n, tonumber(op.st) or t)
     f.members[n].friend = nil -- the Leader always counts
     self:Log(f, L.CHR_LEADS:format(ns.Short(n)), t, "leads", n)
+  elseif k == "reclaim" then
+    -- The founder takes back the lead, any time (the owner, 13 Dec 2026, after a takeover on old news): the founder is
+    -- the character whose id begins the fellowship's (F:Create), which its addon sends (op.g). Not one of the Fallen.
+    if by == f.leader or type(op.g) ~= "string" or op.g == "" or type(f.id) ~= "string" or f.id:sub(1, #op.g + 1) ~= op.g .. "-"
+      or not F:CanLead(f, by) or ns.Challenges:Fallen(f, by) then return false end
+    newLeader(f, by, tonumber(op.st) or t)
+    f.members[by].friend = nil -- the Leader always counts
+    self:Log(f, L.CHR_RECLAIM:format(ns.Short(by)), t, "reclaim", by)
+    if by ~= ns.Me() and not f.sample then ns:Toast(nil, L.RECLAIM_T, L.CHR_RECLAIM:format(ns.Short(by)), "heroes") end
   elseif k == "rename" then
     local name = cleanName(op.name)
     if not P.Can(f, by, "rename") or not name then return false end
@@ -997,6 +1012,12 @@ function F:LeaveQuestion(f)
 end
 function F:Remove(name) return self:Do({ k = "remove", name = name }) end
 function F:MakeLeader(name) return self:Do({ k = "lead", name = name }) end
+-- This character founded f (its id begins f's: F:Create), and so may take back the lead ("reclaim").
+function F:Founded(f)
+  local g = UnitGUID and ns.Plain(UnitGUID("player"))
+  return type(g) == "string" and g ~= "" and f ~= nil and not f.solo and type(f.id) == "string" and f.id:sub(1, #g + 1) == g .. "-"
+end
+function F:TakeLeadBack() return self:Do({ k = "reclaim", g = ns.Plain(UnitGUID("player")) }) end
 function F:Rename(text) return self:Do({ k = "rename", name = text }) end
 function F:SetBanner(color, emblem) return self:Do({ k = "banner", color = color, emblem = emblem }) end
 function F:SetRules(rules) return self:Do({ k = "rules", rules = rules }) end

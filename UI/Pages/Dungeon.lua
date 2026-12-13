@@ -885,7 +885,7 @@ local function refreshReady(pf, f, key, ctx, r)
     row.ring:Set(Rd.Share(x.r), ok and "gold" or "B8742A")
     row.line:SetText(Rd.Line(x.name, x.r))
     local subs = { Rd.Shares(x.r) }
-    if not x.online then subs[#subs + 1] = L.RD_AS_OF:format(ns.TimeAgo(Hr:LastSeen(f, x.name))) end
+    if not x.online then subs[#subs + 1] = L.RD_AS_OF:format(ns.TimeAgo(Hr:LastHeard(f, x.name))) end
     local rem = Rd:Reminded(f, x.name, key)
     if rem then subs[#subs + 1] = L.RD_REMINDED:format(ns.Short(rem.by)) end
     row.sub:SetText(table.concat(subs, "  ·  "))

@@ -35,7 +35,11 @@ function P:CanTakeOver(f, by, t, seen, aw)
   return (t or time()) - (seen or Hr:LastSeen(f, f.leader)) > (r.takeover or 14) * DAY
 end
 
+-- Only once this login has heard another Adventurer (F:HeardSince): back from a break, what this copy knows of the
+-- Leader is as old as the break (the owner's report of 13 Dec 2026: an Adventurer back after weeks took over 20 seconds
+-- after logging in, from news of before the break; the Leader had played a week before). Alone, it waits.
 function P:CheckTakeover(f)
+  if not (F.since and F:HeardSince(f, F.since)) then return end
   if self:CanTakeOver(f, ns.Me()) then F:Do({ k = "takeover" }) end
 end
 

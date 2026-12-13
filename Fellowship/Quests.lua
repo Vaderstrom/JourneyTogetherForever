@@ -729,7 +729,7 @@ function Q:Face(f, name, zone, faded)
   if faded then tip = L.FACE_COULD:format(ns.Short(name))
   elseif name == me then tip = L.YOU_LABEL
   elseif online then tip = at and L.FACE_ONLINE:format(ns.Short(name), at) or L.FACE_ONLINE_ANY:format(ns.Short(name))
-  else tip = L.FACE_OFFLINE:format(ns.Short(name), ns.TimeAgo(Hr:LastSeen(f, name))) end
+  else tip = L.FACE_OFFLINE:format(ns.Short(name), ns.TimeAgo(Hr:LastHeard(f, name))) end
   return { name = name, class = select(2, Hr:ClassName(f, name)), online = online, faded = faded, tip = tip,
     here = online and at ~= nil and type(zone) == "string" and zone ~= "" and at:lower() == zone:lower() }
 end

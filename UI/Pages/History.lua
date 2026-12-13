@@ -7,7 +7,7 @@ local UI = ns.UI
 local F, J, Theme = ns.Fellowship, ns.Journey, ns.Theme
 
 local function filters() return { { L.HI_ALL, "all" }, { L.HI_MEMBERS, "members" }, { L.HI_RULES, "rules" }, { L.HI_EVENTS, "events" } } end
-local LEADS = { founded = true, leads = true, swapleader = true, takeover = true }
+local LEADS = { founded = true, leads = true, swapleader = true, takeover = true, reclaim = true }
 local ALL = 1000
 
 local function entries(f, filter) return F:ChronicleView(f, ALL, filter ~= "all" and filter or nil) end

@@ -58,7 +58,19 @@ end
 local function memberMenu(who, confirm)
   confirm = confirm or function(text, label, fn) ns.Window:Confirm(text, label, fn) end
   local f, me, list = F:Current(), ns.Me(), {}
-  if not f or not f.members[who] or who == me then return list end
+  if not f or not f.members[who] then return list end
+  if who == me then
+    -- The founder takes back the lead, any time, on their own card (the owner, 13 Dec 2026).
+    -- (Not as a Friend here from a fellowship of your own: as Make Leader, U378.)
+    if f.leader ~= me and F:Founded(f) and F:CanLead(f, me) and not isFallen(f, me)
+      and not (F:IsFriend(f, me) and F:Elsewhere(f, me)) then
+      local lead = ns.Short(f.leader)
+      list[1] = { L.TAKE_LEAD_BACK, function()
+        confirm(L.TAKE_LEAD_BACK_CONFIRM:format(lead, lead), L.TAKE_LEAD_BACK, function() F:TakeLeadBack() end)
+      end }
+    end
+    return list
+  end
   -- (Not for the Fallen: their page is their memorial and journey, no gear.)
   if not isFallen(f, who) then list[1] = { L.SHOW_GEAR, function() ns.ShowGear(who) end } end
   if who == f.leader then return list end
@@ -1284,7 +1296,7 @@ local function refreshInspect(pf, ctx, width)
   pf.gearAsOf:SetShown(asOf)
   pf.gearGrid:ClearAllPoints()
   pf.gearGrid:SetPoint("TOPLEFT", 0, asOf and -AS_OF_H or 0); pf.gearGrid:SetPoint("TOPRIGHT", 0, asOf and -AS_OF_H or 0)
-  pf.gearAsOf:SetText(asOf and L.GEAR_AS_OF:format(ns.TimeAgo(Hr:LastSeen(f, name)), ns.Short(name)) or "")
+  pf.gearAsOf:SetText(asOf and L.GEAR_AS_OF:format(ns.TimeAgo(Hr:LastHeard(f, name)), ns.Short(name)) or "")
 
   -- The rest: on the left page under the stage; a Fallen's journey on the right page, beside the memorial.
   local rest, home = pf.iscroll, fallen and pf.insR or pf.insL

@@ -121,7 +121,7 @@ A.LIST = {
   { key = "friend", title = "Friend of the fellowship: plays along, never counted (SPEC §1.1)",
     checks = { "friend of the fellowship" }, shots = { "heroes-friend", "heroes-friend-folded", "inspect-friend" } },
   { key = "leader", title = "The Leader's tools on the Adventurers page (U202): three dots, the banner, ranks, away, takeover",
-    checks = { "remove a Hero", "ranks:", "away:", "leaving as the leader", "away by the rule" },
+    checks = { "remove a Hero", "ranks:", "away:", "leaving as the leader", "away by the rule", "the founder takes back" },
     shots = { "leader-banner-alone", "heroes-friend-menu", "leave-confirm" } },
   { key = "rules", title = "Rules, votes and editing the rules (U143); go on without them (U376); Own pace (U375)",
     checks = { "rule votes", "pruning:", "rules editing:", "go on without them:", "own pace:" },

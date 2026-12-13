@@ -1,5 +1,17 @@
 # Changelog
 
+## 3.2.1 (13 December 2026)
+No new files: a /reload is enough.
+Everyone in a fellowship should update to this version. An addon older than 3.2.1 learns that the founder took back the lead only when it meets an Adventurer on 3.2.1.
+
+### New
+- The Adventurer who founded the fellowship can always take back the lead: Take back the lead, in the three dots on your own card. The Chronicle writes it and the others see a banner.
+
+### Fixed
+- An Adventurer back from a long break could take over as Leader seconds after logging in, because their addon still went by what it knew before the break. It now waits until it has heard another Adventurer.
+- A Leader who was still playing could be taken over, and the Chronicle said they "had not logged in for 14 days": only the last time their addon was heard counted. A change the Leader made now counts as seen too, whoever passed it on. The texts about the takeover and being away now say "not seen" instead of "not logged in".
+- After following your fellowship from another character on your account, the window "Something does not match" could open about the firsts. Following no longer leaves your copy behind on the firsts; a copy that already is catches up when that Adventurer next logs in.
+
 ## 3.2.0 (11 December 2026)
 What's New shows once after this update: Own pace, a Friend of another fellowship, and going on without them.
 New files: a full game restart is needed (a /reload is not enough).

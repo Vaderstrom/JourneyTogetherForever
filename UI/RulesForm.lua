@@ -71,7 +71,7 @@ function UI.RulesForm(left, right, width, o)
       stack:Skip(6)
     end })
   end
-  -- "after [ 14 days ] without logging in (7–30)"
+  -- "after [ 14 days ] without being seen (7–30)"
   local function after(side, key, lo, hi, range, visible)
     local parent = side == "left" and left or right
     local f = CreateFrame("Frame", nil, parent)

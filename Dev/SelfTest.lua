@@ -10332,10 +10332,11 @@ step("away by the rule, and the takeover rule", function(c)
   local had = f.heroes[full("Corwin")]
   f.heroes[full("Corwin")] = had or {}
   local h = f.heroes[full("Corwin")]
-  local heard = h.heard
-  h.heard = time() - (f.rules.awayDays + 1) * 86400
+  local heard, at = h.heard, f.seenAt[full("Corwin")]
+  -- (Nor any change of his since: Hero:LastSeen counts those too.)
+  h.heard, f.seenAt[full("Corwin")] = time() - (f.rules.awayDays + 1) * 86400, nil
   c:Eq(ns.Journey:Away(f, full("Corwin")), "auto", "Corwin away after the rule's days")
-  h.heard = heard
+  h.heard, f.seenAt[full("Corwin")] = heard, at
   f.heroes[full("Corwin")] = had
   c:Eq(ns.Journey:Away(f, full("Corwin")), nil, "back when seen")
   -- Takeover, on a copy with Elyra as a leader gone for too long: the Adventurer who joined first (you, the founder).
@@ -10343,6 +10344,37 @@ step("away by the rule, and the takeover rule", function(c)
     heroes = { [full("Elyra")] = { heard = time() - (f.rules.takeover + 1) * 86400 } } }
   c:Eq(ns.Progress:LongestServing(copy), ns.Me(), "you are in the fellowship the longest")
   c:That(ns.Progress:CanTakeOver(copy, ns.Me()), "you may take over")
+  -- (The same report: the Leader had made changes a week before.) A change by the Leader, by server time, is seen too.
+  copy.seenAt = { [full("Elyra")] = GetServerTime() - 7 * 86400 }
+  c:That(not ns.Progress:CanTakeOver(copy, ns.Me()), "her change a week ago: no takeover")
+  c:Eq(math.floor((time() - ns.Hero:LastSeen(copy, full("Elyra"))) / 86400 + 0.5), 7, "seen a week ago, on this PC's clock")
+  copy.seenAt = nil
+  -- (The owner's report of 13 Dec 2026: a takeover 20 seconds after login, on news from before a break.) Nobody heard
+  -- since this login: the addon waits, whatever its old news says.
+  local F, since, did = ns.Fellowship, ns.Fellowship.since, false
+  local Do = F.Do
+  F.since, F.Do = time() + 86400, function() did = true return false end
+  ns.Progress:CheckTakeover(copy)
+  F.since, F.Do = since, Do
+  c:That(not did, "nobody heard since this login: no takeover")
+end)
+
+-- The founder takes back the lead, any time, from the three dots on their own card (the owner, 13 Dec 2026).
+step("the founder takes back the lead", function(c)
+  local f, F = cur(), ns.Fellowship
+  c:That(F:Founded(f), "you founded the self-test's fellowship")
+  c:Eq(#ns.MemberMenu(ns.Me()), 0, "leading: nothing to take back")
+  local leader = f.leader
+  f.leader = full("Elyra")
+  local menu = ns.MemberMenu(ns.Me())
+  f.leader = leader
+  c:Eq(menu[1] and menu[1][1], L.TAKE_LEAD_BACK, "another leads: Take back the lead on your own card")
+  -- On a copy: the change is taken only from the founder's own id.
+  local copy = { id = f.id, leader = full("Elyra"), members = { [ns.Me()] = {}, [full("Elyra")] = {} }, chronicle = {},
+    sample = true, rules = f.rules }
+  c:That(not F:Apply(copy, { k = "reclaim", g = "Player-0-0" }, ns.Me()), "another id: refused")
+  c:That(F:Apply(copy, { k = "reclaim", g = UnitGUID("player") }, ns.Me()) and copy.leader == ns.Me(), "your id: you lead")
+  c:Eq(copy.chronicle[1] and copy.chronicle[1].text, L.CHR_RECLAIM:format(ns.Short(ns.Me())), "the Chronicle tells")
 end)
 
 step("roles, addon versions, help runs", function(c)
@@ -11706,6 +11738,13 @@ step("watch: live and read-only", function(c)
   c:That(W.last[D.WATCH_ID] ~= nil, "a pretend Adventurer answered")
   local f = ns.Fellowship:Get(D.WATCH_ID)
   c:Eq(f and ns.Hero:Level(f, full("Brannic")), 17, "Brannic's level arrived")
+  -- (The bug report of 12 Dec 2026: news passed on raised counts without the deeds, and the firsts disagreed after.)
+  local counted = 0
+  for _, x in ipairs(D.WATCH_HEROES) do
+    local h = f and f.heroes and f.heroes[full(x[1])]
+    if h and h.seq then counted = counted + 1 end
+  end
+  c:That(counted <= 1, ("only the one who answered gives a count, news passed on none (%d with one)"):format(counted))
   c:Has(W:Freshness(f), "Live", "the bar says live")
   W.rendering = true
   local ctx = ns.Pages:Context()

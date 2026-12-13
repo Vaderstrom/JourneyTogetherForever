@@ -1,4 +1,4 @@
--- The dungeons' quests and where they start: the addon's own database (source 3.0.7), the one source for
+-- The dungeons' quests and where they start: the addon's own database (source 3.0.8), the one source for
 -- dungeon quests. Generated: do not edit by hand (docs/GAME-UPDATES.md 2.4).
 -- DUNGEON_QUESTS[key] = { { id, name, side ("A", "H" or nil for both) } } (Data/Dungeons.lua keys).
 -- QUEST_STARTS[id] = { by (quest giver or object), zone, map, x, y (0 to 100), item (starts from this item), inside

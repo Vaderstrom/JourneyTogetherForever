@@ -183,7 +183,8 @@ Comm:On("WATCHG", function(sender, d)
     if f.members[name] then
       local o = Hr:Own(h) -- (their addon's level, not one from this addon's guild roster, U319)
       heroes[name] = { level = o.level, xp = o.xp, xpMax = o.xpMax, rested = o.rested, zone = h.zone, class = h.class,
-        className = h.className, race = h.race, ver = h.ver, pace = h.pace, t = h.t, seq = h.seq, heard = h.offline and 0 or h.heard }
+        className = h.className, race = h.race, ver = h.ver, pace = h.pace, t = h.t, seq = h.seq, heard = h.offline and 0 or h.heard,
+        deeds = h.deeds, tally = h.tally } -- (an alt on 3.2.0 or older takes the count: the firsts must come with it)
     end
   end
   local me = Hr:MyState()
@@ -226,8 +227,16 @@ Comm:On("WATCHS", function(sender, d)
         local heard = tonumber(s.heard)
         local earlier = mine.heroes and mine.heroes[name] and mine.heroes[name].heard
         local played = ns.db.characters[name] and ns.db.characters[name].lastSeen
-        -- (Others than the sender: passed on, taken when newer.)
-        Hr:Store(mine, name, s, heard and heard > 0 and heard or played or earlier or mine.members[name].joined, name ~= sender)
+        -- (Others than the sender: passed on, taken when newer. Their count stays: this news is not all of their state
+        -- (an older addon sends no deeds), and the main, back in the account's copy, catches up from the count it had;
+        -- a count raised here left its firsts behind for good, the bug report of 12 Dec 2026. The newest count followed
+        -- is kept apart, wseq, so an answer from a copy further behind never takes the levels back.)
+        local h, passed = mine.heroes and mine.heroes[name], name ~= sender
+        local count, wseq = h and h.seq, h and h.wseq or 0
+        if passed and h then h.seq = math.max(count or 0, wseq) end
+        Hr:Store(mine, name, s, heard and heard > 0 and heard or played or earlier or mine.members[name].joined, passed)
+        h = mine.heroes[name]
+        if passed then h.wseq, h.seq = math.max(wseq, tonumber(s.seq) or 0), count end
         if heard == 0 then mine.heroes[name].offline = true end
       end
     end
