@@ -5,7 +5,7 @@
 --   finder: the Dungeon Finder's dungeons and raids, { [ID] = name }.
 local _, ns = ...
 ns.ENCOUNTERS = {
-  wowf = { build = "1.60.1.71346",
+  wowf = { build = "1.60.1.71542",
   finder = {
     [1] = "Wailing Caverns",
     [2] = "Scholomance",
@@ -83,6 +83,7 @@ ns.ENCOUNTERS = {
     [2999] = { "Ruins of Lordaeron", { 3353, "Witherfang" }, { 3357, "The Abandoned" }, { 3355, "The Butcher" }, { 3408, "Lordaeron Captain" }, { 3411, "Viktor the Vile" }, { 3412, "Bjork" }, { 3354, "Rath'mael" } },
     [3001] = { "The Shaper's Terrace", { 3498, "Titanosaur" }, { 3499, "Ravasaur Hunters" }, { 3500, "Thunderhoof" }, { 3501, "Venomridge" }, { 3507, "Direhorn Matriarch" }, { 3503, "Cinder" }, { 3504, "King Op" }, { 3597, "Snowtalon" }, { 3505, "Bolt" }, { 3600, "Vitrix" }, { 3502, "Nanaya" } },
     [3039] = { "Krol'dok Stronghold", { 3450, "Slavecrusher Grox" }, { 3452, "Twilight Commander Zarmok" }, { 3453, "Handler Ashka" }, { 3449, "Nar'gurk" }, { 3451, "Overseer Mugg" } },
+    [3049] = { "Archimonde's Fall", { 3462, "Archimonde's Fall" } },
     [3065] = { "The Hall of Thanes", { 3493, "Faldrim Anvilmar" }, { 3495, "Infurnus" }, { 3494, "Plunder" }, { 3496, "Durgen Dirgehammer" } },
   } },
 }

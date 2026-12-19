@@ -14,6 +14,7 @@ R.DEFAULTS = {
   gmT = false, tStart = "manual", tFormat = "single", tBo = 1, tSeed = "level", tMin = 4, tSignup = 48, tRound = 72, tTotal = 14,
   tCap = true, -- (U320: an Adventurer over the cap can't sign up for the tournament)
   ownPace = false, -- (U375: Own pace, each Adventurer in their own chapter; Rules/Journey.lua, J:OwnPace)
+  floorWait = true, -- (the owner, 19 Dec 2026: Off, a chapter's dungeons open at once; the floor is a goal, J:Below)
 }
 
 -- Founding in a few choices (27 Oct 2026): the fellowship's size and a play style each set part of the rules, so
@@ -110,7 +111,7 @@ R.ALLOWED = {
   takeover = { range = { 7, 30 } }, takeoverNever = { true, false }, awayDays = { range = { 1, 30 } }, awayNever = { true, false },
   showFuture = { true, false }, gmT = { true, false }, tStart = { "manual", "auto" }, tFormat = { "single", "double", "groups", "rr" }, tBo = { 1, 3, 5 },
   tSeed = { "level", "random" }, tMin = { 2, 4, 6, 8 }, tSignup = { dur = true }, tRound = { dur = true }, tTotal = { range = { 1, 21 } },
-  tCap = { true, false }, ownPace = { true, false },
+  tCap = { true, false }, ownPace = { true, false }, floorWait = { true, false },
 }
 
 -- Durations in hours, from 30 minutes to 7 days.
@@ -155,7 +156,7 @@ function R.New(overrides) return R.Clean(overrides or {}) end
 -- the ones an older addon does not know (U226), so a copy on the last release still agrees with this one (each copy
 -- cleans the rules it gets to the keys it knows). shortcut: a difference in those alone goes unnoticed; a change of
 -- the rules is a new version, which is noticed.
-R.NEWER = { capFirst = true, tCap = true, ownPace = true }
+R.NEWER = { capFirst = true, tCap = true, ownPace = true, floorWait = true }
 function R.Shared(rules)
   local out = {}
   for k, v in pairs(rules or {}) do if not R.NEWER[k] then out[k] = v end end
@@ -181,7 +182,7 @@ function R.Summary(r)
   if r.runXp then cap = cap .. L.SUM_RUNXP:format(levels(r.runXpMax)) end
   local clear = r.clearMode == "one" and L.SUM_CLEAR_ONE or (r.clearMode == "n" and L.SUM_CLEAR_N:format(r.clearN) or L.SUM_CLEAR_ALL)
   -- Plain words for no allowance ("at most 0 levels below the floor" read oddly; seen in the tour).
-  local floor = r.floorTol > 0 and L.SUM_FLOOR:format(levels(r.floorTol)) or L.SUM_FLOOR_NONE
+  local floor = r.floorWait == false and L.SUM_FLOOR_OPEN or r.floorTol > 0 and L.SUM_FLOOR:format(levels(r.floorTol)) or L.SUM_FLOOR_NONE
   return floor .. " " .. cap .. ". " .. (r.capFirst and L.SUM_CAPFIRST .. " " or "") .. L.SUM_RUN:format(r.minHeroes) .. " " .. clear .. " " .. away
 end
 
@@ -192,7 +193,7 @@ local NAMES = {
   offClears = "RN_OFFCLEARS", offAdmin = "RN_OFFADMIN", takeover = "RN_TAKEOVER", takeoverNever = "RN_TAKEOVERNEVER",
   awayDays = "RN_AWAYDAYS", awayNever = "RN_AWAYNEVER", showFuture = "R_SHOWFUTURE", gmT = "R_GMT", tStart = "RN_TSTART",
   tFormat = "RN_TFORMAT", tBo = "R_BO", tSeed = "R_SEED", tMin = "R_TMIN", tSignup = "R_SIGNUP", tRound = "R_ROUND",
-  tTotal = "R_TOTAL", tCap = "R_TCAP", ownPace = "R_OWNPACE",
+  tTotal = "R_TOTAL", tCap = "R_TCAP", ownPace = "R_OWNPACE", floorWait = "R_FLOORWAIT",
 }
 local ENUMS = {
   clearMode = { one = "R_CLEAR_ONE", n = "R_CLEAR_N", all = "R_CLEAR_ALL" },
@@ -200,7 +201,7 @@ local ENUMS = {
   tFormat = { single = "F_BRACKET", double = "F_DOUBLE", groups = "F_GROUPS", rr = "F_RR" },
   tBo = { [1] = "BO_1", [3] = "BO_3", [5] = "BO_5" }, tSeed = { level = "SEED_LEVEL", random = "SEED_RANDOM" },
 }
-local ONOFF = { runXp = true, gmT = true, capFirst = true, tCap = true, ownPace = true }
+local ONOFF = { runXp = true, gmT = true, capFirst = true, tCap = true, ownPace = true, floorWait = true }
 local NEVER = { takeoverNever = true, awayNever = true }
 
 function R.Name(key) return NAMES[key] and L[NAMES[key]] or key end
@@ -227,7 +228,8 @@ R.BOOK = {
   { title = "BOOK_LEADER", rules = { "takeoverNever", "takeover" } },
   { title = "BOOK_BOOK", rules = { "showFuture" } },
   -- (shortcut: tCap, U320, is left out, so it is no vote: a 2.1 copy refuses a vote on a rule it does not know. Add it
-  -- after "tMin" when no 2.1 copy is left.)
+  -- after "tMin" when no 2.1 copy is left. floorWait, 19 Dec 2026, too: the Leader's alone until no 3.2.1 copy is left,
+  -- then after "floorTol".)
   { title = "BOOK_TOURNEY", rules = { "gmT", "tStart", "tFormat", "tBo", "tSeed", "tMin", "tSignup", "tRound", "tTotal" } },
 }
 
@@ -253,7 +255,8 @@ function R.Book(r, hl)
   local lines = {}
   -- I. Leveling together.
   lines[1] = r.ownPace and { L.BOOK_OWN:format(hl(L.BOOK_OWN_PACE)) } or {
-    L.BOOK_FLOOR:format(hl(r.floorTol > 0 and L.BOOK_FLOOR_N:format(levels(r.floorTol)) or L.BOOK_FLOOR_0)),
+    r.floorWait == false and L.BOOK_FLOOR_OPEN:format(hl(L.BOOK_FLOOR_GOAL))
+      or L.BOOK_FLOOR:format(hl(r.floorTol > 0 and L.BOOK_FLOOR_N:format(levels(r.floorTol)) or L.BOOK_FLOOR_0)),
     L.BOOK_CAP:format(hl(r.capTol > 0 and L.BOOK_CAP_N:format(levels(r.capTol)) or L.BOOK_CAP_0)),
     L.BOOK_CAPFIRST:format(hl(r.capFirst and L.BOOK_CAPFIRST_ON or L.BOOK_CAPFIRST_OFF)),
     r.runXp and L.BOOK_RUNXP:format(hl(levels(r.runXpMax))) or L.BOOK_RUNXP_OFF:format(hl(L.BOOK_NO_XP)),

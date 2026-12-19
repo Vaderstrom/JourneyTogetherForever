@@ -315,7 +315,7 @@ end
 -- "Wait for the floor"): nothing of the floor here, it is said once (U239).
 local function standLine(f, cur, quiet)
   local c = J:Counts(f, cur)
-  local below = J:Below(f, cur)
+  local below = J:BelowFloor(f, cur) -- (Wait for the floor off: still said, a goal)
   local parts = {}
   if not quiet then
     if #below == 1 then parts[1] = below[1] == ns.Me() and L.WS_BELOW_YOU or L.WS_BELOW_1:format(ns.Short(below[1]))

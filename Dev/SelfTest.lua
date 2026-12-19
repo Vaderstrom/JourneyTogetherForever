@@ -3233,10 +3233,10 @@ step("dungeon quests: a dungeon's Quests tab has its quests under three headings
     c:That(not (m and m:IsShown()), "the mark goes with the map")
   end
   -- A quest that starts from an item with no spot of its own: the pin goes where its chain's last step starts, who hands
-  -- the item out (the owner, 14 Nov 2026: Destruction in Deadmines had no pin once its chain was done).
-  local item = QL:Start(92753)
+  -- the item out (the owner, 14 Nov 2026: Destruction in Deadmines, now The Truth Comes Crashing Down, had no pin once its chain was done).
+  local item = QL:Start(5262)
   local last = item and item.after and item.after[#item.after]
-  c:That(item and item.item and not item.x and last and last.x and true, "Destruction in Deadmines: from an item; its chain's last step has the spot ("
+  c:That(item and item.item and not item.x and last and last.x and true, "The Truth Comes Crashing Down: from an item; its chain's last step has the spot ("
     .. (last and tostring(last.by) or "?") .. ")")
   -- In the game: is a zone's map found by its name, and does the game allow a waypoint there? (Unknown in Forever
   -- until this ran.)
@@ -8180,6 +8180,29 @@ step("ranks: the Leader and Adventurers", function(c)
   c:Eq(W.current, "rulesadmin", "Edit the rules")
   c:That(W.navItems.rules.ribbon:IsShown(), "Rules stays marked")
   W:ShowPage("heroes")
+end)
+
+-- Wait for the floor (the owner, 19 Dec 2026): off, a chapter's dungeons open with an Adventurer below the floor, who
+-- is still named below it (a goal, not a lock). On a copy, so the self-test's fellowship keeps its rules.
+step("rules editing: Wait for the floor off opens the dungeons", function(c)
+  local f, J = cur(), ns.Journey
+  local n = J:CurrentIndex(f)
+  local ch = f.journey.chapters[n]
+  c:That(ch ~= nil, "a chapter under way")
+  if not ch then return end
+  -- (Its own rules, members and states: Sync:Copy shares the tables with the fellowship.)
+  local copy = ns.Sync:Copy(f)
+  copy.rules = ns.Rules.New(f.rules)
+  copy.rules.floorWait, copy.rules.ownPace = true, false
+  copy.members = { [ns.Me()] = { role = "Tank", joined = time() } }
+  copy.heroes = { [ns.Me()] = { level = 1, heard = time() } } -- (only you, below every floor)
+  local fl = J:FloorLevel(copy, ch)
+  c:That(fl <= 1 or not J:Unlocked(copy), "on: you below the floor hold the dungeons")
+  copy.rules.floorWait = false
+  c:That(J:Unlocked(copy), "off: they are open")
+  c:That(fl <= 1 or J:BelowFloor(copy, n)[1] ~= nil, "and you are still named below the floor")
+  c:That(ns.Rules.Summary(copy.rules):find(L.SUM_FLOOR_OPEN, 1, true) ~= nil, "the summary says so")
+  c:Eq(ns.Rules.New().floorWait, true, "on for every new fellowship")
 end)
 
 -- Editing the rules: Publish (7 Nov 2026: the owner found none; it lay at the top of the scroll, out of sight) in a bar

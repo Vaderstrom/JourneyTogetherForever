@@ -357,7 +357,13 @@ function J:CapLevel(f, ch) return ch.cap + f.rules.capTol end
 -- joins, or takes a place, below the floor counts from the time they reach it (J:CatchingUp).
 function J:Below(f, n)
   local ch, list = f.journey.chapters[n], {}
-  if not ch or self:OwnPace(f) then return list end -- (in Own pace nobody holds anyone, U375)
+  if not ch or self:OwnPace(f) or f.rules.floorWait == false then return list end -- (in Own pace nobody holds anyone, U375)
+  return self:BelowFloor(f, n)
+end
+-- Counted Heroes below the floor of chapter n, whether or not they hold it (Wait for the floor off: a goal, not a lock).
+function J:BelowFloor(f, n)
+  local ch, list = f.journey.chapters[n], {}
+  if not ch or self:OwnPace(f) then return list end
   for _, name in ipairs(self:Counted(f)) do
     if level(f, name) < self:FloorLevel(f, ch) and not self:CatchingUp(f, name) then list[#list + 1] = name end
   end
@@ -506,7 +512,8 @@ function J:Stages(f, n)
   -- (A floor of level 1, the Prologue's, is always reached: no stage for it, U236. Nor one the chapter before held,
   -- J:FloorHeld, unless someone is below it now.)
   -- (On your own neither, U241: the chapter follows your level.)
-  if fl > 1 and not f.solo and (b.stage == "floor" or not self:FloorHeld(f, n)) then nodes[1] = { key = "floor", label = L.STAGE_FLOOR:format(fl) } end
+  -- (Nor with Wait for the floor off: the floor is a goal, not a step.)
+  if fl > 1 and not f.solo and f.rules.floorWait ~= false and (b.stage == "floor" or not self:FloorHeld(f, n)) then nodes[1] = { key = "floor", label = L.STAGE_FLOOR:format(fl) } end
   if hasDungeons or not f.solo then
     nodes[#nodes + 1] = { key = hasDungeons and "run" or "level", label = hasDungeons and L.STAGE_RUN or L.STAGE_LEVEL:format(ch.cap) }
   end

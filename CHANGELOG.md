@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.2.2 (19 December 2026)
+No new files: a /reload is enough.
+Everyone in a fellowship should update to this version. An addon older than 3.2.2 still waits for the floor when the Leader turns Wait for the floor off.
+
+### New
+- A new rule, Wait for the floor, on the Rules page under Level together. Turn it off and a chapter's dungeons open at once, and runs count for whoever goes, while someone is still below the floor. The floor stays a level to reach: Focus now and Where we stand still say who is below it, and nobody waits for them. It is on for every fellowship until the Leader turns it off. Adventurers on an older version still wait for the floor until they update.
+
+### Fixed
+- The Blackrock Depths quest from Alaana Stormwalker in Mulgore (Fragment of the Firelands) can be picked up from level 46, as the game has it.
+- Dungeon quests follow the game's newest data: Alba Fairmoon's Deadmines quest starts with her in Westfall, Thom Filch and the Hall of Thanes entrance in Ironforge moved, and The Broken Hammer says where to find the Torn Letter.
+
 ## 3.2.1 (13 December 2026)
 No new files: a /reload is enough.
 Everyone in a fellowship should update to this version. An addon older than 3.2.1 learns that the founder took back the lead only when it meets an Adventurer on 3.2.1.
